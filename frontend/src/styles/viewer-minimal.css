@@ -10,10 +10,10 @@
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
-/* ── 1. Zero-Chrome Reading Canvas & Document Sheets ── */
+/* ── 1. Calm Recessed Reading Canvas & Twin Elevated Paper Sheets ── */
 .viewer-scroll-container {
-  padding: 28px 20px 72px;
-  gap: 28px;
+  padding: 24px 20px 96px;
+  gap: 24px;
 }
 
 /* Dissolve outer nested card box around each page pair while keeping fitWidth geometry */
@@ -31,39 +31,44 @@
 }
 
 .pdf-page-inner {
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-minimal);
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+body:not(.light-theme) .pdf-page-inner {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
 }
 .document-workspace-runtime .pdf-page-wrapper {
   box-shadow: none;
 }
 
-/* Editorial stacked paper sheet edge on light/paper surfaces */
+/* Editorial crisp sheet edge on editorial typography mode */
 body[data-ui-style="editorial"] .pdf-page-inner,
 body[data-ui-style="editorial"] .trans-page-block {
-  box-shadow:
-    2px 0 0 var(--bg-surface),
-    3px 0 0 var(--border-strong),
-    var(--shadow-minimal);
+  box-shadow: none;
 }
 
-/* ── 2. Minimalist Translation Pane ── */
+/* ── 2. Minimalist Translation Sheet ── */
 .trans-page-block {
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   border: 1px solid var(--border);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-minimal);
+  background: var(--translation-bg, var(--bg-surface));
+  box-shadow: none;
+  overflow: hidden;
+  align-self: stretch;
 }
 
 .trans-page-label {
-  padding: 8px 20px;
-  min-height: 34px;
-  font-size: 12px;
-  font-weight: 600;
+  padding: 10px 24px 6px;
+  min-height: 32px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   background: transparent;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0;
 }
 
 .trans-page-status {
@@ -78,45 +83,62 @@ body[data-ui-style="editorial"] .trans-page-block {
 
 .cached-badge {
   background: transparent;
-  border: 1px solid var(--border);
+  border: 0;
   color: var(--text-muted);
-  border-radius: var(--radius-sm);
+  border-radius: 0;
   font-size: 11px;
   font-weight: 500;
-  padding: 1px 8px;
+  padding: 0;
 }
 
 .trans-tabs {
-  padding: 4px 14px;
+  padding: 0 24px;
   min-height: 36px;
-  gap: 2px;
+  gap: 16px;
   background: transparent;
   border-bottom: 1px solid var(--border);
+}
+.trans-tabs > .ui-sliding-pill {
+  display: none !important;
 }
 
 .trans-tab-btn {
   font-size: 12px;
   font-weight: 500;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
+  padding: 8px 2px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
   color: var(--text-secondary);
+  background: transparent;
+  box-shadow: none;
+  transition: color 140ms var(--ease-ui), border-color 140ms var(--ease-ui);
+}
+.trans-tab-btn:hover {
+  color: var(--text-primary);
+  background: transparent;
 }
 .trans-tab-btn.active {
   color: var(--text-primary);
   font-weight: 600;
-  background: var(--bg-elevated);
+  background: transparent;
+  border-bottom-color: var(--control-accent);
+}
+.trans-tabs:has(> .ui-sliding-underline) > .trans-tab-btn.active {
+  border-bottom-color: transparent;
 }
 
 .trans-page-content,
 .trans-insight-content {
-  padding: 24px 28px;
+  padding: 20px 24px 28px;
 }
 
 .trans-text {
   font-family: var(--font-reading);
   font-size: 15px;
-  line-height: 1.86;
-  letter-spacing: -0.008em;
+  line-height: 1.84;
+  letter-spacing: 0;
 }
 
 /* Clean marker highlight without boxy outer ring (yields to Focus Mode & custom theme tokens) */
@@ -199,28 +221,29 @@ body[data-ui-style="editorial"]:not([data-theme-id]) .trans-sentence.sentence-hi
   background: var(--bg-elevated);
 }
 
-/* ── 3. Ultra-Clean Viewer Toolbar & Unified Minimal Floating Dock ── */
+/* ── 3. Flush Document Header & Low-Profile Pill Reading HUD ── */
 .topbar,
 .document-workspace-runtime #viewer-topbar {
   box-shadow: none !important;
-  background: linear-gradient(var(--topbar-bg, var(--bg-panel)), var(--topbar-bg, var(--bg-panel))), var(--bg-base);
+  background: var(--bg-surface);
   border-color: var(--border);
 }
 
 .document-workspace-runtime #viewer-topbar {
-  border-radius: var(--radius-md);
-  padding: 0 10px;
+  border-radius: 0;
+  padding: 0 14px;
 }
 .document-workspace-runtime .panels {
-  top: 62px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--viewer-border, var(--border));
+  top: 42px;
+  border-radius: 0;
+  border: 0;
 }
 .document-workspace-runtime #outline-sidebar {
-  top: 62px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-minimal);
+  top: 42px;
+  border-radius: 0;
+  border: 0;
+  border-right: 1px solid var(--border);
+  box-shadow: none;
 }
 
 /* Remove box wrapper around document title in viewer toolbar */
@@ -239,7 +262,7 @@ body[data-ui-style="editorial"] #doc-title {
 
 #doc-title-edit-btn {
   opacity: 0;
-  transition: opacity 140ms ease;
+  transition: opacity 140ms var(--ease-ui);
 }
 .topbar-left:hover #doc-title-edit-btn,
 #doc-title-edit-btn:focus-visible {
@@ -256,7 +279,7 @@ body[data-ui-style="editorial"] #doc-title {
 }
 .topbar .toolbar-divider {
   height: 14px;
-  opacity: 0.35;
+  opacity: 0.3;
 }
 
 /* Make viewer topbar buttons borderless */
@@ -277,27 +300,42 @@ body[data-ui-style="editorial"] #doc-title {
   color: var(--control-accent-text);
 }
 
-/* Unified Minimal Bottom Floating Dock */
+/* Low-Profile Pill Floating Reading HUD (single shadow elevation — zero ghost double border) */
 .document-workspace-runtime #floating-scroll-nav {
-  padding: 4px 6px;
-  gap: 3px;
-  border-radius: var(--radius-md);
-  background: linear-gradient(var(--bg-panel), var(--bg-panel)), var(--bg-base);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--surface-hairline), var(--shadow-floating);
+  bottom: 16px;
+  height: 40px;
+  padding: 4px 10px;
+  gap: 2px;
+  align-items: center;
+  border-radius: 999px;
+  background: #23262d;
+  border: 0;
+  box-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.54), 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+.document-workspace-runtime.light-theme #floating-scroll-nav {
+  background: #ffffff;
+  border: 0;
+  box-shadow: 0 10px 28px -6px rgba(23, 24, 26, 0.16), 0 2px 6px rgba(23, 24, 26, 0.08);
 }
 .document-workspace-runtime #floating-scroll-nav .floating-nav-btn,
 .document-workspace-runtime #floating-scroll-nav .icon-btn {
-  width: var(--control-h);
-  height: var(--control-h);
-  border-radius: var(--radius-sm);
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
 }
 .document-workspace-runtime #floating-scroll-nav .page-display {
-  height: var(--control-h);
+  height: 30px;
   padding: 0 8px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+}
+.document-workspace-runtime #floating-scroll-nav .zoom-label {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 .document-workspace-runtime #floating-scroll-nav #page-input {
   height: 22px;
@@ -305,7 +343,8 @@ body[data-ui-style="editorial"] #doc-title {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   color: var(--text-primary);
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -349,8 +388,9 @@ body[data-ui-style="editorial"] #doc-title {
 /* ── 4. Minimalist Borderless AI Assistant Panel ── */
 .chat-sidebar,
 .document-workspace-runtime #viewer-screen > #chat-sidebar {
-  border-radius: var(--radius-md);
-  border: 1px solid var(--chat-border, var(--border));
+  border-radius: 0;
+  border: 0;
+  border-left: 1px solid var(--chat-border, var(--border));
   background: var(--chat-bg, var(--bg-surface));
   box-shadow: none;
 }
@@ -483,12 +523,14 @@ body.light-theme .chat-input-area {
 .chat-input-box {
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--surface-hairline), var(--shadow-minimal);
+  border-radius: var(--radius-lg);
+  box-shadow: none;
   overflow: visible;
+  transition: border-color 140ms var(--ease-ui), box-shadow 140ms var(--ease-ui), background-color 140ms var(--ease-ui);
 }
 .chat-input-box:focus-within,
 #chat-sidebar .chat-input-box:focus-within {
+  background: var(--bg-surface);
   border-color: var(--control-accent);
   box-shadow: var(--focus-ring-minimal);
 }
@@ -572,16 +614,16 @@ body.light-theme .chat-input-box .chat-quote-area {
   outline: none;
 }
 .document-resource-color-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: var(--text-muted);
+  background: var(--memo-accent, var(--text-muted));
 }
-.document-resource-color-dot.color-yellow { background: #eab308; }
-.document-resource-color-dot.color-green  { background: #10b981; }
-.document-resource-color-dot.color-blue   { background: #3b82f6; }
-.document-resource-color-dot.color-red    { background: #f43f5e; }
+.document-resource-color-dot.color-yellow { background: #d97706; }
+.document-resource-color-dot.color-green  { background: #059669; }
+.document-resource-color-dot.color-blue   { background: #2563eb; }
+.document-resource-color-dot.color-red    { background: #e11d48; }
 
 .document-resource-markdown {
   min-width: 0;
@@ -600,100 +642,161 @@ body.light-theme .chat-input-box .chat-quote-area {
   overflow-y: hidden;
 }
 
-/* Memo color themes inside #document-resource-list (aligned with .floating-memo.color-*) */
+/* Memo color themes inside #document-resource-list (refined low-chroma surfaces aligned with .floating-memo.color-*) */
+.document-resource-memo.color-default {
+  --memo-accent: #9ca3af;
+  --memo-surface: var(--bg-surface, #15171a);
+  --memo-border: var(--border-strong);
+  --memo-header-bg: var(--bg-elevated, #1d2025);
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
+}
 .document-resource-memo.color-yellow {
-  background: rgba(234, 179, 8, 0.1);
-  border-color: rgba(234, 179, 8, 0.35);
+  --memo-accent: #f59e0b;
+  --memo-surface: color-mix(in srgb, #f59e0b 9%, var(--bg-surface, #15171a));
+  --memo-border: rgba(245, 158, 11, 0.32);
+  --memo-header-bg: color-mix(in srgb, #f59e0b 14%, var(--bg-surface, #15171a));
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
 }
 .document-resource-memo.color-yellow:hover {
-  background: rgba(234, 179, 8, 0.16);
-  border-color: rgba(234, 179, 8, 0.52);
+  background: color-mix(in srgb, #f59e0b 13%, var(--bg-surface, #15171a));
+  border-color: rgba(245, 158, 11, 0.48);
 }
 .document-resource-memo.color-yellow .document-resource-jump small {
-  color: #fde047;
+  color: #fbbf24;
 }
 
 .document-resource-memo.color-green {
-  background: rgba(16, 185, 129, 0.1);
-  border-color: rgba(16, 185, 129, 0.35);
+  --memo-accent: #10b981;
+  --memo-surface: color-mix(in srgb, #10b981 9%, var(--bg-surface, #15171a));
+  --memo-border: rgba(16, 185, 129, 0.32);
+  --memo-header-bg: color-mix(in srgb, #10b981 14%, var(--bg-surface, #15171a));
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
 }
 .document-resource-memo.color-green:hover {
-  background: rgba(16, 185, 129, 0.16);
-  border-color: rgba(16, 185, 129, 0.52);
+  background: color-mix(in srgb, #10b981 13%, var(--bg-surface, #15171a));
+  border-color: rgba(16, 185, 129, 0.48);
 }
 .document-resource-memo.color-green .document-resource-jump small {
-  color: #6ee7b7;
+  color: #34d399;
 }
 
 .document-resource-memo.color-blue {
-  background: rgba(59, 130, 246, 0.1);
-  border-color: rgba(59, 130, 246, 0.35);
+  --memo-accent: #3b82f6;
+  --memo-surface: color-mix(in srgb, #3b82f6 10%, var(--bg-surface, #15171a));
+  --memo-border: rgba(59, 130, 246, 0.34);
+  --memo-header-bg: color-mix(in srgb, #3b82f6 15%, var(--bg-surface, #15171a));
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
 }
 .document-resource-memo.color-blue:hover {
-  background: rgba(59, 130, 246, 0.16);
-  border-color: rgba(59, 130, 246, 0.52);
+  background: color-mix(in srgb, #3b82f6 14%, var(--bg-surface, #15171a));
+  border-color: rgba(59, 130, 246, 0.50);
 }
 .document-resource-memo.color-blue .document-resource-jump small {
-  color: #93c5fd;
+  color: #60a5fa;
 }
 
 .document-resource-memo.color-red {
-  background: rgba(244, 63, 94, 0.1);
-  border-color: rgba(244, 63, 94, 0.35);
+  --memo-accent: #f43f5e;
+  --memo-surface: color-mix(in srgb, #f43f5e 10%, var(--bg-surface, #15171a));
+  --memo-border: rgba(244, 63, 94, 0.34);
+  --memo-header-bg: color-mix(in srgb, #f43f5e 15%, var(--bg-surface, #15171a));
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
 }
 .document-resource-memo.color-red:hover {
-  background: rgba(244, 63, 94, 0.16);
-  border-color: rgba(244, 63, 94, 0.52);
+  background: color-mix(in srgb, #f43f5e 14%, var(--bg-surface, #15171a));
+  border-color: rgba(244, 63, 94, 0.50);
 }
 .document-resource-memo.color-red .document-resource-jump small {
-  color: #fda4af;
+  color: #fb7185;
 }
 
+body.light-theme .document-resource-memo.color-default {
+  --memo-accent: #71717a;
+  --memo-surface: #ffffff;
+  --memo-border: rgba(23, 24, 26, 0.12);
+  --memo-header-bg: #f7f7f5;
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
+  color: var(--text-primary);
+}
 body.light-theme .document-resource-memo.color-yellow {
-  background: #fef9c3;
-  border-color: rgba(234, 179, 8, 0.38);
-  color: #713f12;
+  --memo-accent: #d97706;
+  --memo-surface: #fdfbf2;
+  --memo-border: rgba(217, 119, 6, 0.30);
+  --memo-header-bg: #faf5e2;
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
+  color: var(--text-primary);
 }
 body.light-theme .document-resource-memo.color-yellow:hover {
-  background: #fef08a;
-  border-color: rgba(202, 138, 4, 0.55);
+  background: #faf5e2;
+  border-color: rgba(180, 83, 9, 0.44);
+}
+body.light-theme .document-resource-memo.color-yellow .document-resource-jump small {
+  color: #92400e;
 }
 
 body.light-theme .document-resource-memo.color-green {
-  background: #d1fae5;
-  border-color: rgba(16, 185, 129, 0.38);
-  color: #065f46;
+  --memo-accent: #059669;
+  --memo-surface: #f3fbf7;
+  --memo-border: rgba(5, 150, 105, 0.28);
+  --memo-header-bg: #e6f6ee;
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
+  color: var(--text-primary);
 }
 body.light-theme .document-resource-memo.color-green:hover {
-  background: #a7f3d0;
-  border-color: rgba(5, 150, 105, 0.55);
+  background: #e6f6ee;
+  border-color: rgba(4, 120, 87, 0.44);
+}
+body.light-theme .document-resource-memo.color-green .document-resource-jump small {
+  color: #065f46;
 }
 
 body.light-theme .document-resource-memo.color-blue {
-  background: #dbeafe;
-  border-color: rgba(59, 130, 246, 0.38);
-  color: #1e40af;
+  --memo-accent: #2563eb;
+  --memo-surface: #f4f8ff;
+  --memo-border: rgba(37, 99, 235, 0.28);
+  --memo-header-bg: #e7f0fe;
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
+  color: var(--text-primary);
 }
 body.light-theme .document-resource-memo.color-blue:hover {
-  background: #bfdbfe;
-  border-color: rgba(37, 99, 235, 0.55);
+  background: #e7f0fe;
+  border-color: rgba(29, 78, 216, 0.44);
+}
+body.light-theme .document-resource-memo.color-blue .document-resource-jump small {
+  color: #1e40af;
 }
 
 body.light-theme .document-resource-memo.color-red {
-  background: #ffe4e6;
-  border-color: rgba(244, 63, 94, 0.38);
-  color: #9f1239;
+  --memo-accent: #e11d48;
+  --memo-surface: #fef5f6;
+  --memo-border: rgba(225, 29, 72, 0.28);
+  --memo-header-bg: #fde8ec;
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
+  color: var(--text-primary);
 }
 body.light-theme .document-resource-memo.color-red:hover {
-  background: #fecdd3;
-  border-color: rgba(225, 29, 72, 0.55);
+  background: #fde8ec;
+  border-color: rgba(190, 18, 60, 0.44);
+}
+body.light-theme .document-resource-memo.color-red .document-resource-jump small {
+  color: #9f1239;
 }
 
 body.light-theme #document-resource-list .document-resource-memo.color-default .document-resource-markdown a {
   color: var(--control-accent-text, #1e40af);
 }
 body.light-theme .document-resource-markdown blockquote:has(.memo-callout-marker) {
-  background: rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.72);
 }
 body.light-theme .document-resource-markdown .memo-callout-marker {
   color: #1d4ed8;
@@ -710,25 +813,24 @@ body.light-theme .document-resource-markdown blockquote:has(.memo-callout-marker
 body.light-theme .document-resource-markdown blockquote:has(.memo-callout-marker[data-callout="caution"]) .memo-callout-marker {
   color: #9f1239;
 }
-body.light-theme .document-resource-memo:not(.color-default) .document-resource-jump small,
 body.light-theme .document-resource-memo:not(.color-default) .document-resource-markdown,
 body.light-theme .document-resource-memo:not(.color-default) .document-resource-markdown :is(h1, h2, h3, h4, h5, h6, p, li, blockquote, th, td) {
-  color: inherit;
+  color: var(--text-primary);
 }
 body.light-theme #document-resource-list .document-resource-memo:not(.color-default) .document-resource-markdown a {
-  color: inherit;
+  color: var(--control-accent-text, #1e40af);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 body.light-theme .document-resource-memo:not(.color-default) .document-resource-markdown :is(pre, th) {
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(23, 24, 26, 0.04);
 }
 body.light-theme .document-resource-memo:not(.color-default) .document-resource-markdown blockquote:not(:has(.memo-callout-marker)) {
-  background: rgba(255, 255, 255, 0.45);
-  border-left-color: color-mix(in srgb, currentColor 35%, transparent);
+  background: rgba(255, 255, 255, 0.6);
+  border-left-color: color-mix(in srgb, var(--memo-accent) 45%, transparent);
 }
 body.light-theme .document-resource-memo:not(.color-default) .document-resource-markdown :is(pre, th, td, hr) {
-  border-color: color-mix(in srgb, currentColor 22%, transparent);
+  border-color: var(--border-strong);
 }
 
 .viewer-scroll-container { container: reading-area / inline-size; }

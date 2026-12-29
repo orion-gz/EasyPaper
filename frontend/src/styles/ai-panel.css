@@ -1,20 +1,24 @@
-/* Global AI panel: one panel in the shell, below the topbar on the right. */
+/* Global AI panel: companion Floating Sheet beside the main work sheet. */
 .ai-panel-toggle {
-  background: transparent; color: var(--text-primary); border: 0; padding: 0;
-  width: 36px; height: 36px; display: grid; place-items: center;
+  background: transparent; color: var(--text-secondary); border: 1px solid transparent; padding: 0;
+  width: 32px; height: 32px; display: grid; place-items: center;
   border-radius: var(--radius-md); cursor: pointer;
+  transition: background-color 140ms var(--ease-ui), color 140ms var(--ease-ui), border-color 140ms var(--ease-ui);
 }
 .ai-panel-toggle[hidden] { display: none; }
-.ai-panel-toggle:hover { background: var(--bg-hover); }
-.ai-panel-toggle[aria-expanded="true"] { color: var(--control-accent); background: var(--bg-hover); }
+.ai-panel-toggle:hover { background: var(--bg-hover); color: var(--text-primary); }
+.ai-panel-toggle[aria-expanded="true"] { color: var(--text-primary); background: var(--bg-surface); border-color: var(--border); box-shadow: var(--shadow-minimal); }
 .ai-panel-toggle:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }
 
 .ai-panel {
-  position: fixed; right: 0; bottom: 0; top: var(--topbar-h, 48px);
-  width: var(--ai-panel-width, 400px); max-width: 100vw;
+  position: fixed; right: 8px; bottom: 8px; top: var(--topbar-h, 44px);
+  width: var(--ai-panel-width, 400px); max-width: calc(100vw - 16px);
   display: flex; flex-direction: column;
-  background: var(--bg-surface); color: var(--text-primary);
-  border-left: 1px solid var(--border-strong);
+  background: var(--chat-bg, var(--bg-surface)); color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: none;
+  overflow: hidden;
   z-index: 60;
 }
 .ai-panel[hidden] { display: none; }
@@ -29,15 +33,18 @@
   pointer-events: none;
 }
 /* Inside a page (AI Chats): fills its host instead of docking to the window. */
-.ai-panel.ai-panel--inline { position: static; width: auto; max-width: none; height: 100%; min-height: 0; border-left: 0; box-shadow: none; z-index: auto; }
+.ai-panel.ai-panel--inline { position: static; width: auto; max-width: none; height: 100%; min-height: 0; border: 0; border-radius: 0; box-shadow: none; z-index: auto; }
 /* A whole page is too wide to read across: messages and composer share one centered column. */
 .ai-panel--inline { --ai-panel-column: 820px; }
 .ai-panel.ai-panel--inline .chat-messages,
 .ai-panel.ai-panel--inline .ai-panel-composer { padding-inline: max(20px, calc((100% - var(--ai-panel-column)) / 2)); }
 
-/* Wide screens push the tab content; narrow screens overlay it. */
+/* Wide screens place the companion sheet beside the work sheet with an 8px canvas channel. */
 @media (min-width: 1024px) {
-  body.ai-panel-open #workspace-tab-panel { margin-right: var(--ai-panel-width, 400px); }
+  body.ai-panel-open #workspace-tab-panel { margin-right: calc(var(--ai-panel-width, 400px) + 16px); }
+}
+@media (max-width: 1023px) {
+  .ai-panel { right: 0; bottom: 0; max-width: 100vw; border-radius: var(--radius-xl) 0 0 0; box-shadow: var(--shadow-floating); }
 }
 body.ai-panel-resizing, body.ai-panel-resizing * { cursor: col-resize !important; user-select: none; }
 body.ai-panel-resizing iframe { pointer-events: none; }
@@ -48,8 +55,9 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 .ai-panel-resizer:hover, .ai-panel-resizer:focus-visible { background: var(--control-accent); opacity: 0.4; outline: none; }
 
 .ai-panel-header {
-  display: flex; align-items: center; gap: 4px;
-  padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 6px;
+  height: 44px;
+  padding: 0 10px 0 16px; border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 .ai-panel-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
@@ -145,7 +153,7 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 .ai-panel-chip {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
   border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 2px 4px 2px 8px; font-size: 12px; color: var(--text-secondary); background: var(--bg-hover);
+  padding: 2px 4px 2px 8px; font-size: 11.5px; color: var(--text-secondary); background: var(--bg-elevated);
 }
 .ai-panel-scope { padding-right: 8px; }
 .ai-panel-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -165,9 +173,9 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .ai-panel-doc .ai-panel-chip-remove { transition: none; } }
 .ai-panel-skill {
   color: var(--control-accent-text, var(--control-accent));
-  border-color: color-mix(in srgb, var(--control-accent) 42%, var(--border));
-  background: color-mix(in srgb, var(--control-accent) 12%, transparent);
-  font-weight: 600;
+  border-color: color-mix(in srgb, var(--control-accent) 28%, var(--border));
+  background: color-mix(in srgb, var(--control-accent) 10%, transparent);
+  font-weight: 500;
 }
 .ai-panel-skill svg { flex-shrink: 0; }
 .ai-panel-skill .ai-panel-chip-remove { opacity: 1; color: inherit; }

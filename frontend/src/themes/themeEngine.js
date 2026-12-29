@@ -113,13 +113,13 @@ export function resolveTheme(id, state, draft) {
   const o = cleanOverrides(custom?.overrides)
   const legacy = preset.id.startsWith('easypaper-')
   const legacyBase = legacy ? (light ? {
-    'bg-surface': '#ffffffcc', 'bg-elevated': '#f1f5f9d9', 'bg-panel': '#fffffffa', 'bg-hover': '#e2e8f0e6',
-    border: '#0000000a', 'border-strong': '#00000014', 'text-tertiary': '#64748b', 'text-muted': '#64748b',
-    success: '#10b981', error: '#ef4444', warning: '#f59e0b',
+    'bg-surface': '#ffffff', 'bg-elevated': '#f6f6f3', 'bg-panel': '#ffffff', 'bg-hover': '#eaeae4',
+    border: '#17181a14', 'border-strong': '#17181a24', 'text-tertiary': '#6e737d', 'text-muted': '#6e737d',
+    success: '#15803d', error: '#dc2626', warning: '#b45309', info: '#264b8a',
   } : {
-    'bg-surface': '#0d0b16b3', 'bg-elevated': '#171426bf', 'bg-panel': '#141224f2', 'bg-hover': '#272240cc',
-    border: '#ffffff0d', 'border-strong': '#ffffff1a', 'text-tertiary': '#86868f', 'text-muted': '#9ca3af',
-    success: '#10b981', error: '#ef4444', warning: '#f59e0b',
+    'bg-surface': '#15171a', 'bg-elevated': '#1d2025', 'bg-panel': '#191c20', 'bg-hover': '#252930',
+    border: '#eceef014', 'border-strong': '#eceef024', 'text-tertiary': '#808792', 'text-muted': '#848b96',
+    success: '#4cc38a', error: '#e55353', warning: '#e5a93c', info: '#6b96e6',
   }) : {}
   const tokens = {
     'bg-base': base, 'bg-surface': surface, 'bg-elevated': elevated, 'bg-panel': surface,
@@ -133,11 +133,11 @@ export function resolveTheme(id, state, draft) {
   const selection = !o['accent-mid'] && preset.colors.selection
   Object.assign(tokens, {
     'accent-from': legacy ? shadeHex(a, -0.16) : mix(a, '#000000', 0.2), 'accent-to': legacy ? shadeHex(a, 0.18) : mix(a, '#ffffff', 0.25),
-    'accent-glow': rgba(a, 0.3), 'control-accent': a, 'control-accent-soft': selection || rgba(a, 0.16),
-    'control-accent-text': legacy ? shadeHex(a, light ? -0.24 : 0.24) : mix(a, light ? '#000000' : '#ffffff', 0.25),
+    'accent-glow': rgba(a, 0.14), 'control-accent': a, 'control-accent-soft': selection || rgba(a, light ? 0.1 : 0.14),
+    'control-accent-text': legacy ? shadeHex(a, light ? -0.14 : 0.14) : mix(a, light ? '#000000' : '#ffffff', 0.25),
     'on-accent': contrast(a, '#ffffff') >= contrast(a, '#000000') ? '#ffffff' : '#000000',
-    'border-glow': rgba(a, 0.2), 'focus-ring': a, 'selection-bg': selection || a,
-    'selection-text': selection ? fg : contrast(a, '#ffffff') >= contrast(a, '#000000') ? '#ffffff' : '#000000', link: a,
+    'border-glow': rgba(a, 0.16), 'focus-ring': a, 'selection-bg': selection || (legacy ? rgba(a, light ? 0.18 : 0.28) : a),
+    'selection-text': (selection || legacy) ? fg : (contrast(a, '#ffffff') >= contrast(a, '#000000') ? '#ffffff' : '#000000'), link: a,
     ...o,
   })
   for (const region of regions) {
@@ -147,7 +147,27 @@ export function resolveTheme(id, state, draft) {
     tokens[`${region}-selected`] = tokens['control-accent-soft']
   }
   if (legacy) {
-    Object.assign(tokens, light ? { 'topbar-bg': o['bg-panel'] || '#ffffffcc', 'card-bg': o['bg-elevated'] || tokens['bg-surface'], 'viewer-bg': tokens['bg-base'] } : { 'topbar-bg': o['bg-panel'] || '#0a0812bf', 'card-bg': o['bg-elevated'] || '#ffffff05' })
+    Object.assign(tokens, light ? {
+      'sidebar-bg': o['bg-base'] || '#f1f1ee',
+      'topbar-bg': o['bg-base'] || '#f1f1ee',
+      'sidebar-selected': o['bg-surface'] || '#ffffff',
+      'topbar-selected': o['bg-surface'] || '#ffffff',
+      'card-bg': o['bg-elevated'] || '#f6f6f3',
+      'viewer-bg': o['bg-base'] || '#f1f1ee',
+      'translation-bg': o['bg-surface'] || '#ffffff',
+      'chat-bg': o['bg-surface'] || '#ffffff',
+      'chat-selected': o['bg-elevated'] || '#f1f1ee',
+    } : {
+      'sidebar-bg': o['bg-base'] || '#0e0f11',
+      'topbar-bg': o['bg-base'] || '#0e0f11',
+      'sidebar-selected': o['bg-elevated'] || '#1d2025',
+      'topbar-selected': o['bg-elevated'] || '#1d2025',
+      'card-bg': o['bg-elevated'] || '#1b1e23',
+      'viewer-bg': o['bg-base'] || '#0e0f11',
+      'translation-bg': o['bg-surface'] || '#15171a',
+      'chat-bg': o['bg-surface'] || '#15171a',
+      'chat-selected': o['bg-elevated'] || '#1d2025',
+    })
   }
   Object.assign(tokens, o)
   const baseSolid = tokens['bg-base'].slice(0, 7)

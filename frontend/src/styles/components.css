@@ -22,17 +22,17 @@ body {
   /* Floating menus (kebab, context, sort, picker) */
   --menu-bg: var(--bg-panel);
   --menu-border: var(--border-strong);
-  --menu-radius: var(--radius-md);
+  --menu-radius: var(--radius-lg);
   --menu-pad: 6px;
-  --menu-shadow: var(--surface-hairline), var(--shadow-floating);
+  --menu-shadow: var(--shadow-floating);
   --menu-item-h: 32px;
   --menu-item-pad-x: 10px;
   --menu-item-gap: 8px;
   --menu-section-font: 11px;
 
-  /* Segmented controls: elevated track, surface thumb */
+  /* Segmented controls: calm recessed track, crisp lifted thumb */
   --seg-bg: var(--bg-elevated);
-  --seg-border: var(--border-strong);
+  --seg-border: var(--border);
   --seg-pad: 3px;
   --seg-gap: 2px;
   --seg-radius: var(--radius-md);
@@ -41,7 +41,7 @@ body {
   --seg-item-radius: var(--radius-sm);
   --seg-item-font: 12px;
   --seg-active-bg: var(--bg-surface);
-  --seg-active-border: var(--border);
+  --seg-active-border: var(--border-strong);
   --seg-active-fg: var(--text-primary);
 
   /* Fields: search, select, text input */
@@ -51,13 +51,13 @@ body {
   --field-border: var(--border-strong);
   --field-radius: var(--radius-md);
   --field-font: 13px;
-  --field-focus-ring: 0 0 0 3px color-mix(in srgb, var(--control-accent) 18%, transparent);
+  --field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--control-accent) 24%, transparent);
 
   /* Modal layer */
-  --overlay-backdrop: rgba(10, 11, 15, 0.62);
-  --modal-radius: var(--radius-lg);
+  --overlay-backdrop: rgba(14, 15, 17, 0.56);
+  --modal-radius: var(--radius-xl);
   --modal-shadow: var(--shadow-floating);
-  --modal-title-size: 18px;
+  --modal-title-size: 17px;
   /* Global stacking layers. Values below 1000 are local to a component. */
   --z-modal: 1000;
   --z-popover: 9999;   /* menus, dropdowns, pickers, context menus */
@@ -109,7 +109,7 @@ body.light-theme {
   color: var(--text-primary);
 }
 
-/* ── AI action button: the one look for every AI entry point ── */
+/* ── AI action button: quiet tactile surface, no glowing blue pill chrome ── */
 .ai-action-btn {
   display: inline-flex;
   align-items: center;
@@ -117,38 +117,45 @@ body.light-theme {
   gap: 6px;
   height: var(--control-h);
   padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--control-accent) 42%, transparent);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--control-accent) 13%, transparent);
-  color: var(--control-accent-text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
   font-family: var(--font-body);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) var(--ease-ui), border-color var(--dur-fast) var(--ease-ui), color var(--dur-fast) var(--ease-ui);
 }
-.ai-action-btn:hover:not(:disabled),
+.ai-action-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--text-primary) 22%, transparent);
+}
 .ai-action-btn[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--control-accent) 20%, transparent);
-  border-color: color-mix(in srgb, var(--control-accent) 65%, transparent);
+  background: var(--control-accent-soft);
+  border-color: color-mix(in srgb, var(--control-accent) 36%, transparent);
+  color: var(--control-accent-text);
 }
 .ai-action-btn:focus-visible {
   outline: 2px solid var(--control-accent);
   outline-offset: 2px;
 }
 .ai-action-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 .ai-action-btn.is-sm {
   height: var(--control-h-sm);
   padding: 0 10px;
+  border-radius: var(--radius-sm);
   font-size: 12px;
 }
 .ai-action-btn.is-block { width: 100%; }
-.ai-action-btn svg { flex-shrink: 0; }
+.ai-action-btn svg { flex-shrink: 0; color: var(--text-secondary); }
+.ai-action-btn:hover:not(:disabled) svg,
+.ai-action-btn[aria-pressed="true"] svg { color: currentColor; }
 
 /* 목록 pane과 오른쪽 pane 사이의 너비 조절 핸들(논문 노트, 논문 AI) — 두 pane 사이 16px 간격 자리를 쓴다. */
 .pane-resizer {

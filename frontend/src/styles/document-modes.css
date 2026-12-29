@@ -57,17 +57,17 @@ body[data-workspace-mode="general"] #lib-select-compare-btn { display: none !imp
   flex: 0 0 auto;
   width: max-content;
   max-width: 100%;
-  border-radius: var(--radius-xs, 5px);
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
+  border-radius: var(--radius-xs);
+  padding: 2px 7px;
+  border: 0;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   color: var(--text-secondary);
   font-family: var(--font-body);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
-  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+  transition: color 140ms var(--ease-ui), background-color 140ms var(--ease-ui);
 }
 .document-type-chip.general,
 .document-type-chip.research {

@@ -3,18 +3,18 @@
    ============================================================ */
 
 :root {
-  --rh-c1: #3987e5;
-  --rh-c2: #d95926;
-  --rh-c3: #199e70;
-  --rh-c4: #c98500;
-  --rh-c5: #d55181;
+  --rh-c1: #6b96e6;
+  --rh-c2: #d6764c;
+  --rh-c3: #4cc38a;
+  --rh-c4: #e5a93c;
+  --rh-c5: #c96e94;
 }
 body.light-theme {
-  --rh-c1: #2a78d6;
-  --rh-c2: #eb6834;
-  --rh-c3: #1baf7a;
-  --rh-c4: #eda100;
-  --rh-c5: #e87ba4;
+  --rh-c1: #264b8a;
+  --rh-c2: #c4572d;
+  --rh-c3: #15803d;
+  --rh-c4: #b45309;
+  --rh-c5: #a8426e;
 }
 
 .rh-page {
@@ -22,6 +22,8 @@ body.light-theme {
   flex-direction: column;
   gap: 20px;
   padding-bottom: 40px;
+  max-width: 1440px;
+  margin-inline: auto;
 }
 
 /* ── 헤더 ── */
@@ -81,23 +83,23 @@ body.light-theme {
 /* ── 공통 카드 ── */
 .rh-card {
   background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 20px 20px;
+  padding: 20px 24px;
 }
 .rh-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .rh-card-title {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--text-primary);
 }
@@ -173,8 +175,8 @@ body.light-theme {
   color: var(--text-tertiary);
 }
 .rh-cal-legend-swatch {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
 }
 .rh-cal-scroll { overflow-x: auto; padding-bottom: 4px; }
 .rh-cal {
@@ -186,38 +188,39 @@ body.light-theme {
 .rh-cal-months {
   display: grid;
   grid-auto-flow: column;
-  gap: 3px;
-  padding-left: 32px;
+  gap: 2.5px;
+  padding-left: 28px;
 }
 .rh-cal-month-label {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 .rh-cal-body { display: flex; gap: 6px; }
 .rh-cal-weekday-labels {
   display: grid;
-  grid-template-rows: repeat(7, 12px);
-  gap: 3px;
-  width: 24px;
+  grid-template-rows: repeat(7, 10px);
+  gap: 2.5px;
+  width: 22px;
   flex-shrink: 0;
 }
 .rh-cal-weekday-labels span {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
   color: var(--text-muted);
-  line-height: 12px;
+  line-height: 10px;
 }
 .rh-cal-grid {
   display: grid;
   grid-auto-flow: column;
-  grid-template-rows: repeat(7, 12px);
-  gap: 3px;
+  grid-template-rows: repeat(7, 10px);
+  gap: 2.5px;
 }
 /* 칸 색·테두리·강도 단계는 dashboard.css 히트맵 공용 규칙 */
 .rh-cal-cell {
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   cursor: default;
 }
 .rh-cal-cell.rh-future { background: transparent; border-color: transparent; }

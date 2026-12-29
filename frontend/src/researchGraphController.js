@@ -91,7 +91,7 @@ function getGraphNodeTypeMeta(type) {
       label: RG_NODE_TYPE_LABELS.recommendation(),
       color: 'var(--control-accent, #3987e5)',
       shape: 'hexagon',
-      icon: 'sparkles',
+      icon: 'compass',
     }
   }
   const spec = NODE_TYPE_SPECS[type]
@@ -1091,11 +1091,11 @@ export function createResearchGraphController(deps) {
               <button type="button" id="rg-path-finder-btn" class="rg-pop-action-btn${pathFinderMode ? ' is-active' : ''}" aria-pressed="${pathFinderMode}">${icon('gitBranch', 12)}<span>${escapeHtml(t('common:researchGraph.tools.pathFinder'))}</span></button>
               <button type="button" id="rg-gaps-btn" class="rg-pop-action-btn${gapsOverlayActive ? ' is-active' : ''}" aria-pressed="${gapsOverlayActive}">${icon('alertTriangle', 12)}<span>${escapeHtml(t('common:researchGraph.tools.gaps'))}</span></button>
               ${hasCachedRecs
-                ? `<button type="button" id="rg-ghost-recs-btn" class="rg-pop-action-btn${ghostRecsVisible ? ' is-active' : ''}" aria-pressed="${ghostRecsVisible}">${icon('sparkles', 12)}<span>${escapeHtml(t('common:researchGraph.tools.ghostRecs'))}</span></button>`
-                : `<button type="button" id="rg-fetch-recs-btn" class="rg-pop-action-btn">${icon('sparkles', 12)}<span>${escapeHtml(t('common:researchGraph.nodeType.recommendation'))}</span></button>`}
+                ? `<button type="button" id="rg-ghost-recs-btn" class="rg-pop-action-btn${ghostRecsVisible ? ' is-active' : ''}" aria-pressed="${ghostRecsVisible}">${icon('compass', 12)}<span>${escapeHtml(t('common:researchGraph.tools.ghostRecs'))}</span></button>`
+                : `<button type="button" id="rg-fetch-recs-btn" class="rg-pop-action-btn">${icon('compass', 12)}<span>${escapeHtml(t('common:researchGraph.nodeType.recommendation'))}</span></button>`}
               <button type="button" id="rg-refresh-btn" class="rg-pop-action-btn">${icon('refreshCw', 12)}<span>${escapeHtml(t('common:researchGraph.overview.refresh'))}</span></button>
             </div>
-            <button type="button" id="rg-resync-all-btn" class="rg-pop-action-btn rg-pop-full-btn">${icon('sparkles', 12)}<span>${escapeHtml(t('common:researchGraph.sync.resyncAll'))}</span></button>
+            <button type="button" id="rg-resync-all-btn" class="rg-pop-action-btn rg-pop-full-btn">${icon('refreshCw', 12)}<span>${escapeHtml(t('common:researchGraph.sync.resyncAll'))}</span></button>
             <div class="rg-pop-meta-line">
               ${lastGraphData?.sync_status ? `<span>${escapeHtml(t('common:researchGraph.sync.progress', { synced: lastGraphData.sync_status.synced_papers, total: lastGraphData.sync_status.total_papers }))}</span> · ` : ''}
               <span>${escapeHtml(t('common:researchGraph.overview.updated'))}: ${escapeHtml(formatGraphLoadedRelativeTime(graphLoadedAt))}</span>
@@ -1380,7 +1380,7 @@ export function createResearchGraphController(deps) {
     const label = nodes.length ? t('common:researchGraph.relatedWork.hide')
       : paper.has_reference_ranking ? t('common:researchGraph.relatedWork.show') : t('viewer:referenceRanking.run')
     section.innerHTML = `
-      <button type="button" id="rg-related-work-btn" class="rg-detail-open-btn rg-detail-wide-btn" aria-disabled="${loading}">${icon('sparkles', 13)}<span>${escapeHtml(label)}</span></button>
+      <button type="button" id="rg-related-work-btn" class="rg-detail-open-btn rg-detail-wide-btn" aria-disabled="${loading}">${icon('compass', 13)}<span>${escapeHtml(label)}</span></button>
       ${message ? `<p class="rg-detail-empty" role="status">${escapeHtml(message)}</p>` : ''}
       ${nodes.length ? renderRelatedNodesList(nodes.map(node => ({ node, badge: relevanceLabel({ score: node.relevance }, t) })), '', nodes.length) : ''}
     `
@@ -1408,7 +1408,7 @@ export function createResearchGraphController(deps) {
       if (refreshBtn) refreshBtn.classList.remove('hidden')
       const count = cachedRecommendations.length
       const chevronIcon = isRecommendationsExpanded ? icon('chevronUp', 13) : icon('chevronDown', 13)
-      libraryRecommendationsBtn.innerHTML = `${icon('sparkles', 13)}<span>${escapeHtml(t('common:researchGraph.nodeType.recommendation'))} (${count})</span>${chevronIcon}`
+      libraryRecommendationsBtn.innerHTML = `${icon('compass', 13)}<span>${escapeHtml(t('common:researchGraph.nodeType.recommendation'))} (${count})</span>${chevronIcon}`
       if (libraryRecommendationsList) {
         if (isRecommendationsExpanded) {
           libraryRecommendationsList.innerHTML = renderRecItemsHtml(cachedRecommendations)

@@ -81,5 +81,14 @@
   "loadProgress.restoring": "읽기 위치 및 화면 복원 중",
   "graph": "연구 그래프",
   "history.back": "뒤로",
-  "history.forward": "앞으로"
+  "history.forward": "앞으로",
+  "dockStudio": "스튜디오",
+  "arcOpenDocs": "열린 문서",
+  "arcSectionRead": "읽기",
+  "arcSectionStudio": "스튜디오",
+  "arcQuickJump": "빠른 이동…",
+  "homeShort": "홈",
+  "notesShort": "노트",
+  "graphShort": "그래프",
+  "aiAssistant": "AI 어시스턴트"
 }

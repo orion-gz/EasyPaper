@@ -1,0 +1,4692 @@
+/* ==========================================================================
+   EasyPaper Multi-Layout Workspace System
+   Managed centrally via Settings -> General -> Workspace Layout dropdown:
+     1. dock    (default): No-sidebar full-bleed canvas + Morphing Floating Dock
+                           (Center Text Pill <-> Left Floating Icon Buttons + adjacent Pill Tab Capsule)
+     2. classic          : Refined Floating Sheet + collapsible sidebar + top tab bar
+     3. arc              : Unified Arc Spatial Rail (no top tab bar, vertical open docs + Cmd+K)
+     4. minimal          : Minimal UI (body.minimal-ui overrides dock/arc cleanly)
+   ========================================================================== */
+
+/* ── 0. Default Hiding (Classic & Minimal stay clean) ── */
+.dock-morph-track {
+  display: contents;
+}
+.dock-brand-area,
+.dock-nav-cluster,
+.dock-right-utils,
+.arc-cmd-btn,
+.arc-open-docs,
+.arc-nav-section-label,
+.arc-only-footer-btn {
+  display: none;
+}
+
+/* ==========================================================================
+   1. MORPHING FLOATING DOCK LAYOUT (body[data-ui-layout="dock"]:not(.minimal-ui))
+   ========================================================================== */
+body[data-ui-layout="dock"]:not(.minimal-ui) {
+  --topbar-h: 60px;
+  --dock-pill-bg: rgba(24, 25, 30, 0.90);
+  --dock-pill-sh: 0 8px 24px -6px rgba(0, 0, 0, 0.52), 0 1px 3px rgba(0, 0, 0, 0.34);
+  --dock-btn-sh: 0 8px 20px -5px rgba(0, 0, 0, 0.62), 0 1px 3px rgba(0, 0, 0, 0.38);
+  --dock-floating-offset: 212px; /* 5 × 34px floating buttons + 4 × 7px gaps + 14px breathing room */
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).light-theme {
+  --dock-pill-bg: rgba(255, 255, 255, 0.92);
+  --dock-pill-sh: 0 6px 20px -6px rgba(16, 17, 20, 0.11), 0 1px 3px rgba(16, 17, 20, 0.06);
+  --dock-btn-sh: 0 6px 18px -5px rgba(16, 17, 20, 0.15), 0 1px 3px rgba(16, 17, 20, 0.07);
+}
+
+/* Remove left sidebar completely for 100% full-bleed canvas */
+body[data-ui-layout="dock"]:not(.minimal-ui) #app-sidebar,
+body[data-ui-layout="dock"]:not(.minimal-ui) #mobile-sidebar-toggle,
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-mode-switch-compact,
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-history-nav {
+  display: none !important;
+}
+
+/* Airy monochrome outer stage on default EasyPaper themes */
+body[data-ui-layout="dock"]:not(.minimal-ui):not([data-theme-id]),
+body[data-ui-layout="dock"]:not(.minimal-ui)[data-theme-id="easypaper-dark"] {
+  --bg-base: #08090c;
+  --bg-surface: #131419;
+  --bg-elevated: #1c1d24;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).light-theme:not([data-theme-id]),
+body[data-ui-layout="dock"]:not(.minimal-ui)[data-theme-id="easypaper-light"] {
+  --bg-base: #f2f3f6;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f4f5f8;
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) #tab-workspace .workspace-topnav {
+  position: relative;
+  height: 60px;
+  min-height: 60px;
+  padding: 0 16px;
+  gap: 12px;
+  background: transparent;
+  overflow: visible;
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) #workspace-tab-panel {
+  margin: 0 12px 12px 12px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel:not(.ai-panel--inline) {
+  top: 60px;
+  right: 12px;
+  bottom: 12px;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+}
+@media (min-width: 1024px) {
+  body[data-ui-layout="dock"]:not(.minimal-ui).ai-panel-open #workspace-tab-panel {
+    margin-right: calc(var(--ai-panel-width, 400px) + 24px);
+  }
+}
+
+/* Left brand + mode switcher */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dock-brand-area {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  z-index: 4;
+}
+.dock-brand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-family: inherit;
+}
+.dock-brand-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  flex-shrink: 0;
+  transition: transform 180ms var(--ease-ui);
+}
+.dock-brand-btn:hover .dock-brand-logo {
+  transform: scale(1.04);
+}
+.dock-brand-name {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  max-width: 96px;
+  opacity: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: max-width 380ms var(--ease-ui), opacity 220ms ease;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-brand-area,
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-brand-btn {
+  gap: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-brand-name {
+  max-width: 0;
+  opacity: 0;
+}
+
+.dock-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  gap: 2px;
+  max-width: 160px;
+  opacity: 1;
+  overflow: hidden;
+  transition: max-width 360ms var(--ease-ui), opacity 220ms ease, border-color 220ms ease, padding 320ms ease;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-mode-pill {
+  max-width: 0;
+  opacity: 0;
+  padding: 0;
+  border-color: transparent;
+  pointer-events: none;
+}
+.dock-mode-pill button {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  font-family: inherit;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.dock-mode-pill button[aria-selected="true"] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-minimal);
+}
+
+/* Morph Track stays position:static so .dock-nav-cluster centers at exact 50% of .workspace-topnav (= viewport center) */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dock-morph-track {
+  position: static;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+/* ── THE MORPHING NAVIGATION CLUSTER ── */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dock-nav-cluster {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-pill-sh);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  z-index: 6;
+  transition:
+    left 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    gap 440ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 300ms ease,
+    border-color 300ms ease,
+    box-shadow 340ms ease;
+}
+
+/* MORPHED STATE (1+ open document tabs): dissolves outer pill -> glides left beside the 32px brand emblem (16px pad + 32px logo + 12px gap = 60px) */
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-cluster {
+  left: 60px;
+  transform: translate(0, -50%);
+  gap: 7px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.dock-nav-item {
+  position: relative;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  cursor: pointer;
+  transition:
+    width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 240ms ease,
+    border-color 260ms ease,
+    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms ease,
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dock-nav-item:hover {
+  color: var(--text-primary);
+}
+.dock-nav-item.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-weight: 650;
+}
+
+/* Staggered floating circular buttons when document tabs open */
+.dock-nav-item:nth-child(1) { transition-delay: 0ms; }
+.dock-nav-item:nth-child(2) { transition-delay: 28ms; }
+.dock-nav-item:nth-child(3) { transition-delay: 56ms; }
+.dock-nav-item:nth-child(4) { transition-delay: 84ms; }
+.dock-nav-item:nth-child(5) { transition-delay: 112ms; }
+
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-item {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: var(--dock-pill-bg);
+  border-color: var(--border-strong);
+  box-shadow: var(--dock-btn-sh);
+  color: var(--text-secondary);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-item:hover {
+  transition-delay: 0ms;
+  transform: translateY(-2px) scale(1.04);
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-item.active {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+
+.dock-nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0;
+  opacity: 0;
+  transform: scale(0.5) rotate(-12deg);
+  overflow: hidden;
+  transition:
+    width 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease 90ms,
+    transform 400ms cubic-bezier(0.22, 1, 0.36, 1) 60ms;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-icon {
+  width: 16px;
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+
+.dock-nav-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 148px;
+  opacity: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  transform: translateX(0);
+  transition:
+    max-width 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-label {
+  max-width: 0;
+  opacity: 0;
+  transform: translateX(-6px);
+}
+.dock-caret {
+  display: inline-block;
+  font-size: 10px;
+  opacity: 0.72;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dock-nav-item[aria-expanded="true"] .dock-caret {
+  transform: rotate(180deg);
+}
+
+.dock-nav-tip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-4px);
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--ink-btn-bg, #17181a);
+  color: var(--ink-btn-fg, #ffffff);
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 40;
+  transition: opacity 150ms ease, transform 180ms var(--ease-ui);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-item:hover .dock-nav-tip,
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-item:focus-visible .dock-nav-tip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Studio Floating Capsule Fan-Out Menu (disperses smoothly from Studio button center) */
+.dock-studio-menu {
+  position: fixed;
+  z-index: 250;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+.dock-studio-menu[hidden] {
+  display: none !important;
+}
+.dock-studio-item {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--dock-pill-bg, var(--bg-panel));
+  box-shadow: var(--dock-btn-sh, var(--shadow-floating));
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+  font-family: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(var(--fan-from-x, 0px), -18px, 0) scale(0.72);
+  transition:
+    opacity 190ms ease,
+    transform 340ms cubic-bezier(0.22, 1.24, 0.36, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+  transition-delay: calc(var(--stagger, 0) * 28ms);
+}
+.dock-studio-menu.is-open .dock-studio-item {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: auto;
+}
+.dock-studio-menu.is-open .dock-studio-item:hover {
+  transition-delay: 0ms;
+  transform: translate3d(0, -2px, 0) scale(1.03);
+  border-color: var(--text-primary);
+  color: var(--text-primary);
+}
+.dock-studio-item.active {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+  font-weight: 650;
+}
+.dock-studio-menu.is-open .dock-studio-item.active:hover {
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+.dock-studio-icon {
+  display: inline-flex;
+  color: var(--text-muted);
+  transition: color 140ms ease;
+}
+.dock-studio-item:hover .dock-studio-icon {
+  color: var(--text-primary);
+}
+.dock-studio-item.active .dock-studio-icon,
+.dock-studio-item.active:hover .dock-studio-icon {
+  color: currentColor;
+}
+
+/* ── ADJACENT PILL TAB CAPSULE (positioned right next to the left floating buttons!) ── */
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-controls {
+  margin-left: var(--dock-floating-offset);
+  margin-right: auto;
+  flex: 0 1 auto;
+  max-width: calc(100% - var(--dock-floating-offset) - 8px);
+  height: auto;
+  justify-content: flex-start;
+  opacity: 0;
+  transform: translateX(-16px) scale(0.94);
+  transform-origin: left center;
+  pointer-events: none;
+  transition:
+    opacity 260ms ease,
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1) 70ms;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .workspace-tab-controls {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+  pointer-events: auto;
+}
+
+/* Hide page tabs inside the pill capsule (pages live in the morphing dock) */
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab[data-tab-id^="page:"],
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-indicator-track {
+  display: none;
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-groups {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: auto;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-group {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-pill-sh);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-group:not(:has(.workspace-tab[data-tab-id^="document:"])) {
+  display: none;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-list,
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-strip {
+  flex: 0 1 auto;
+  padding: 0;
+  height: 30px;
+  gap: 3px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab {
+  height: 30px;
+  min-width: 88px;
+  max-width: 210px;
+  border-radius: 999px;
+  border: 0;
+  padding: 0 6px 0 12px;
+  animation: dockTabPop 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes dockTabPop {
+  from { opacity: 0; transform: scale(0.88) translateX(-8px); }
+  to   { opacity: 1; transform: scale(1) translateX(0); }
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab:hover:not(.active) {
+  background: var(--bg-hover);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab.active {
+  background: var(--ink-btn-bg, var(--text-primary));
+  box-shadow: none;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab.active [role="tab"],
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab.active [role="tab"] svg,
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab.active .workspace-tab-close {
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-close {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab.active .workspace-tab-close:hover {
+  background: rgba(128, 128, 128, 0.28);
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+
+/* Right floating utility pills in Dock mode */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dock-right-utils {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  z-index: 4;
+}
+.dock-util-btn {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--dock-pill-bg);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow: var(--shadow-minimal);
+  transition: background-color 140ms var(--ease-ui), color 140ms var(--ease-ui), border-color 140ms var(--ease-ui), transform 140ms var(--ease-ui);
+}
+.dock-util-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+  transform: translateY(-1px);
+}
+.dock-util-icon {
+  width: 34px;
+  padding: 0;
+}
+.dock-theme-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  line-height: 0;
+}
+.dock-util-btn svg {
+  display: block;
+  flex-shrink: 0;
+}
+.dock-util-kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dock-right-utils + .workspace-topnav-actions {
+  margin-left: -6px;
+  gap: 6px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #ai-panel-toggle {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--dock-pill-bg);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-minimal);
+  transition: background-color 140ms var(--ease-ui), color 140ms var(--ease-ui), border-color 140ms var(--ease-ui), transform 140ms var(--ease-ui);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #ai-panel-toggle svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #ai-panel-toggle:hover {
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+  background: var(--dock-pill-bg);
+  transform: translateY(-1px);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #ai-panel-toggle[aria-expanded="true"] {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+
+@media (max-width: 780px) {
+  body[data-ui-layout="dock"]:not(.minimal-ui) {
+    --dock-floating-offset: 186px;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dock-brand-name,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dock-mode-pill,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dock-util-cmd {
+    display: none;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-cluster {
+    left: 46px;
+    gap: 4px;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-item {
+    width: 32px;
+    height: 32px;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) #tab-workspace .workspace-topnav {
+    padding: 0 8px;
+    gap: 6px;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dock-right-utils + .workspace-topnav-actions {
+    margin-left: 0;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) #workspace-tab-panel {
+    margin: 0;
+    border-radius: 0;
+    border-width: 1px 0 0 0;
+  }
+}
+
+/* ==========================================================================
+   2. ARC RAIL WORKBENCH LAYOUT (body[data-ui-layout="arc"]:not(.minimal-ui))
+      Grounded edge-to-edge Linear/Raycast split — matte rail + flush workspace,
+      zero floating outer sheet or pastel blue AI washes.
+   ========================================================================== */
+body[data-ui-layout="arc"]:not(.minimal-ui) {
+  --sidebar-w: 236px;
+}
+@media (min-width: 541px) {
+  body[data-ui-layout="arc"]:not(.minimal-ui) {
+    --topbar-h: 0px;
+  }
+  body[data-ui-layout="arc"]:not(.minimal-ui) #tab-workspace .workspace-topnav {
+    display: none !important;
+  }
+  body[data-ui-layout="arc"]:not(.minimal-ui) #workspace-tab-panel {
+    margin: 0;
+    border-radius: 0;
+    border: 0;
+    border-left: 1px solid var(--border);
+    box-shadow: none;
+  }
+  body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel:not(.ai-panel--inline) {
+    top: 0 !important;
+    right: 0;
+    bottom: 0;
+    border-radius: 0;
+    border: 0;
+    border-left: 1px solid var(--border);
+    box-shadow: none;
+  }
+}
+@media (min-width: 1024px) {
+  body[data-ui-layout="arc"]:not(.minimal-ui).ai-panel-open #workspace-tab-panel {
+    margin-right: var(--ai-panel-width, 400px);
+  }
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar {
+  padding: 12px 10px;
+  gap: 6px;
+  border-right: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .arc-cmd-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 140ms var(--ease-ui), color 140ms var(--ease-ui), background-color 140ms var(--ease-ui);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .arc-cmd-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+.arc-cmd-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.arc-cmd-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arc-cmd-kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-cmd-btn {
+  justify-content: center;
+  width: 38px;
+  margin-inline: auto;
+  padding: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-cmd-label,
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-cmd-kbd {
+  display: none;
+}
+
+/* Arc Open Documents vertical tab section */
+body[data-ui-layout="arc"]:not(.minimal-ui) .arc-open-docs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .arc-open-docs[hidden] {
+  display: none !important;
+}
+.arc-section-heading,
+body[data-ui-layout="arc"]:not(.minimal-ui) .arc-nav-section-label {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 4px 10px 2px;
+  letter-spacing: 0.01em;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .arc-nav-section-label[hidden] {
+  display: none !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .arc-nav-section-label[data-arc-section="studio"] {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-section-heading,
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-nav-section-label {
+  display: none;
+}
+
+.arc-open-docs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 176px;
+  overflow-y: auto;
+}
+.arc-doc-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 6px 0 9px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 140ms var(--ease-ui), color 140ms var(--ease-ui), border-color 140ms var(--ease-ui);
+}
+.arc-doc-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.arc-doc-tab.active {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.arc-doc-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.arc-doc-tab.active .arc-doc-icon {
+  color: var(--text-primary);
+}
+.arc-doc-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arc-doc-pane {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+}
+.arc-doc-close {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  cursor: pointer;
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.arc-doc-tab:hover .arc-doc-close,
+.arc-doc-tab.active .arc-doc-close,
+.arc-doc-close:focus-visible {
+  opacity: 0.9;
+}
+.arc-doc-close:hover {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-doc-tab {
+  justify-content: center;
+  width: 38px;
+  height: 34px;
+  margin-inline: auto;
+  padding: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-doc-title,
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-doc-pane,
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-doc-close {
+  display: none;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .arc-only-footer-btn {
+  display: flex;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar-footer .sidebar-nav-item {
+  height: 32px;
+  font-size: 12.5px;
+}
+
+/* ==========================================================================
+   3. LAYOUT-MATCHED SETTINGS MODAL UI (Classic / Floating Dock / Arc Rail)
+   ========================================================================== */
+
+/* Shared Settings refinement across all layouts */
+#settings-modal .settings-dialog {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+}
+#settings-modal .settings-nav-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 2px 10px 4px;
+}
+#settings-modal .settings-nav .tab-btn {
+  min-height: 34px;
+  padding: 7px 10px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+#settings-modal .settings-nav .tab-btn.active {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+#settings-modal .settings-mode-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+/* ── 3a. Floating Dock Settings UI: No-Sidebar Top Pill Category Bar + Bento Squircle ── */
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-dialog {
+  width: min(940px, calc(100vw - 40px));
+  max-width: 940px;
+  border-radius: 22px;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-btn-sh);
+  background: var(--bg-surface);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .modal-header {
+  padding: 18px 24px 14px;
+  border-bottom: 0;
+  background: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-mode-badge {
+  border-radius: 999px;
+  padding: 4px 11px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .close-btn {
+  border-radius: 999px;
+}
+/* Transform vertical left sidebar into a sleek horizontal pill-dock nav strip! */
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-shell {
+  display: flex;
+  flex-direction: column;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-nav.modal-tabs {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 4px 20px 14px;
+  border-right: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-shrink: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-nav.modal-tabs > .ui-sliding-pill,
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-nav.modal-tabs > .ui-sliding-pill {
+  display: none !important;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-nav-group + .settings-nav-group {
+  margin-block-start: 0;
+  padding-block-start: 3px;
+  border-block-start: 1px solid var(--border);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-nav-group-label {
+  display: none;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-nav .tab-btn {
+  width: auto;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+  text-align: center;
+  transition: background-color 150ms var(--ease-ui), color 150ms var(--ease-ui);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-nav .tab-btn.active {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-category-header {
+  padding: 20px 28px 14px;
+  border-bottom: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form {
+  padding: 6px 28px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > .form-group,
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > .settings-action-card,
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > .settings-mode-context,
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > #lab-shared-models,
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > .reader-preferences,
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > .memo-layout-preferences,
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > details {
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal #tab-translation .settings-switch-section {
+  padding-block-end: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal #tab-viewer .reader-preferences {
+  padding-block: 12px 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > details > .settings-model-group,
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > details > .form-group {
+  border-radius: 0;
+  background: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .provider-picker-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .form-select,
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal input[type="text"],
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal input[type="password"],
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal input[type="search"] {
+  border-radius: 10px;
+  background: var(--bg-surface);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .btn-primary,
+body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .theme-apply {
+  border-radius: 999px;
+}
+
+/* ── 3b. Arc Rail Settings UI: Grounded Edge-to-Edge Split Dialog ── */
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-dialog {
+  width: min(920px, calc(100vw - 40px));
+  max-width: 920px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.28);
+  padding: 0;
+  gap: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .modal-header {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-shell {
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-nav.modal-tabs {
+  padding: 10px 8px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-elevated);
+  gap: 2px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-nav-group {
+  gap: 2px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-nav-group + .settings-nav-group {
+  margin-block-start: 8px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-nav-group-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 2px 10px 4px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-nav .tab-btn {
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  border: 1px solid transparent;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-nav .tab-btn.active {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  border-radius: 6px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-content {
+  background: var(--bg-surface);
+  border: 0;
+  border-radius: 0;
+}
+
+@media (max-width: 720px) {
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-dialog,
+  body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-dialog {
+    width: calc(100vw - 16px);
+    max-width: none;
+    border-radius: 16px;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-nav.modal-tabs {
+    padding: 4px 12px 10px;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-category-header {
+    padding: 16px 16px 10px;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form {
+    padding: 6px 16px 20px;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > .form-group,
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > .settings-action-card,
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > .settings-mode-context,
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > #lab-shared-models,
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > .reader-preferences,
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > .memo-layout-preferences,
+  body[data-ui-layout="dock"]:not(.minimal-ui) #settings-modal .settings-content .modal-form > details {
+    padding: 12px 14px;
+  }
+  body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px;
+  }
+  body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-nav.modal-tabs {
+    flex-direction: row;
+    padding: 6px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  body[data-ui-layout="arc"]:not(.minimal-ui) #settings-modal .settings-nav-group + .settings-nav-group {
+    margin-block-start: 0;
+    padding-block-start: 0;
+    border-block-start: 0;
+    margin-inline-start: 6px;
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid var(--border);
+  }
+}
+
+/* ==========================================================================
+   4. DISTINCT PER-LAYOUT DESIGN LANGUAGES ACROSS ALL 9 WORKSPACE PAGES
+      4A. Floating Dock (dock)  : "Spatial Bento Islands" — open airy stage, detached 20–24px floating islands, 999px monochrome pills
+      4B. Arc Rail      (arc)   : "Tinted Spatial Workbench" — accent-washed Arc frame, 2-col horizontal library cards, full-bleed tinted split panes, 8–10px tinted chips, 2-col writing
+      4C. Classic       (classic): "Archival Editorial Ledger" — flat paper sheet, 1px hairline rules (zero nested cards), underline tabs, sharp 6px rectilinear controls
+      (All disabled cleanly in Minimal UI via :not(.minimal-ui))
+   ========================================================================== */
+
+/* ==========================================================================
+   4A. FLOATING DOCK ("dock") — UNIFIED CAPSULE CONTROLS + SQUIRCLE ISLANDS
+       Strict shape grammar (zero pill-vs-box inconsistency):
+       - All interactive controls, pills, tabs, chips, badges, single-line inputs -> 999px capsule
+       - All floating islands, cover pedestals, panels -> 22–26px squircle
+       - All nested rows, textareas, sub-cards -> 14–16px squircle
+   ========================================================================== */
+body[data-ui-layout="dock"]:not(.minimal-ui) {
+  --dock-island-sh: 0 12px 32px -14px rgba(0, 0, 0, 0.56), 0 1px 3px rgba(0, 0, 0, 0.34);
+  /* Unified radius contract across every page in Dock */
+  --radius-xs: 999px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 26px;
+  --field-radius: 999px;
+  --menu-radius: 18px;
+  /* Unified 999px monochrome-ink segmented controls & sliding pills */
+  --seg-bg: var(--bg-surface);
+  --seg-border: var(--border);
+  --seg-pad: 3px;
+  --seg-radius: 999px;
+  --seg-item-radius: 999px;
+  --seg-active-bg: var(--ink-btn-bg, var(--text-primary));
+  --seg-active-border: transparent;
+  --seg-active-fg: var(--ink-btn-fg, var(--bg-surface));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).light-theme {
+  --dock-island-sh: 0 10px 28px -14px rgba(16, 17, 20, 0.13), 0 1px 3px rgba(16, 17, 20, 0.05);
+}
+
+/* Global capsule unification for every button, badge & chip inside Dock workspace */
+body[data-ui-layout="dock"]:not(.minimal-ui) .page-outlet .btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .page-outlet .file-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .page-outlet .file-btn-outline,
+body[data-ui-layout="dock"]:not(.minimal-ui) .page-outlet .ai-action-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .page-outlet .document-type-chip {
+  border-radius: 999px;
+}
+
+/* Open airy stage: non-viewer pages dissolve the outer sheet so Bento islands float directly over var(--bg-base) */
+body[data-ui-layout="dock"]:not(.minimal-ui) #workspace-tab-panel:has(> #library-screen.active):not(.is-split) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  margin: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #library-screen,
+body[data-ui-layout="dock"]:not(.minimal-ui) #library-screen .workspace-main,
+body[data-ui-layout="dock"]:not(.minimal-ui) #library-screen .page-outlet {
+  background: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #library-screen .page-outlet {
+  padding: 6px clamp(16px, 2.4vw, 32px) 32px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .page-outlet:has(#page-chats.active),
+body[data-ui-layout="dock"]:not(.minimal-ui) .page-outlet:has(#page-notes.active),
+body[data-ui-layout="dock"]:not(.minimal-ui) .page-outlet:has(#page-graph.active),
+body[data-ui-layout="dock"]:not(.minimal-ui) .page-outlet:has(#page-whiteboard.active),
+body[data-ui-layout="dock"]:not(.minimal-ui) .page-outlet:has(#page-paper2code.active) {
+  padding: 6px clamp(14px, 2vw, 24px) 18px;
+}
+
+/* Keep sliding pill crisp & high-contrast everywhere in Dock */
+body[data-ui-layout="dock"]:not(.minimal-ui) .ui-sliding-pill {
+  border-radius: 999px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  border-color: transparent;
+  box-shadow: none;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ui-sliding-host:has(> .ui-sliding-pill) > button.active,
+body[data-ui-layout="dock"]:not(.minimal-ui) .ui-sliding-host:has(> .ui-sliding-pill) > button.is-active,
+body[data-ui-layout="dock"]:not(.minimal-ui) .ui-sliding-host:has(> .ui-sliding-pill) > button[aria-selected="true"],
+body[data-ui-layout="dock"]:not(.minimal-ui) .ui-sliding-host:has(> .ui-sliding-pill) > button[aria-pressed="true"] {
+  color: var(--ink-btn-fg, var(--bg-surface)) !important;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ui-sliding-host:has(> .ui-sliding-pill) > button.active span,
+body[data-ui-layout="dock"]:not(.minimal-ui) .ui-sliding-host:has(> .ui-sliding-pill) > button.is-active span,
+body[data-ui-layout="dock"]:not(.minimal-ui) .lib-status-tab.active .lib-status-tab-count,
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-filter-tab-btn.active span {
+  color: inherit;
+  opacity: 0.78;
+}
+
+/* 4A-1. Dock Dashboard: Spatial Bento Studio — Pill Telemetry Strip + Obsidian Spotlight Hero + Asymmetric Bento Grid */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-root {
+  gap: 16px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-masthead {
+  padding: 6px 4px 2px;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-masthead-title h1 {
+  font-size: 26px;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-quick-lib {
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-quick-upload {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-bento-canvas {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-hero-band,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-row-analytics,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-row-recent,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-row-knowledge,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-row-bottom {
+  display: contents;
+}
+
+/* Row 1: Compact Single-Line Floating Pill Telemetry Strip (replaces 6 giant zero-boxes) */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-stat-grid {
+  grid-column: 1 / -1;
+  order: 1;
+  margin-left: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-root.is-general .dash-stat-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-stat-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  min-height: 44px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-stat-top {
+  min-width: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-stat-label {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-stat-value {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-stat-delta {
+  display: none;
+}
+
+/* Row 2 Left (7 cols): High-Contrast Obsidian Editorial Spotlight Hero */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-hero-band > .dash-resume,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-hero-band > .dash-entry {
+  grid-column: span 7;
+  order: 2;
+  padding: 26px 28px;
+  border-radius: 26px;
+  background: #14161c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 22px 46px -22px rgba(14, 16, 24, 0.48), 0 2px 6px rgba(14, 16, 24, 0.14);
+  color: #f4f5f7;
+  justify-content: center;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui):not(.light-theme) .dash-hero-band > .dash-resume,
+body[data-ui-layout="dock"]:not(.minimal-ui):not(.light-theme) .dash-hero-band > .dash-entry {
+  background: #1a1d26;
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: var(--dock-island-sh);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-hero-band > .dash-resume.is-dismissed {
+  padding: 12px 18px;
+  min-height: 0;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border-color: var(--border);
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-controls label { display: none; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-controls {
+  position: absolute; top: 14px; right: 14px; opacity: 0; transition: opacity 150ms ease;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume:hover .dash-resume-controls,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume:focus-within .dash-resume-controls { opacity: 1; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume:not(.is-dismissed) .dash-resume-controls button {
+  color: rgba(255, 255, 255, 0.65);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume:not(.is-dismissed) .dash-resume-controls button:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-lead {
+  gap: 22px;
+  align-items: center;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-cover {
+  width: 102px;
+  height: 138px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 34px -10px rgba(0, 0, 0, 0.6);
+  filter: none;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-eyebrow {
+  color: rgba(255, 255, 255, 0.60);
+  font-size: 11.5px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-details {
+  gap: 8px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-details h2,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-entry h2 {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-cat {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.88);
+  padding: 2px 10px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-meta,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-meta span,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-pct {
+  color: rgba(255, 255, 255, 0.68);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume .dash-activity-track {
+  background: rgba(255, 255, 255, 0.16);
+  height: 5px;
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume .dash-activity-fill {
+  background: #ffffff;
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-content > a.btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-entry > a.btn {
+  border-radius: 999px;
+  height: 38px;
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  color: #111318;
+  border: 0;
+  font-weight: 650;
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.45);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-resume-content > a.btn:hover,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-entry > a.btn:hover {
+  background: #eaedf2;
+}
+
+/* Shared Bento Island Surface */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-bento-canvas .dash-card {
+  padding: 22px 24px !important;
+  background: var(--bg-surface);
+  border: 1px solid var(--border) !important;
+  border-radius: 24px;
+  box-shadow: var(--dock-island-sh);
+}
+/* Row 2 Right (5 cols): AI Insights pulled right beside Spotlight Hero */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-insights { grid-column: span 5; order: 3; }
+/* Row 3 (5 + 4 + 3 = 12 cols): Recent Papers + Compact Activity Rhythm + Weekly Activity ABOVE THE FOLD */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-recent-papers { grid-column: span 5; order: 4; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-progress { grid-column: span 4; order: 5; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-weekly { grid-column: span 3; order: 6; }
+/* Row 4 (4 + 4 + 4 = 12 cols) */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-questions { grid-column: span 4; order: 7; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-timeline { grid-column: span 4; order: 8; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-recs { grid-column: span 4; order: 9; }
+/* Row 5 (6 + 6 = 12 cols) */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-heatmap { grid-column: span 6; order: 10; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-graph { grid-column: span 6; order: 11; }
+
+/* General Document Mode Bento Proportions */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-root.is-general .dash-card-recent-papers { grid-column: span 7; order: 2; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-root.is-general .dash-card-weekly { grid-column: span 5; order: 3; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-root.is-general .dash-card-progress { grid-column: span 6; order: 4; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-root.is-general .dash-card-questions { grid-column: span 6; order: 5; }
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-root.is-general .dash-card-timeline { grid-column: span 12; order: 6; }
+
+/* Jewel-like Compact Heatmap & Polished Bento Details */
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-progress .dash-contrib {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-progress .dash-contrib-canvas {
+  max-width: 100%;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-progress .dash-contrib-cell {
+  max-width: 12px;
+  border-radius: 3px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-progress .dash-contrib-grid,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-progress .dash-contrib-row,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-progress .dash-contrib-weekdays,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-progress .dash-contrib-months {
+  gap: 2.5px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-paper-cover {
+  width: 42px;
+  height: 56px;
+  border-radius: 7px;
+  box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.22);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-activity-track,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-activity-fill {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-weekly .dash-activity-fill {
+  background: var(--ink-btn-bg, var(--text-primary));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-tag {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-recs-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dash-recs-head-btn {
+  border-radius: 999px;
+}
+
+@container (max-width: 1120px) {
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-stat-grid,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-root.is-general .dash-stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-hero-band > .dash-resume,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-hero-band > .dash-entry,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-insights { grid-column: span 12; }
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-recent-papers,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-progress,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-weekly,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-questions,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-timeline,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-recs,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-heatmap,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-card-graph { grid-column: span 6; }
+}
+@container (max-width: 700px) {
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-stat-grid,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-root.is-general .dash-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-bento-canvas > *,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-bento-canvas .dash-card,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-hero-band > .dash-resume,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .dash-hero-band > .dash-entry {
+    grid-column: 1 / -1 !important;
+  }
+}
+
+/* 4A-2. Dock Library: Editorial Book-Cover Gallery + Clean 2-Tier Masthead + Horizontal Folder Shelf */
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-toolbar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 300px) auto;
+  align-items: center;
+  gap: 12px 14px;
+  padding: 6px 2px 10px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-folder-header {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-breadcrumb {
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  color: var(--text-primary);
+  gap: 8px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-breadcrumb button {
+  padding: 2px 4px;
+  border-radius: 10px;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-breadcrumb button[aria-current="page"] {
+  background: transparent;
+  border: 0;
+  color: var(--text-primary);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-breadcrumb-root svg {
+  width: 20px;
+  height: 20px;
+  opacity: 0.48;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #library-search-box {
+  grid-column: 2;
+  grid-row: 1;
+  max-width: none;
+  min-width: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-search-input {
+  height: 36px;
+  border-radius: 999px;
+  padding-left: 36px;
+  background: var(--bg-surface);
+  border-color: var(--border);
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-toolbar-actions {
+  grid-column: 3;
+  grid-row: 1;
+  margin-left: 0;
+  gap: 6px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #library-status-tabs {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .lib-status-tab {
+  padding: 0 13px;
+}
+/* Compact icon-only circular pills for secondary actions in Dock (cuts visual chrome by 65%) */
+body[data-ui-layout="dock"]:not(.minimal-ui) #lib-obsidian-export-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) #lib-compare-toggle-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) #lib-tab-trash {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border-color: var(--border);
+  box-shadow: var(--shadow-minimal);
+  font-size: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #lib-obsidian-export-btn span {
+  display: none;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #lib-tab-trash .lib-tab-trash-count:not(.hidden) {
+  font-size: 10px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #lib-compare-toggle-btn.active,
+body[data-ui-layout="dock"]:not(.minimal-ui) #lib-tab-trash[aria-pressed="true"] {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-toolbar-actions .file-btn-outline,
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-toolbar-actions .btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .lib-sort-select,
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-category-filter-toggle {
+  border-radius: 999px;
+  background-color: var(--bg-surface);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #lib-upload-btn {
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+/* Whisper-quiet borderless category filter strip */
+body[data-ui-layout="dock"]:not(.minimal-ui) #library-filter-row {
+  padding: 0 2px 14px;
+  border-bottom: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .category-filter-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-view-toggle,
+body[data-ui-layout="dock"]:not(.minimal-ui) .view-toggle-btn {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .category-filter-btn {
+  height: 28px;
+  padding: 0 12px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .category-filter-btn:hover {
+  background: var(--bg-surface);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .category-filter-btn.active {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .category-filter-btn.active svg {
+  color: currentColor;
+}
+
+/* Compact Horizontal Collection Shelf above the Book Gallery */
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) {
+  grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
+  gap: 28px 22px;
+  padding: 4px 2px 40px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-shelf {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: -4px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card {
+  min-height: 54px;
+  min-width: 210px;
+  max-width: 290px;
+  padding: 10px 38px 10px 12px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-minimal);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transition: transform 180ms var(--ease-ui), border-color 160ms ease, box-shadow 180ms ease;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--dock-island-sh);
+  background: var(--bg-surface);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-icon {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--folder-color, var(--control-accent)) 14%, var(--bg-elevated));
+  color: var(--folder-color, var(--control-accent));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-icon svg {
+  width: 18px;
+  height: 18px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-name {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-meta {
+  margin-top: 1px;
+  font-size: 11.5px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-menu {
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  opacity: 0;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card:hover .folder-card-menu,
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card:focus-within .folder-card-menu {
+  opacity: 1;
+}
+
+/* Sculptural Tall Book-Cover Pedestal Cards (Apple Books / Craft Editorial Gallery) */
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  overflow: visible;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card:hover {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-zone {
+  padding: 0;
+  gap: 8px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-top {
+  gap: 12px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-thumb {
+  height: 256px;
+  border-radius: 22px;
+  background: #171923;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: var(--dock-island-sh);
+  padding: 20px 22px 0;
+  align-items: flex-end;
+  transition: transform 220ms var(--ease-ui), border-color 180ms ease;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui).light-theme .library-grid:not(.list-view):not(.compact-view) .lib-card-thumb {
+  background: #e3e6ee;
+  border: 1px solid rgba(15, 20, 32, 0.05);
+  box-shadow: 0 12px 26px -18px rgba(15, 20, 32, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card:hover .lib-card-thumb {
+  transform: translateY(-4px);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-thumb img {
+  width: 82%;
+  height: 92%;
+  border-radius: 8px 8px 0 0;
+  border: 1px solid rgba(15, 20, 30, 0.08);
+  border-bottom: 0;
+  box-shadow: 0 22px 36px -12px rgba(10, 14, 24, 0.34), 0 4px 10px -4px rgba(10, 14, 24, 0.14);
+  transition: transform 240ms var(--ease-ui);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card:hover .lib-card-thumb img {
+  transform: translateY(-5px) scale(1.015);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-title {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.38;
+  padding-inline: 2px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .document-type-chip {
+  display: none;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-tags {
+  padding-inline: 2px;
+  gap: 5px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-tag {
+  border-radius: 999px;
+  border: 0;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  padding: 2px 9px;
+  font-size: 11px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-meta,
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-progress {
+  padding-inline: 2px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-progress-bar-wrap {
+  height: 3px;
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-progress-bar {
+  background: var(--ink-btn-bg, var(--text-primary));
+  border-radius: 999px;
+}
+/* Hover-overlaid floating pill Open CTA anchored cleanly over bottom-right of pedestal */
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-footer {
+  position: absolute;
+  top: 210px;
+  left: 12px;
+  right: 12px;
+  padding: 0;
+  margin: 0;
+  justify-content: flex-end;
+  gap: 6px;
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  z-index: 4;
+  transition: opacity 160ms var(--ease-ui), transform 180ms var(--ease-ui);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card:hover .doc-card-footer,
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card:focus-within .doc-card-footer {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-open-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-restore-btn {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border: 0;
+  font-weight: 600;
+  box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.42);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-kebab-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-edit-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--dock-pill-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-minimal);
+}
+@media (max-width: 820px) {
+  body[data-ui-layout="dock"]:not(.minimal-ui) .library-toolbar-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) #library-search-box {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  body[data-ui-layout="dock"]:not(.minimal-ui) #library-status-tabs {
+    grid-row: 3;
+  }
+}
+
+/* 4A-3. Dock Reading History: Pill Switchers + Detached Floating KPI & Analytics Islands */
+body[data-ui-layout="dock"]:not(.minimal-ui) .rh-header-chips,
+body[data-ui-layout="dock"]:not(.minimal-ui) .rh-tabs {
+  padding: 4px;
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .rh-chip,
+body[data-ui-layout="dock"]:not(.minimal-ui) .rh-tab-btn {
+  padding: 0 14px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .rh-stat-grid {
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .rh-stat-card {
+  border-radius: 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+  padding: 14px 16px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .rh-card {
+  border-radius: 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+}
+
+/* 4A-4. Dock AI Chats: Detached Dual Floating Islands over Airy Stage */
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-list-col,
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-chat-col {
+  border-radius: 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-layout > .pane-resizer {
+  width: 14px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-row {
+  border-radius: 14px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-row.active {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+}
+
+/* 4A-5. Dock Notes: Detached Dual Floating Studio Islands + Pill Tabs */
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-sidebar,
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-detail {
+  border-radius: 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-layout > .pane-resizer {
+  width: 14px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-search-input {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-filter-tabs {
+  background: var(--bg-elevated);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-paper-row {
+  border-radius: 16px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-thumb {
+  border-radius: 8px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-paper-row.selected {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-paper-header-actions .btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-open-viewer-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-fav-btn {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-tabs {
+  gap: 4px;
+  padding: 10px 20px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-tabs > .ui-sliding-underline {
+  display: none;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-tab-btn {
+  padding: 6px 13px;
+  border-radius: 999px;
+  border-bottom: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-tab-btn.active {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-tab-btn.active .notes-tab-count {
+  color: inherit;
+  opacity: 0.78;
+}
+
+/* 4A-6. Dock Graph: Centered Floating Pill Switcher + Elevated 24px Canvas Island + Pill HUDs */
+body[data-ui-layout="dock"]:not(.minimal-ui) .rg-view-tabs {
+  align-self: center;
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .rg-view-tabs .library-tab-btn {
+  padding: 0 16px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) #library-graph-row.rg-obsidian-stage .rg-canvas-wrap {
+  border-radius: 24px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .rg-lens-bar,
+body[data-ui-layout="dock"]:not(.minimal-ui) .rg-lens-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .rg-hud-search,
+body[data-ui-layout="dock"]:not(.minimal-ui) .rg-hud-pill-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .rg-hud-icon-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .rg-canvas-stats,
+body[data-ui-layout="dock"]:not(.minimal-ui) #library-graph-row.rg-obsidian-stage .rg-zoom-controls {
+  border-radius: 999px !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* 4A-7. Dock Whiteboard: Airy Open Stage + Squircle Floating Board Gallery */
+body[data-ui-layout="dock"]:not(.minimal-ui) .wb-shell {
+  border-radius: 22px;
+  background: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wb-home {
+  padding: 18px 8px 28px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wb-home-card {
+  border-radius: 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wb-home-card--new {
+  border-style: dashed;
+  background: var(--bg-surface);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wb-home-head button {
+  border-radius: 999px;
+  padding-inline: 16px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wb-home-head button svg {
+  color: currentColor;
+}
+
+/* 4A-8. Dock Paper2Code: Squircle Command Bar Island with Pill Controls + Squircle Hero Island */
+body[data-ui-layout="dock"]:not(.minimal-ui) .p2c-shell {
+  gap: 14px;
+  background: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .p2c-topbar {
+  border-radius: 20px;
+  padding: 8px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .p2c-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .p2c-tool-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .p2c-strip-toggle-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .p2c-paper-picker-btn {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .p2c-empty-card {
+  border-radius: 26px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+  padding: 42px 38px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .p2c-empty-icon {
+  border-radius: 999px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .p2c-empty-notice {
+  border-radius: 999px;
+  padding: 10px 20px;
+}
+
+/* 4A-9. Dock Writing Assistant: Centered Floating Editorial Island + Pill Switcher & Verdict Pills */
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-page {
+  max-width: 860px;
+  gap: 18px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-tabs {
+  align-self: center;
+  padding: 4px;
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-tab {
+  padding: 6px 16px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-panel {
+  padding: 28px 32px;
+  border-radius: 24px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+  gap: 24px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) textarea.wr-input,
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-input {
+  border-radius: 16px !important;
+  padding: 14px 16px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-verdict {
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-verdict:is([data-verdict="pending"], [data-verdict="unverified"], [data-verdict="unrelated"]) {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-run {
+  border-radius: 999px;
+  padding-inline: 22px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-draft-bar .btn {
+  border-radius: 999px;
+  padding-inline: 18px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-legend {
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-legend dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .wr-legend dl > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+@media (max-width: 640px) {
+  body[data-ui-layout="dock"]:not(.minimal-ui) .wr-legend dl { grid-template-columns: 1fr; }
+}
+
+/* ==========================================================================
+   4B. ARC RAIL ("arc") — GROUNDED MATTE WORKBENCH & EDGE-TO-EDGE SPLIT PANES
+       Calm Linear/Raycast architecture: neutral matte rail + flush hairline panes,
+       crisp 6–8px soft-square controls, zero floating outer frame or blue AI wash.
+   ========================================================================== */
+body[data-ui-layout="arc"]:not(.minimal-ui) {
+  --arc-space-bg: var(--bg-base);
+  --arc-panel-tint: var(--bg-elevated);
+  --arc-border-tint: var(--border-strong);
+  /* Grounded compact soft-square geometry across every page in Arc */
+  --radius-xs: 5px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --field-radius: 6px;
+  /* Grounded neutral monochrome segmented controls & sliding pills */
+  --seg-bg: var(--bg-elevated);
+  --seg-border: var(--border);
+  --seg-pad: 3px;
+  --seg-radius: 8px;
+  --seg-item-radius: 6px;
+  --seg-active-bg: var(--bg-surface);
+  --seg-active-border: var(--border-strong);
+  --seg-active-fg: var(--text-primary);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #tab-workspace,
+body[data-ui-layout="arc"]:not(.minimal-ui) .tab-workspace-main,
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar {
+  background: var(--arc-space-bg);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #workspace-tab-panel {
+  border-color: var(--border);
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .sidebar-nav-item {
+  height: 31px;
+  border-radius: 6px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .sidebar-nav-item.active {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .sidebar-nav-item.active .sidebar-nav-icon {
+  color: var(--text-primary);
+}
+
+/* Crisp grounded monochrome sliding pill in Arc */
+body[data-ui-layout="arc"]:not(.minimal-ui) .ui-sliding-pill {
+  border-radius: 6px;
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ui-sliding-host:has(> .ui-sliding-pill) > button.active,
+body[data-ui-layout="arc"]:not(.minimal-ui) .ui-sliding-host:has(> .ui-sliding-pill) > button.is-active,
+body[data-ui-layout="arc"]:not(.minimal-ui) .ui-sliding-host:has(> .ui-sliding-pill) > button[aria-selected="true"],
+body[data-ui-layout="arc"]:not(.minimal-ui) .ui-sliding-host:has(> .ui-sliding-pill) > button[aria-pressed="true"] {
+  color: var(--text-primary) !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .lib-status-tab.active .lib-status-tab-count,
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-filter-tab-btn.active span {
+  color: var(--text-secondary);
+  opacity: 0.9;
+}
+
+/* 4B-1. Arc Dashboard: Full-Bleed Linear/Arc 2-Column Split Workbench + Tinted AI Inspector Column */
+body[data-ui-layout="arc"]:not(.minimal-ui) .page-outlet:has(#page-dashboard.active) {
+  padding: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-root {
+  max-width: none;
+  gap: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-masthead {
+  padding: 14px 24px;
+  margin-bottom: 0;
+  background: var(--arc-panel-tint);
+  border-bottom: 1px solid var(--border);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-masthead-title h1 {
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-quick-lib {
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-quick-upload {
+  border-radius: 8px;
+  background: var(--control-accent);
+  color: var(--on-accent, #ffffff);
+  border-color: transparent;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-bento-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 370px);
+  gap: 0;
+  align-items: stretch;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-hero-band,
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-row-analytics,
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-row-recent,
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-row-knowledge,
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-row-bottom {
+  display: contents;
+}
+
+/* Row 1: Full-Width 44px Monospace Telemetry Ribbon */
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-stat-grid {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  margin-left: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-root.is-general .dash-stat-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-stat-card {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 18px;
+  background: var(--bg-surface);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-stat-value {
+  font-size: 16px;
+  font-weight: 700;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-stat-delta {
+  display: none;
+}
+
+/* Row 2 Left: Grounded Active Paper Command Banner | Row 2 Right: Matte AI Insights Inspector */
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-hero-band > .dash-resume,
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-hero-band > .dash-entry {
+  grid-column: 1;
+  grid-row: 2;
+  padding: 20px 24px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--bg-surface);
+  justify-content: center;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-resume-controls label { display: none; }
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-resume-controls {
+  position: absolute; top: 10px; right: 12px; opacity: 0; transition: opacity 150ms ease;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-resume:hover .dash-resume-controls,
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-resume:focus-within .dash-resume-controls { opacity: 1; }
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-resume-cover {
+  width: 68px;
+  height: 92px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-resume-eyebrow {
+  color: var(--text-muted);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-resume-cat {
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-resume-content > a.btn,
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-entry > a.btn {
+  border-radius: 6px;
+  background: var(--control-accent);
+  color: var(--on-accent, #ffffff);
+  border-color: transparent;
+}
+
+/* Explicit Left (Main Surface) / Right (Tinted Inspector) Row Pairings — Zero Awkward Vertical Gaps */
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-bento-canvas .dash-card {
+  padding: 20px 24px !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--border) !important;
+  border-radius: 0;
+  background: var(--bg-surface);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-insights {
+  grid-column: 2;
+  grid-row: 2;
+  background: var(--arc-panel-tint) !important;
+  border-left: 1px solid var(--border) !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-recent-papers {
+  grid-column: 1;
+  grid-row: 3;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-weekly {
+  grid-column: 2;
+  grid-row: 3;
+  background: var(--arc-panel-tint) !important;
+  border-left: 1px solid var(--border) !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-progress {
+  grid-column: 1;
+  grid-row: 4;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-questions {
+  grid-column: 2;
+  grid-row: 4;
+  background: var(--arc-panel-tint) !important;
+  border-left: 1px solid var(--border) !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-timeline {
+  grid-column: 1;
+  grid-row: 5;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-recs {
+  grid-column: 2;
+  grid-row: 5;
+  background: var(--arc-panel-tint) !important;
+  border-left: 1px solid var(--border) !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-heatmap {
+  grid-column: 1;
+  grid-row: 6;
+  border-bottom: 0 !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-graph {
+  grid-column: 2;
+  grid-row: 6;
+  background: var(--arc-panel-tint) !important;
+  border-left: 1px solid var(--border) !important;
+  border-bottom: 0 !important;
+}
+
+/* General Document Mode Pairings in Arc */
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-root.is-general .dash-card-recent-papers { grid-column: 1; grid-row: 2; }
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-root.is-general .dash-card-weekly { grid-column: 2; grid-row: 2; }
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-root.is-general .dash-card-progress { grid-column: 1; grid-row: 3; }
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-root.is-general .dash-card-questions { grid-column: 2; grid-row: 3; }
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-root.is-general .dash-card-timeline { grid-column: 1 / -1; grid-row: 4; border-bottom: 0 !important; }
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-head h3 svg {
+  color: var(--text-secondary);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .dash-card-progress .dash-contrib-cell {
+  max-width: 13px;
+}
+@container (max-width: 820px) {
+  body[data-ui-layout="arc"]:not(.minimal-ui) .dash-bento-canvas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body[data-ui-layout="arc"]:not(.minimal-ui) .dash-stat-grid,
+  body[data-ui-layout="arc"]:not(.minimal-ui) .dash-root.is-general .dash-stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  body[data-ui-layout="arc"]:not(.minimal-ui) .dash-bento-canvas .dash-card,
+  body[data-ui-layout="arc"]:not(.minimal-ui) .dash-hero-band > .dash-resume,
+  body[data-ui-layout="arc"]:not(.minimal-ui) .dash-hero-band > .dash-entry {
+    grid-column: 1 !important;
+    grid-row: auto !important;
+    border-left: 0 !important;
+  }
+}
+
+/* 4B-2. Arc Library: Full-Bleed Tinted Workbench Header + Accent Folder Shelf + 2-Column Rich Media Cards */
+body[data-ui-layout="arc"]:not(.minimal-ui) .page-outlet:has(#page-library.active) {
+  padding: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #page-library {
+  gap: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-toolbar-row {
+  padding: 12px 20px;
+  background: var(--arc-panel-tint);
+  border-bottom: 1px solid var(--border);
+  gap: 10px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-search-input {
+  border-radius: 8px;
+  background: var(--bg-surface);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #lib-obsidian-export-btn,
+body[data-ui-layout="arc"]:not(.minimal-ui) #lib-compare-toggle-btn,
+body[data-ui-layout="arc"]:not(.minimal-ui) #lib-tab-trash {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  font-size: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #lib-obsidian-export-btn span {
+  display: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #lib-tab-trash .lib-tab-trash-count:not(.hidden) {
+  font-size: 10px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #lib-upload-btn {
+  border-radius: 8px;
+  background: var(--control-accent);
+  color: var(--on-accent, #ffffff);
+  border-color: transparent;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #library-filter-row {
+  padding: 8px 20px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .category-filter-btn {
+  border-radius: 6px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .category-filter-btn.active {
+  background: var(--ink-btn-bg, var(--text-primary));
+  border-color: transparent;
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .category-filter-btn.active svg {
+  color: currentColor;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #library-grid {
+  padding: 18px 20px 32px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) {
+  grid-template-columns: repeat(auto-fill, minmax(410px, 1fr));
+  gap: 12px;
+}
+/* Horizontal Grounded Folder Shelf in Arc */
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-shelf {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 280px));
+  gap: 10px;
+  margin-bottom: 2px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card {
+  min-height: 54px;
+  padding: 10px 36px 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  box-shadow: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 11px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-icon {
+  margin: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--folder-color, var(--text-secondary)) 12%, var(--bg-surface));
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-icon svg {
+  width: 16px;
+  height: 16px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-name {
+  font-size: 13px;
+  font-weight: 650;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-meta {
+  margin-top: 1px;
+  font-size: 11px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-menu {
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+}
+
+/* 2-Column Grounded Horizontal Media Cards (Full-Height Left PDF Cover + Structured Right Metadata) */
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  padding: 0;
+  box-shadow: none;
+  transition: border-color 140ms var(--ease-ui), background-color 140ms var(--ease-ui);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-zone {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 7px;
+  padding: 14px 16px 12px;
+  align-items: start;
+  align-content: start;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-top {
+  display: contents;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-thumb {
+  grid-column: 1;
+  grid-row: 1 / span 4;
+  width: 92px;
+  height: 124px;
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  padding: 0;
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-thumb img {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-top-body {
+  grid-column: 2;
+  grid-row: 1;
+  padding-right: 28px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-title {
+  font-size: 14.5px;
+  font-weight: 650;
+  line-height: 1.38;
+  padding-right: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .document-type-chip {
+  display: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-tags {
+  grid-column: 2;
+  grid-row: 2;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-tag {
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-meta {
+  grid-column: 2;
+  grid-row: 3;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-progress {
+  grid-column: 2;
+  grid-row: 4;
+  margin-top: 2px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-footer {
+  padding: 0 16px 14px;
+  border-top: 0;
+  background: transparent;
+  justify-content: flex-end;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-open-btn,
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-restore-btn {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  font-weight: 600;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-open-btn:hover,
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-restore-btn:hover {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+@media (max-width: 720px) {
+  body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 4B-3. Arc Reading History: Grounded Matte Telemetry */
+body[data-ui-layout="arc"]:not(.minimal-ui) .rh-stat-grid {
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .rh-stat-card:nth-child(4) {
+  background: var(--bg-elevated);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .rh-card {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .rh-score-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .rh-card-title svg { color: var(--text-secondary); }
+
+/* 4B-4 & 4B-5. Arc AI Chats & Notes: Edge-to-Edge Seamless Full-Bleed Split Panes */
+body[data-ui-layout="arc"]:not(.minimal-ui) .page-outlet:has(#page-chats.active),
+body[data-ui-layout="arc"]:not(.minimal-ui) .page-outlet:has(#page-notes.active),
+body[data-ui-layout="arc"]:not(.minimal-ui) .page-outlet:has(#page-graph.active) {
+  padding: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-list-col,
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-sidebar {
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--arc-panel-tint);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-chat-col,
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-detail {
+  border: 0;
+  border-radius: 0;
+  background: var(--bg-surface);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-layout > .pane-resizer,
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-layout > .pane-resizer {
+  width: 6px;
+  margin-inline: -3px;
+  z-index: 2;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-row.active,
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-paper-row.selected {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-open-viewer-btn {
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+
+/* 4B-6. Arc Research Graph: Edge-to-Edge Spatial Workbench + Integrated Header Strip + Soft-Square HUDs */
+body[data-ui-layout="arc"]:not(.minimal-ui) #library-graph-section {
+  gap: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .rg-view-tabs {
+  margin: 0;
+  width: 100%;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--arc-panel-tint);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) #library-graph-row.rg-obsidian-stage .rg-canvas-wrap {
+  border-radius: 0;
+  border: 0;
+  margin-top: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .rg-hud-search,
+body[data-ui-layout="arc"]:not(.minimal-ui) .rg-hud-pill-btn,
+body[data-ui-layout="arc"]:not(.minimal-ui) .rg-hud-icon-btn,
+body[data-ui-layout="arc"]:not(.minimal-ui) .rg-canvas-stats,
+body[data-ui-layout="arc"]:not(.minimal-ui) #library-graph-row.rg-obsidian-stage .rg-zoom-controls {
+  border-radius: 7px;
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .rg-hud-pill-btn.active,
+body[data-ui-layout="arc"]:not(.minimal-ui) .rg-hud-pill-btn[aria-pressed="true"] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+/* 4B-7. Arc Whiteboard: Integrated Matte Header Bar + Grounded Cards */
+body[data-ui-layout="arc"]:not(.minimal-ui) .wb-home {
+  padding: 0;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wb-home-inner {
+  max-width: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wb-home-head {
+  padding: 16px 24px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--arc-panel-tint);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wb-home-grid {
+  padding: 22px 24px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wb-home-card {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wb-home-card--new {
+  border-color: var(--border-strong);
+  border-style: dashed;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wb-home-card:hover {
+  border-color: var(--text-muted);
+  background: var(--bg-elevated);
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wb-home-head button {
+  border-radius: 6px;
+  background: var(--control-accent);
+  color: var(--on-accent, #ffffff);
+  border-color: transparent;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wb-home-head button svg {
+  color: currentColor;
+}
+
+/* 4B-8. Arc Paper2Code: Grounded IDE Workbench Bar */
+body[data-ui-layout="arc"]:not(.minimal-ui) .p2c-topbar {
+  background: var(--arc-panel-tint);
+  border-bottom: 1px solid var(--border);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .p2c-empty-card {
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  box-shadow: none;
+  align-items: flex-start;
+  text-align: left;
+  padding: 28px 32px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .p2c-empty-icon {
+  border-radius: 7px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+
+/* 4B-9. Arc Writing Assistant: Grounded Two-Column Split Workbench */
+body[data-ui-layout="arc"]:not(.minimal-ui) .wr-page {
+  max-width: 1260px;
+  gap: 18px;
+}
+@media (min-width: 960px) {
+  body[data-ui-layout="arc"]:not(.minimal-ui) .wr-panel:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) 320px;
+    gap: 24px;
+    align-items: start;
+  }
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wr-run {
+  border-radius: 6px;
+  background: var(--control-accent);
+  color: var(--on-accent, #ffffff);
+  border-color: transparent;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wr-legend {
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wr-legend dl > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .wr-legend dl > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* ==========================================================================
+   4C. CLASSIC ("classic") — NATIVE ARCHIVAL DESKTOP WORKSTATION (Zotero 7)
+       100% flush edge-to-edge desktop shell (zero floating work sheet or shadows),
+       connected bottom-welded browser tabs, crisp 1px hairlines, sharp 4–5px controls.
+   ========================================================================== */
+body[data-ui-layout="classic"]:not(.minimal-ui) {
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --field-radius: 4px;
+  --seg-radius: 5px;
+  --seg-item-radius: 4px;
+  --seg-bg: transparent;
+  --seg-border: var(--border-strong);
+  --seg-active-bg: var(--bg-hover);
+  --seg-active-border: transparent;
+  --seg-active-fg: var(--text-primary);
+}
+
+/* Flush grounded Classic desktop frame: remove floating margin, rounded frame & shadows */
+body[data-ui-layout="classic"]:not(.minimal-ui) #tab-workspace,
+body[data-ui-layout="classic"]:not(.minimal-ui) .tab-workspace-main {
+  background: var(--bg-surface);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .app-sidebar {
+  background: var(--bg-elevated);
+  border-right: 1px solid var(--border);
+  padding: 10px 8px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .sidebar-nav-item {
+  height: 32px;
+  border-radius: 4px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .sidebar-nav-item.active {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-primary);
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) #tab-workspace .workspace-topnav {
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  padding: 0 10px 0 6px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-history-nav button,
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-toggle {
+  border-radius: 4px;
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-toggle[aria-expanded="true"] {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-tab-list,
+body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-tab-strip {
+  padding: 6px 2px 0;
+  align-items: flex-end;
+  gap: 2px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-tab {
+  height: 34px;
+  border-radius: 5px 5px 0 0;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  margin-bottom: -1px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-tab.active {
+  background: var(--bg-surface);
+  border-color: var(--border);
+  border-bottom: 1px solid var(--bg-surface);
+  box-shadow: none;
+  z-index: 2;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) #workspace-tab-panel {
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  background: var(--bg-surface);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel:not(.ai-panel--inline) {
+  top: var(--topbar-h, 44px);
+  right: 0;
+  bottom: 0;
+  border-radius: 0;
+  border: 0;
+  border-left: 1px solid var(--border);
+  box-shadow: none;
+}
+@media (min-width: 1024px) {
+  body[data-ui-layout="classic"]:not(.minimal-ui).ai-panel-open #workspace-tab-panel {
+    margin-right: var(--ai-panel-width, 400px);
+  }
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ui-sliding-pill {
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+/* 4C-2. Classic Library: Underline Status Tabs + Crisp Sharp Archival Catalog Cards */
+body[data-ui-layout="classic"]:not(.minimal-ui) .lib-status-tabs {
+  padding: 0;
+  gap: 14px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .lib-status-tabs > .ui-sliding-pill {
+  display: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .lib-status-tab {
+  height: 32px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  margin-bottom: -1px;
+  background: transparent !important;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .lib-status-tab.active {
+  border-bottom-color: var(--text-primary);
+  color: var(--text-primary);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-search-input,
+body[data-ui-layout="classic"]:not(.minimal-ui) .category-filter-btn,
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-toolbar-actions .file-btn-outline,
+body[data-ui-layout="classic"]:not(.minimal-ui) #lib-upload-btn,
+body[data-ui-layout="classic"]:not(.minimal-ui) .lib-sort-select,
+body[data-ui-layout="classic"]:not(.minimal-ui) .lib-filter-toggle-btn {
+  border-radius: 5px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view) .library-folder-shelf {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 280px));
+  gap: 10px;
+  margin-bottom: 2px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card {
+  min-height: 54px;
+  padding: 10px 36px 10px 12px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 11px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-icon {
+  margin: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--folder-color, var(--control-accent)) 12%, var(--bg-elevated));
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-icon svg {
+  width: 16px;
+  height: 16px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-name {
+  font-size: 13px;
+  font-weight: 650;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-meta {
+  margin-top: 1px;
+  font-size: 11px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .folder-card-menu {
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.compact-view .library-folder-card {
+  min-height: 44px;
+  padding: 7px 32px 7px 10px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.compact-view .folder-card-icon {
+  margin: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--folder-color, var(--control-accent)) 12%, var(--bg-elevated));
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.compact-view .folder-card-icon svg {
+  width: 14px;
+  height: 14px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.compact-view .folder-card-meta {
+  margin-top: 1px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.compact-view .folder-card-menu {
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card {
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-thumb {
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-footer {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-open-btn {
+  border-radius: 4px;
+}
+
+/* 4C-3. Classic Reading History: Full-Width Hairline-Ruled Ledger Strip */
+body[data-ui-layout="classic"]:not(.minimal-ui) .rh-stat-grid {
+  border-radius: 0;
+  border-inline: 0;
+  border-top: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+  gap: 1px;
+  background: var(--border);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .rh-stat-card {
+  background: var(--bg-surface);
+  border-radius: 0;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .rh-card {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 18px 4px;
+}
+
+/* 4C-4 & 4C-5. Classic AI Chats & Notes: Flat Editorial Hairline Ledger (Zero Nested Boxes) */
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-list-col,
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-sidebar {
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-chat-col,
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-detail {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-layout > .pane-resizer,
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-layout > .pane-resizer {
+  width: 6px;
+  margin-inline: -3px;
+  z-index: 2;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-row.active,
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-paper-row.selected {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-paper-row {
+  border-radius: 4px;
+}
+
+/* 4C-6, 4C-7 & 4C-8. Classic Graph, Whiteboard & Paper2Code: Sharp 5–6px Flat Archival Blueprint */
+body[data-ui-layout="classic"]:not(.minimal-ui) .wb-shell,
+body[data-ui-layout="classic"]:not(.minimal-ui) .p2c-shell {
+  background: var(--bg-surface);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .wb-home-head {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .wb-home-head button {
+  border-radius: 5px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .rg-view-tabs,
+body[data-ui-layout="classic"]:not(.minimal-ui) #library-graph-row.rg-obsidian-stage .rg-canvas-wrap,
+body[data-ui-layout="classic"]:not(.minimal-ui) .rg-hud-search,
+body[data-ui-layout="classic"]:not(.minimal-ui) .rg-hud-pill-btn,
+body[data-ui-layout="classic"]:not(.minimal-ui) .rg-hud-icon-btn,
+body[data-ui-layout="classic"]:not(.minimal-ui) .rg-canvas-stats,
+body[data-ui-layout="classic"]:not(.minimal-ui) #library-graph-row.rg-obsidian-stage .rg-zoom-controls,
+body[data-ui-layout="classic"]:not(.minimal-ui) .wb-home-card,
+body[data-ui-layout="classic"]:not(.minimal-ui) .p2c-empty-card {
+  border-radius: 5px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) #library-graph-row.rg-obsidian-stage .rg-canvas-wrap {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .wb-home-card,
+body[data-ui-layout="classic"]:not(.minimal-ui) .p2c-empty-card {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .wb-home-card--new {
+  border-style: dashed;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .p2c-empty-icon {
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+/* 4C-9. Classic Writing Assistant: Classic Horizontal Underline Tabs + Linear Print Ledger */
+body[data-ui-layout="classic"]:not(.minimal-ui) .wr-tabs {
+  align-self: stretch;
+  padding: 0;
+  gap: 20px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .wr-tab {
+  padding: 8px 2px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  margin-bottom: -1px;
+  background: transparent;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .wr-tab[aria-selected="true"] {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--text-primary);
+  color: var(--text-primary);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .wr-input,
+body[data-ui-layout="classic"]:not(.minimal-ui) .wr-run {
+  border-radius: 5px;
+}
+
+/* ==========================================================================
+   4D. PER-LAYOUT DOCUMENT VIEWER REDESIGN (inside document iframe)
+       Distinct architecture for top bar, bottom toolbar, PDF/Translation
+       containers, floating memos, and side outline/notes tools across:
+       - dock    : Spatial Floating Reading Studio (frosted capsules, 20px squircle sheets)
+       - arc     : Grounded Precision Split Workbench (matte 40px rail bar, 8px flat frames)
+       - classic : Flush Archival Reader (native 40px flat toolbar, crisp 2-4px print folio)
+   ========================================================================== */
+
+/* ── 4D-1. FLOATING DOCK VIEWER ("dock") — Spatial Floating Reading Studio ── */
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-screen,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .viewer-scroll-container {
+  background: var(--bg-base);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .viewer-scroll-container {
+  padding: 20px 24px 118px;
+  gap: 28px;
+}
+
+/* Top bar: airy floating cluster — left circular menu button + title pill --------- right floating kebab button with Studio-style fan-out */
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar {
+  height: 52px;
+  min-height: 52px;
+  padding: 0 18px;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: 0;
+  overflow: visible;
+  z-index: 45;
+  pointer-events: none;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .panels,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #outline-sidebar {
+  top: 52px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui).toolbar-hidden .panels,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui).toolbar-hidden #outline-sidebar {
+  top: 0;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .topbar-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 8px;
+  pointer-events: none;
+  overflow: visible;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #outline-toggle-btn,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #viewer-primer-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-btn-sh);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--text-secondary);
+  pointer-events: auto;
+  flex-shrink: 0;
+  transition: transform 200ms var(--ease-ui), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #outline-toggle-btn:hover,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #viewer-primer-btn:hover {
+  transform: translateY(-1px) scale(1.03);
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .viewer-title-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  max-width: min(360px, calc(100vw - 136px));
+  padding: 0 8px 0 15px;
+  border-radius: 999px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-pill-sh);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  pointer-events: auto;
+  min-width: 0;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .viewer-title-pill:hover,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .viewer-title-pill:focus-within {
+  border-color: var(--text-muted);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .doc-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  padding: 0 !important;
+  max-width: 280px !important;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .viewer-title-pill input {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 2px !important;
+  font-size: 13px !important;
+  min-width: 150px !important;
+  max-width: 260px !important;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #doc-title-edit-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  opacity: 0.45;
+  flex-shrink: 0;
+  transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .viewer-title-pill:hover #doc-title-edit-btn,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #doc-title-edit-btn:focus-visible {
+  opacity: 1;
+  color: var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #doc-title-edit-btn:hover {
+  background: var(--bg-hover);
+}
+
+/* Right floating kebab circle + Studio-style fanned-out tool circles */
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .topbar-right {
+  position: relative;
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 0;
+  gap: 7px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  pointer-events: none;
+  overflow: visible;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .toolbar-divider {
+  display: none;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .tool-group {
+  display: contents;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #source-only-toolbar:not([hidden]) {
+  order: 5;
+  pointer-events: auto;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-pill-sh);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .kebab-wrapper {
+  order: 99;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #toolbar-kebab-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-btn-sh);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--text-secondary);
+  position: relative;
+  z-index: 4;
+  transition: transform 200ms var(--ease-ui), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #toolbar-kebab-btn:hover {
+  transform: translateY(-1px) scale(1.03);
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #toolbar-kebab-btn[aria-expanded="true"],
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #outline-toggle-btn[aria-expanded="true"],
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #outline-toggle-btn.active {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+  transform: none;
+}
+
+/* Fan-out tool buttons: tucked cleanly behind kebab at rest, spring-fan left on kebab click */
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #image-extract-indicator { order: 10; }
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #viewer-refresh-btn { order: 20; }
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #capture-area-btn { order: 30; }
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #chat-toggle-btn { order: 40; }
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #sync-scroll-btn { order: 50; }
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar #document-find { order: 60; }
+
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .topbar-right :is(
+  #image-extract-indicator,
+  #viewer-refresh-btn,
+  #capture-area-btn,
+  #chat-toggle-btn,
+  #sync-scroll-btn,
+  #document-find
+) {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  margin-left: 0;
+  border-radius: 999px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-btn-sh);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--text-secondary);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(var(--fan-from-x, 42px), 0, 0) scale(0.68);
+  transition:
+    opacity 170ms ease,
+    visibility 0ms linear 180ms,
+    transform 300ms cubic-bezier(0.22, 1.24, 0.36, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+  transition-delay: calc(var(--fan-stagger, 0) * 24ms);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .topbar-right.dock-tools-open :is(
+  #image-extract-indicator,
+  #viewer-refresh-btn,
+  #capture-area-btn,
+  #chat-toggle-btn,
+  #sync-scroll-btn,
+  #document-find
+) {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 180ms ease,
+    visibility 0ms linear 0ms,
+    transform 340ms cubic-bezier(0.22, 1.24, 0.36, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+  transition-delay: calc(var(--fan-stagger, 0) * 26ms);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .topbar-right.dock-tools-open :is(
+  #viewer-refresh-btn,
+  #capture-area-btn,
+  #chat-toggle-btn,
+  #sync-scroll-btn,
+  #document-find
+):hover {
+  transition-delay: 0ms;
+  transform: translate3d(0, -2px, 0) scale(1.05);
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+}
+/* Live extraction status stays softly visible when actively running or reporting an error */
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .topbar-right #image-extract-indicator:is([data-state="running"], [data-state="error"]) {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+/* Hover ink tooltip pills on fanned-out viewer tool circles (matching workspace Dock tooltips) */
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .topbar-right.dock-tools-open :is(
+  #viewer-refresh-btn,
+  #capture-area-btn,
+  #chat-toggle-btn,
+  #sync-scroll-btn,
+  #document-find
+)::after {
+  content: attr(title);
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-3px);
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--ink-btn-bg, #17181a);
+  color: var(--ink-btn-fg, #ffffff);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.2;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 60;
+  transition: opacity 140ms ease, transform 170ms var(--ease-ui);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .topbar-right.dock-tools-open :is(
+  #viewer-refresh-btn,
+  #capture-area-btn,
+  #chat-toggle-btn,
+  #sync-scroll-btn,
+  #document-find
+):is(:hover, :focus-visible)::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .icon-btn.active,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .icon-btn[aria-expanded="true"],
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-topbar .icon-btn[aria-pressed="true"] {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .kebab-menu,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-search {
+  border-radius: 20px !important;
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--bg-surface) 97%, transparent);
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  box-shadow: var(--dock-btn-sh) !important;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #toolbar-kebab-menu {
+  top: calc(100% + 8px);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .kebab-menu-item {
+  border-radius: 10px;
+}
+
+/* Bottom floating capsule HUD */
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #floating-scroll-nav {
+  bottom: 18px;
+  height: 44px;
+  padding: 5px 10px;
+  gap: 3px;
+  border-radius: 999px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-pill-sh);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #floating-scroll-nav .document-pointer-tools {
+  border-right-color: var(--border);
+  padding-right: 6px;
+  margin-right: 4px;
+  gap: 2px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #floating-scroll-nav .floating-nav-btn,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #floating-scroll-nav .icon-btn,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #floating-scroll-nav #viewer-focus-toggle {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px !important;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #floating-scroll-nav button[aria-pressed="true"] {
+  background: var(--ink-btn-bg, var(--text-primary)) !important;
+  color: var(--ink-btn-fg, var(--bg-surface)) !important;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #floating-scroll-nav #page-input {
+  height: 24px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  text-align: center;
+}
+
+/* Twin Floating Squircle Sheets (Source PDF + Translation) */
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .pdf-page-inner {
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-island-sh);
+  overflow: hidden;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .trans-page-block {
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  background: var(--translation-bg, var(--bg-surface));
+  box-shadow: var(--dock-island-sh);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .trans-page-label {
+  padding: 14px 26px 8px;
+  min-height: 36px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .trans-tabs {
+  padding: 2px 24px 12px;
+  min-height: 38px;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .trans-tabs > .ui-sliding-underline {
+  display: none !important;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .trans-tab-btn {
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  margin-bottom: 0;
+  color: var(--text-secondary);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .trans-tab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .trans-tab-btn.active {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .trans-page-content,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .trans-insight-content {
+  padding: 22px 28px 44px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .insight-summary-box,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .insight-keyword-item {
+  border-radius: 16px;
+}
+
+/* Floating Dock Memos ("Sculptural Spatial Note Capsule") & Side Outline/Tools */
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .page-memo-toolbar {
+  padding: 3px 6px 3px 12px;
+  border-radius: 999px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-minimal);
+  font-size: 11.5px;
+  gap: 4px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .page-memo-toolbar .floating-memo-align-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo {
+  border-radius: 22px !important;
+  background: var(--memo-surface) !important;
+  border: 1px solid var(--memo-border) !important;
+  box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.58), 0 2px 6px rgba(0, 0, 0, 0.28) !important;
+}
+body.document-workspace-runtime.light-theme[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo {
+  box-shadow: 0 16px 38px -8px rgba(16, 17, 20, 0.16), 0 2px 6px rgba(16, 17, 20, 0.06) !important;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-header {
+  padding: 10px 11px 5px 13px;
+  background: transparent !important;
+  border-bottom: 0;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-title {
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-title-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-header .floating-memo-action-btn,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-align-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  opacity: 0.62;
+  transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo:is(:hover, :focus-within) .floating-memo-header .floating-memo-action-btn,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo:is(:hover, :focus-within) .floating-memo-align-btn,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-align-btn[aria-pressed="true"] {
+  opacity: 1;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-align-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-align-btn[aria-pressed="true"] {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+  box-shadow: none;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-body {
+  padding: 5px 14px 10px;
+  line-height: 1.6;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-footer {
+  border-top: 0;
+  padding: 3px 10px 9px 8px;
+  gap: 4px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-format-bar {
+  padding: 2px 3px;
+  gap: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-format-bar button:not(.color-dot) {
+  border-radius: 999px;
+  width: 17px;
+  height: 20px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-render blockquote,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-render pre {
+  border-radius: 12px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .floating-memo-resize-handle {
+  right: 6px;
+  bottom: 6px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #outline-sidebar,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) #viewer-screen > #chat-sidebar {
+  background: var(--bg-surface);
+  border-color: var(--border);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-panel-tabs > .ui-sliding-underline,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-outline-tabs > .ui-sliding-pill {
+  display: none !important;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-panel-tabs button,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-outline-tabs button {
+  border-radius: 999px;
+  padding: 5px 11px;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-panel-tabs button[aria-selected="true"],
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-outline-tabs button[aria-pressed="true"] {
+  background: var(--ink-btn-bg, var(--text-primary)) !important;
+  color: var(--ink-btn-fg, var(--bg-surface)) !important;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-resource,
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-resource-memo {
+  border-radius: 18px;
+  padding: 13px 15px;
+  gap: 9px;
+  box-shadow: var(--shadow-minimal);
+  transition: transform 160ms var(--ease-ui), border-color 140ms ease, background-color 140ms ease;
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-resource-memo:hover {
+  transform: translateY(-1px);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-resource-memo .document-resource-jump {
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--memo-accent) 13%, transparent);
+}
+body.document-workspace-runtime[data-ui-layout="dock"]:not(.minimal-ui) .document-resource-memo .document-resource-jump small {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* ── 4D-2. ARC RAIL VIEWER ("arc") — Grounded Precision Split Workbench ── */
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #viewer-screen,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .viewer-scroll-container {
+  background: var(--bg-base);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .viewer-scroll-container {
+  padding: 16px 18px 92px;
+  gap: 18px;
+}
+
+/* Flush compact 40px matte top bar with 6px soft-square controls */
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #viewer-topbar {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .panels,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #outline-sidebar {
+  top: 40px;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #viewer-topbar .doc-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #viewer-topbar .icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #viewer-topbar .icon-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #viewer-topbar .icon-btn.active,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #viewer-topbar .icon-btn[aria-expanded="true"],
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #viewer-topbar .icon-btn[aria-pressed="true"] {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .kebab-menu,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-search {
+  border-radius: 9px !important;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.24) !important;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .kebab-menu-item {
+  border-radius: 6px;
+}
+
+/* Grounded compact soft-square precision command bar (replaces pill HUD) */
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #floating-scroll-nav {
+  bottom: 14px;
+  height: 36px;
+  padding: 3px 6px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 4px 16px -4px rgba(0, 0, 0, 0.22);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #floating-scroll-nav .document-pointer-tools {
+  border-right-color: var(--border);
+  padding-right: 4px;
+  margin-right: 4px;
+  gap: 2px;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #floating-scroll-nav .floating-nav-btn,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #floating-scroll-nav .icon-btn,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #floating-scroll-nav #viewer-focus-toggle {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px !important;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #floating-scroll-nav button[aria-pressed="true"] {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #floating-scroll-nav .page-display {
+  border-radius: 6px;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #floating-scroll-nav #page-input {
+  height: 22px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  text-align: center;
+}
+
+/* Grounded Flat Architectural Split Panes (PDF + Translation) */
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .pdf-page-inner {
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
+  overflow: hidden;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .trans-page-block {
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--translation-bg, var(--bg-surface));
+  box-shadow: none;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .trans-page-label {
+  padding: 7px 18px;
+  min-height: 30px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .trans-tabs {
+  padding: 5px 14px;
+  min-height: 34px;
+  gap: 4px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .trans-tabs > .ui-sliding-underline {
+  display: none !important;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .trans-tab-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  margin-bottom: 0;
+  color: var(--text-secondary);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .trans-tab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .trans-tab-btn.active {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .trans-page-content,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .trans-insight-content {
+  padding: 18px 22px 32px;
+}
+
+/* Arc Memos ("Precision Linear Inspector Card") & Matte Side Inspector */
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .page-memo-toolbar {
+  padding: 2px 6px 2px 9px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  gap: 4px;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .page-memo-toolbar .floating-memo-align-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo {
+  border-radius: 9px !important;
+  background: var(--memo-surface) !important;
+  border: 1px solid var(--memo-border) !important;
+  box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.44), 0 1px 2px rgba(0, 0, 0, 0.24) !important;
+}
+body.document-workspace-runtime.light-theme[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo {
+  box-shadow: 0 8px 24px -6px rgba(23, 24, 26, 0.14), 0 1px 2px rgba(23, 24, 26, 0.06) !important;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-header {
+  padding: 6px 8px 6px 10px;
+  background: var(--memo-header-bg) !important;
+  border-bottom: 1px solid var(--memo-border);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-title {
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-title-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-header .floating-memo-action-btn,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-align-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid transparent;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-header .floating-memo-action-btn:hover,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-align-btn:hover:not(:disabled) {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-align-btn[aria-pressed="true"] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+  box-shadow: none;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-body {
+  padding: 10px 12px;
+  line-height: 1.55;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-footer {
+  padding: 4px 14px 4px 7px;
+  background: var(--memo-header-bg);
+  border-top: 1px solid var(--memo-border);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-format-bar button:not(.color-dot) {
+  border-radius: 5px;
+  width: 18px;
+  height: 20px;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-format-bar .color-dot {
+  border-radius: 2.5px;
+  width: 9px;
+  height: 9px;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-format-bar .color-dot.selected {
+  box-shadow: 0 0 0 1.5px var(--memo-header-bg), 0 0 0 2.5px var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-render pre,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .floating-memo-render blockquote {
+  border-radius: 6px;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #outline-sidebar,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) #viewer-screen > #chat-sidebar {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-panel-tabs > .ui-sliding-underline,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-outline-tabs > .ui-sliding-pill {
+  display: none !important;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-panel-tabs button,
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-outline-tabs button {
+  border-radius: 6px;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-panel-tabs button[aria-selected="true"],
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-outline-tabs button[aria-pressed="true"] {
+  background: var(--bg-surface) !important;
+  border-color: var(--border-strong);
+  color: var(--text-primary) !important;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-resource {
+  border-radius: 8px;
+  background: var(--bg-surface);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-resource-memo {
+  border-radius: 9px;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  background: var(--memo-surface);
+  border-color: var(--memo-border);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-resource-memo .document-resource-top {
+  padding: 7px 11px;
+  background: var(--memo-header-bg);
+  border-bottom: 1px solid var(--memo-border);
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-resource-memo .document-resource-color-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-resource-memo .document-resource-jump small {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+body.document-workspace-runtime[data-ui-layout="arc"]:not(.minimal-ui) .document-resource-memo .document-resource-markdown {
+  padding: 10px 12px 11px;
+}
+
+/* ── 4D-3. CLASSIC VIEWER ("classic") — Flush Native Archival Reader (Zotero 7) ── */
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #viewer-screen,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .viewer-scroll-container {
+  background: var(--bg-base);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .viewer-scroll-container {
+  padding: 18px 20px 88px;
+  gap: 20px;
+}
+
+/* Flat native desktop 40px toolbar with 4px square buttons */
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #viewer-topbar {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-strong);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .panels,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #outline-sidebar {
+  top: 40px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #viewer-topbar .icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #viewer-topbar .icon-btn:hover {
+  background: var(--bg-hover);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #viewer-topbar .icon-btn.active,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #viewer-topbar .icon-btn[aria-expanded="true"],
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #viewer-topbar .icon-btn[aria-pressed="true"] {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #viewer-topbar .toolbar-divider {
+  height: 16px;
+  opacity: 0.55;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .kebab-menu,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-search {
+  border-radius: 5px !important;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.20) !important;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .kebab-menu-item {
+  border-radius: 3px;
+}
+
+/* Crisp flat 5px archival bottom utility bar (zero pill gimmick) */
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #floating-scroll-nav {
+  bottom: 14px;
+  height: 36px;
+  padding: 3px 8px;
+  gap: 3px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #floating-scroll-nav .document-pointer-tools {
+  border-right-color: var(--border-strong);
+  padding-right: 5px;
+  margin-right: 4px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #floating-scroll-nav .floating-nav-btn,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #floating-scroll-nav .icon-btn,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #floating-scroll-nav #viewer-focus-toggle {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px !important;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #floating-scroll-nav button[aria-pressed="true"] {
+  background: var(--bg-hover) !important;
+  border: 1px solid var(--text-primary) !important;
+  color: var(--text-primary) !important;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #floating-scroll-nav .page-display {
+  border-radius: 4px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #floating-scroll-nav #page-input {
+  height: 22px;
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  text-align: center;
+}
+
+/* Crisp Archival Print Sheets (2px crisp folio corners + classic underline tabs) */
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .pdf-page-inner {
+  border-radius: 2px;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .trans-page-block {
+  border-radius: 2px;
+  border: 1px solid var(--border-strong);
+  background: var(--translation-bg, var(--bg-surface));
+  box-shadow: none;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .trans-page-label {
+  padding: 10px 22px 4px;
+  min-height: 30px;
+  letter-spacing: 0.02em;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .trans-tabs {
+  padding: 0 22px;
+  min-height: 34px;
+  gap: 18px;
+  border-bottom: 1px solid var(--border);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .trans-tab-btn.active {
+  border-bottom-color: var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .trans-page-content,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .trans-insight-content {
+  padding: 20px 24px 32px;
+}
+
+/* Classic Archival Folio Index-Card Memos & Side Panes */
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .page-memo-toolbar {
+  padding: 2px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  gap: 5px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .page-memo-toolbar .floating-memo-align-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo {
+  border-radius: 4px !important;
+  background: var(--memo-surface) !important;
+  border: 1px solid var(--memo-border) !important;
+  box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.42), 0 1px 0 var(--border-strong) !important;
+}
+body.document-workspace-runtime.light-theme[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo {
+  box-shadow: 0 2px 8px -2px rgba(23, 24, 26, 0.11), 0 1px 2px rgba(23, 24, 26, 0.06) !important;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo-header {
+  padding: 7px 9px 6px 11px;
+  background: transparent !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--memo-accent) 32%, var(--border-strong));
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo-title {
+  gap: 7px;
+  font-family: var(--font-serif-editorial);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo-title-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo-header .floating-memo-action-btn,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo-align-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 3px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo-align-btn[aria-pressed="true"] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+  box-shadow: none;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo-body {
+  padding: 10px 12px;
+  line-height: 1.62;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo-footer {
+  padding: 4px 14px 4px 8px;
+  border-top: 1px dashed var(--memo-border);
+  background: color-mix(in srgb, var(--memo-header-bg) 52%, transparent);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .floating-memo-format-bar button:not(.color-dot) {
+  border-radius: 3px;
+  width: 18px;
+  height: 20px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .memo-fmt-bold,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .memo-fmt-heading {
+  font-family: var(--font-serif-editorial);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #outline-sidebar,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #viewer-screen > #chat-sidebar {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-panel-tabs {
+  gap: 14px;
+  min-height: 40px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) #chat-close-btn {
+  top: -33px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-panel-tabs > .ui-sliding-underline {
+  display: none !important;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-panel-tabs button {
+  padding: 10px 2px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-panel-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--text-primary);
+  color: var(--text-primary) !important;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-outline-tabs button {
+  border-radius: 4px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-resource,
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-resource-memo {
+  border-radius: 4px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-resource-memo {
+  padding: 10px 12px 11px;
+  gap: 8px;
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-resource-memo .document-resource-top {
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--memo-border);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-resource-memo .document-resource-color-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+body.document-workspace-runtime[data-ui-layout="classic"]:not(.minimal-ui) .document-resource-memo .document-resource-jump small {
+  font-family: var(--font-serif-editorial);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   4E. PER-LAYOUT GLOBAL AI CHAT REDESIGN (#ai-panel + inline #page-chats)
+       Tailored panel chrome, message balloons, composer box, model selection
+       dropdown, context chips, and send/stop button per layout:
+       - dock    : Sculptural floating island, solid ink user pill, 22px floating composer,
+                   999px pill model selector, circular 32px ink send button
+       - arc     : Grounded flush right workbench pane, matte user card, hairline-docked
+                   9px command composer, 6px bordered model selector, 6px accent send button
+       - classic : Flush archival transcript pane, crisp bordered user block + hairline-ruled
+                   assistant turn, split-footer 5px native composer, 4px outlined model picker
+   ========================================================================== */
+
+/* ── 4E-1. FLOATING DOCK GLOBAL AI CHAT ("dock") ── */
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel {
+  background: var(--bg-surface);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel-header {
+  height: 50px;
+  padding: 0 12px 0 18px;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel-list-row {
+  border-radius: 12px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel-list-scope button[aria-selected="true"] {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-messages {
+  padding: 18px 20px;
+  gap: 18px;
+}
+/* Sculptural high-contrast monochrome ink user balloon */
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-message.user .message-bubble {
+  background: var(--ink-btn-bg, var(--text-primary)) !important;
+  color: var(--ink-btn-fg, var(--bg-surface)) !important;
+  border: 0 !important;
+  border-radius: 20px 20px 6px 20px !important;
+  padding: 11px 16px !important;
+  box-shadow: var(--shadow-minimal) !important;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-message.user .message-quote {
+  background: color-mix(in srgb, var(--ink-btn-fg, #ffffff) 14%, transparent);
+  border-color: color-mix(in srgb, var(--ink-btn-fg, #ffffff) 26%, transparent);
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-radius: 12px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-message.user .message-bubble code {
+  background: color-mix(in srgb, var(--ink-btn-fg, #ffffff) 16%, transparent);
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+/* Open airy assistant studio prose */
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-message.assistant .message-bubble {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 2px 2px !important;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-code-block {
+  border-radius: 16px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-code-copy,
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-page-citation,
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .quick-prompt-chip {
+  border-radius: 999px;
+}
+/* Floating 22px squircle composer card */
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-input-area {
+  padding: 6px 14px 14px;
+  background: transparent !important;
+  border-top: 0 !important;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-input-box {
+  padding: 8px 10px 8px;
+  border-radius: 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-island-sh);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-input-box:focus-within {
+  border-color: var(--text-secondary);
+  box-shadow: var(--dock-island-sh), 0 0 0 2px color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-input-textarea {
+  padding: 6px 8px 4px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .ai-panel-chip,
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .ai-panel-skill-toggle {
+  border-radius: 999px;
+  padding-inline: 10px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .ai-panel-skill-toggle[aria-pressed="true"] {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  border-color: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-input-expand-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+}
+/* Pill model selection dropdown + squircle popover */
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-input-footer .provider-picker-btn {
+  height: 30px !important;
+  padding: 0 12px 0 10px !important;
+  border-radius: 999px !important;
+  background: var(--bg-elevated) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-primary) !important;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-input-footer .provider-picker-btn:hover {
+  border-color: var(--border-strong) !important;
+  background: var(--bg-hover) !important;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .provider-picker-panel,
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel-commands {
+  border-radius: 18px;
+  padding: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--dock-btn-sh);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .picker-model-item,
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel-command {
+  border-radius: 10px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .picker-model-item.selected {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+/* Circular 32px solid monochrome ink send button */
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-send-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-send-btn[data-state="streaming"] {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* ── 4E-2. ARC RAIL GLOBAL AI CHAT ("arc") — Grounded Precision Command Chat ── */
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel {
+  background: var(--bg-surface);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel-header {
+  height: 42px;
+  padding: 0 10px 0 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel-list {
+  background: var(--bg-elevated);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel-list-scope button {
+  border-radius: 6px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel-list-scope button[aria-selected="true"] {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel-list-row {
+  border-radius: 6px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-messages {
+  padding: 16px 18px;
+  gap: 14px;
+}
+/* Grounded matte neutral command user bubble */
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-message.user .message-bubble {
+  background: var(--bg-elevated) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 8px !important;
+  padding: 9px 13px !important;
+  box-shadow: none !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-message.assistant .message-bubble {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 2px 0 !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-code-block {
+  border-radius: 8px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-page-citation,
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .quick-prompt-chip {
+  border-radius: 6px;
+}
+/* Hairline-docked matte command composer */
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-input-area {
+  padding: 10px 14px 12px;
+  background: var(--bg-surface) !important;
+  border-top: 1px solid var(--border) !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-input-box {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-input-box:focus-within {
+  background: var(--bg-surface);
+  border-color: var(--control-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--control-accent) 16%, transparent);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .ai-panel-chip,
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .ai-panel-skill-toggle,
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-input-expand-btn {
+  border-radius: 6px;
+}
+/* Precision 6px bordered model selector + crisp popover */
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-input-footer .provider-picker-btn {
+  height: 28px !important;
+  padding: 0 9px 0 8px !important;
+  border-radius: 6px !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-input-footer .provider-picker-btn:hover {
+  border-color: var(--text-muted) !important;
+  background: var(--bg-hover) !important;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .provider-picker-panel,
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel-commands {
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.28);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .picker-model-item,
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel-command {
+  border-radius: 6px;
+}
+/* Grounded 6px solid accent send button */
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-send-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--control-accent);
+  color: var(--on-accent, #ffffff);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-send-btn[data-state="streaming"] {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* ── 4E-3. CLASSIC GLOBAL AI CHAT ("classic") — Native Archival Research Chat ── */
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel {
+  background: var(--bg-surface);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-header {
+  height: 40px;
+  padding: 0 10px 0 14px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-strong);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-list-scope button,
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-list-row {
+  border-radius: 4px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-list-scope button[aria-selected="true"] {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-messages {
+  padding: 16px 18px;
+  gap: 14px;
+}
+/* Crisp archival folio user block + hairline-ruled assistant transcript turn */
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-message.user .message-bubble {
+  background: var(--bg-elevated) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 4px !important;
+  padding: 9px 13px !important;
+  box-shadow: none !important;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-message.assistant .message-bubble {
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+  padding: 12px 0 4px !important;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-code-block {
+  border-radius: 4px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-page-citation,
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .quick-prompt-chip {
+  border-radius: 3px;
+}
+/* Native desktop split-footer 5px flat composer */
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-input-area {
+  padding: 10px 14px 12px;
+  background: var(--bg-elevated) !important;
+  border-top: 1px solid var(--border) !important;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-input-box {
+  padding: 0;
+  gap: 0;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-input-box:focus-within {
+  border-color: var(--text-primary);
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-input-textarea {
+  padding: 10px 12px 8px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-input-footer {
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+  border-radius: 0 0 4px 4px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .ai-panel-chip,
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .ai-panel-skill-toggle,
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-input-expand-btn {
+  border-radius: 4px;
+}
+/* Native outlined 4px select-style model dropdown */
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-input-footer .provider-picker-btn {
+  height: 26px !important;
+  padding: 0 8px !important;
+  border-radius: 4px !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-input-footer .provider-picker-btn:hover {
+  border-color: var(--text-muted) !important;
+  background: var(--bg-hover) !important;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .provider-picker-panel,
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-commands {
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.22);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .picker-model-item,
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-command {
+  border-radius: 3px;
+}
+/* Crisp 4px archival monochrome send button */
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-send-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-send-btn[data-state="streaming"] {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* Reduced motion respects user accessibility preferences */
+@media (prefers-reduced-motion: reduce) {
+  body[data-ui-layout="dock"] .dock-nav-cluster,
+  body[data-ui-layout="dock"] .dock-nav-item,
+  body[data-ui-layout="dock"] .dock-nav-icon,
+  body[data-ui-layout="dock"] .dock-nav-label,
+  body[data-ui-layout="dock"] .dock-caret,
+  .dock-studio-item,
+  body[data-ui-layout="dock"] .workspace-tab-controls,
+  body[data-ui-layout="dock"] .workspace-tab,
+  body.document-workspace-runtime[data-ui-layout="dock"] #viewer-topbar .topbar-right :is(
+    #image-extract-indicator,
+    #viewer-refresh-btn,
+    #capture-area-btn,
+    #chat-toggle-btn,
+    #sync-scroll-btn,
+    #document-find,
+    #toolbar-kebab-btn
+  ),
+  body.document-workspace-runtime[data-ui-layout="dock"] #viewer-topbar :is(#outline-toggle-btn, #viewer-primer-btn) {
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    animation: none !important;
+  }
+}

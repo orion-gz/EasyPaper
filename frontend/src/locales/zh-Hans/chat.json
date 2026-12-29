@@ -1,5 +1,6 @@
 {
   "placeholder": "针对此文档提问…",
+  "placeholderWorkspace": "针对工作区或论文提问…",
   "composer.removeQuote": "移除引用上下文",
   "composer.removeDoc": "从参考文档中移除：{{title}}",
   "composer.send": "发送消息",

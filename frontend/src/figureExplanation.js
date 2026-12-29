@@ -498,7 +498,7 @@ export function renderFigureExplanations(rootEl, items, { t, run, reposition, ta
           const iconWrap = document.createElement('span')
           iconWrap.className = 'figure-preview-ai-icon'
           iconWrap.setAttribute('aria-hidden', 'true')
-          iconWrap.innerHTML = icon('sparkles', 12)
+          iconWrap.innerHTML = icon('messageSquare', 12)
           const labelSpan = document.createElement('span')
           labelSpan.textContent = t('viewer:figureExplanation.explainManualBtn')
           trigger.append(iconWrap, labelSpan)
@@ -530,7 +530,7 @@ export function renderFigureExplanations(rootEl, items, { t, run, reposition, ta
         const iconWrap = document.createElement('span')
         iconWrap.className = 'figure-preview-ai-icon'
         iconWrap.setAttribute('aria-hidden', 'true')
-        iconWrap.innerHTML = icon('sparkles', 12)
+        iconWrap.innerHTML = icon('messageSquare', 12)
         const title = document.createElement('span')
         title.className = 'figure-preview-ai-title'
         title.textContent = t('viewer:figureExplanation.title')

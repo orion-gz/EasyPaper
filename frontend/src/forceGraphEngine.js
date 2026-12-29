@@ -1181,15 +1181,16 @@ export function createForceGraphEngine(
         if (d > maxD) maxD = d
       }
       const scr = { x: (meanX - cx) * zoom + w / 2, y: (meanY - cy) * zoom + h / 2 }
-      const rad = (maxD + 64) * zoom
+      const rad = (maxD + 48) * zoom
       if (rad < 24 || rad > Math.max(w, h) * 2) return
-      const grad = targetCtx.createRadialGradient(scr.x, scr.y, rad * 0.1, scr.x, scr.y, rad)
-      grad.addColorStop(0, hexToRgba(b.color, palette.isLight ? 0.08 : 0.09))
-      grad.addColorStop(1, hexToRgba(b.color, 0))
-      targetCtx.fillStyle = grad
+      targetCtx.save()
+      targetCtx.strokeStyle = hexToRgba(b.color, palette.isLight ? 0.16 : 0.18)
+      targetCtx.lineWidth = 1
+      targetCtx.setLineDash([4, 4])
       targetCtx.beginPath()
       targetCtx.arc(scr.x, scr.y, rad, 0, Math.PI * 2)
-      targetCtx.fill()
+      targetCtx.stroke()
+      targetCtx.restore()
     })
   }
 
@@ -1593,17 +1594,15 @@ export function createForceGraphEngine(
 
       targetCtx.save()
 
-      // Soft ambient glow for hovered / selected / multi / search / gap
+      // Crisp focus ring for hovered / selected / multi / search / gap (no neon glow halo)
       if (isHovered || isSelected || isMulti || isPath || isGap || isUnreadPrereq) {
-        const glowColor = isGap ? palette.error : isUnreadPrereq ? palette.warning : isSearch ? palette.success : (isSelected || isHovered || isMulti || isPath ? palette.accent : color)
-        const glowR = screenR + (isHovered || isSelected ? 10 : 7)
-        const grad = targetCtx.createRadialGradient(scr.x, scr.y, screenR * 0.5, scr.x, scr.y, glowR)
-        grad.addColorStop(0, hexToRgba(glowColor, 0.38 * alphaNode))
-        grad.addColorStop(1, hexToRgba(glowColor, 0))
-        targetCtx.fillStyle = grad
+        const ringColor = isGap ? palette.error : isUnreadPrereq ? palette.warning : isSearch ? palette.success : (isSelected || isHovered || isMulti || isPath ? palette.accent : color)
+        const ringR = screenR + (isHovered || isSelected ? 4.5 : 3.5)
+        targetCtx.strokeStyle = hexToRgba(ringColor, 0.55 * alphaNode)
+        targetCtx.lineWidth = isHovered || isSelected ? 1.8 : 1.4
         targetCtx.beginPath()
-        targetCtx.arc(scr.x, scr.y, glowR, 0, Math.PI * 2)
-        targetCtx.fill()
+        targetCtx.arc(scr.x, scr.y, ringR, 0, Math.PI * 2)
+        targetCtx.stroke()
       }
 
       // Main silhouette

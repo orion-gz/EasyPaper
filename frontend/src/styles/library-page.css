@@ -15,27 +15,29 @@
   font-weight: 400;
 }
 
-/* ── 상태 필터 탭 + 액션 버튼 툴바 ── */
+/* ── 통합 단일 컨트롤 툴바 (검색 + 상태 탭 + 주요 액션 1행 통합) ── */
 .library-toolbar-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 10px;
+  margin-bottom: 0;
   flex-wrap: wrap;
 }
 .library-toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-left: auto;
   flex-wrap: wrap;
 }
 
-/* ── 라이브러리 검색창 + 카테고리 필터 ── */
+/* ── 라이브러리 검색창 (통합 컨트롤 바 인라인 배치) ── */
 .library-search-box {
   position: relative;
-  margin-bottom: 14px;
+  margin-bottom: 0;
+  flex: 1 1 220px;
+  min-width: 190px;
+  max-width: 310px;
 }
 .library-search-icon {
   position: absolute;
@@ -102,19 +104,21 @@ body.light-theme .library-search-input::placeholder {
   margin-bottom: 14px;
 }
 
-/* ── 카테고리 필터 접기/펼치기 ── */
+/* ── 카테고리 필터 + 정렬/보기 컴팩트 2차 바 (절단 없는 깔끔한 칩 배치) ── */
 #library-filter-row,
 .library-filter-row {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 20px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
 .library-category-filters {
   display: flex;
-  gap: 8px;
+  gap: 5px;
   flex-wrap: wrap;
   align-items: center;
 }
@@ -122,14 +126,14 @@ body.light-theme .library-search-input::placeholder {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 560px;
 }
 .library-filter-actions {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
   flex: 0 0 auto;
 }
@@ -201,8 +205,9 @@ body.light-theme .library-search-input::placeholder {
   border-color: transparent;
 }
 .lib-status-tab-count {
+  font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
@@ -244,29 +249,41 @@ body.light-theme .library-search-input::placeholder {
   display: flex;
 }
 
-/* ── 카드: 커버 썸네일 + 제목 2열 배치 ── */
+/* ── 카드: Option B 커버 중심 에디토리얼 시트 카드 ── */
 .lib-card-top {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: stretch;
   gap: 12px;
 }
 .lib-card-thumb {
   position: relative;
   flex-shrink: 0;
-  width: 52px;
-  height: 68px;
-  border-radius: var(--radius-sm);
-  overflow: visible;
-  background: var(--bg-elevated);
+  width: 100%;
+  height: 164px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-base);
   border: 1px solid var(--border);
+  box-shadow: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px 16px 0;
 }
 .lib-card-thumb img {
-  width: 100%;
-  height: 100%;
+  width: 118px;
+  height: 152px;
   object-fit: cover;
+  object-position: top center;
   display: block;
-  border-radius: calc(var(--radius-sm) - 1px);
-  overflow: hidden;
+  border-radius: 4px 4px 0 0;
+  border: 1px solid var(--border-strong);
+  border-bottom: 0;
+  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.14);
+}
+body:not(.light-theme) .lib-card-thumb img {
+  filter: brightness(0.84) contrast(0.95);
 }
 .lib-card-thumb-fallback {
   position: absolute;
@@ -275,8 +292,8 @@ body.light-theme .library-search-input::placeholder {
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
-  background: var(--bg-surface);
-  border-radius: calc(var(--radius-sm) - 1px);
+  background: var(--bg-base);
+  border-radius: calc(var(--radius-md) - 1px);
   overflow: hidden;
 }
 .lib-card-thumb.cover-fallback img { display: none; }
@@ -288,28 +305,27 @@ body.light-theme .library-search-input::placeholder {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: center;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 6px;
 }
 .lib-card-top-body .doc-card-title {
   width: 100%;
   box-sizing: border-box;
-  padding-right: 28px;
-  -webkit-line-clamp: 3;
+  padding-right: 0;
+  -webkit-line-clamp: 2;
 }
 
-/* 즐겨찾기 배지 - 카드 썸네일 오른쪽 위 모서리에 겹쳐 배치해 기존
-   읽음 체크/미리보기 아이콘(카드 우상단, .doc-card-zone-actions)과
-   시각적으로 겹치지 않게 한다. */
+/* 즐겨찾기 버튼: 표지 시트와 겹치지 않도록 스테이지 좌상단 여백에 배치, 평상시 숨김(활성/호버 시 표시) */
 .doc-card-fav-btn {
   position: absolute;
-  top: -6px;
-  right: -6px;
-  width: var(--control-h-sm);
-  height: var(--control-h-sm);
+  top: 8px;
+  left: 8px;
+  right: auto;
+  width: 26px;
+  height: 26px;
   border-radius: var(--radius-sm);
   border: 0;
-  background: transparent;
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
   color: var(--text-secondary);
   display: flex;
   align-items: center;
@@ -317,7 +333,14 @@ body.light-theme .library-search-input::placeholder {
   cursor: pointer;
   z-index: 3;
   padding: 0;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+.doc-card:hover .doc-card-fav-btn,
+.doc-card:focus-within .doc-card-fav-btn,
+.doc-card-fav-btn.active,
+.doc-card-fav-btn:focus-visible {
+  opacity: 1;
 }
 .doc-card-fav-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
 .doc-card-fav-btn.active,
@@ -334,9 +357,9 @@ body.light-theme .library-search-input::placeholder {
 }
 .lib-card-progress-bar-wrap {
   flex: 1;
-  height: 5px;
+  height: 3px;
   border-radius: var(--radius-xs);
-  background: var(--border);
+  background: var(--border-strong);
   overflow: hidden;
 }
 .lib-card-progress-bar {
@@ -346,8 +369,9 @@ body.light-theme .library-search-input::placeholder {
   transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .lib-card-progress-pct {
+  font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
   flex-shrink: 0;
@@ -376,11 +400,21 @@ body.light-theme .library-search-input::placeholder {
   gap: 8px;
 }
 .library-grid.compact-view .lib-card-top {
+  flex-direction: row;
+  align-items: flex-start;
   gap: 10px;
 }
 .library-grid.compact-view .lib-card-thumb {
   width: 38px;
   height: 50px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+.library-grid.compact-view .lib-card-thumb img {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 1px);
 }
 .library-grid.compact-view .lib-card-top-body .doc-card-title {
   padding-right: 24px;
@@ -443,25 +477,43 @@ body.light-theme .library-search-input::placeholder {
 
 .lib-detail-panel {
   position: fixed;
-  top: var(--topbar-h);
-  right: 0;
-  bottom: 0;
+  top: calc(var(--topbar-h) + 8px);
+  right: 8px;
+  bottom: 8px;
   width: 420px;
-  max-width: 94vw;
-  background: linear-gradient(var(--bg-panel), var(--bg-panel)), var(--bg-base);
-  border-left: 1px solid var(--border-strong);
-  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.22);
+  max-width: calc(100vw - 16px);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-floating);
   z-index: 46;
   display: flex;
   flex-direction: column;
-  transform: translateX(100%);
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+  transform: translateX(calc(100% + 16px));
+  transition: transform 220ms var(--ease-ui);
 }
 .lib-detail-panel.open { transform: translateX(0); }
 
-body.light-theme .lib-detail-panel {
-  box-shadow: -6px 0 20px rgba(0, 0, 0, 0.06);
+.lib-detail-open-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h-lg);
+  padding: 0 16px;
+  border-radius: var(--radius-md);
+  border: none;
+  background: var(--ink-btn-bg, var(--control-accent));
+  color: var(--ink-btn-fg, var(--on-accent));
+  font-family: var(--font-body);
+  font-size: var(--control-font);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-ui);
 }
+.lib-detail-open-btn:hover { background: var(--ink-btn-hover, var(--control-accent)); }
 
 .lib-detail-close-btn {
   position: absolute;
@@ -524,10 +576,10 @@ body.light-theme .lib-detail-panel {
 .lib-detail-title {
   margin: 0;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--text-primary);
-  line-height: 1.35;
-  letter-spacing: -0.01em;
+  line-height: 1.38;
+  letter-spacing: -0.015em;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -561,25 +613,6 @@ body.light-theme .lib-detail-panel {
   flex-shrink: 0;
   position: relative;
 }
-.lib-detail-open-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: var(--control-h-lg);
-  padding: 0 16px;
-  border-radius: var(--radius-md);
-  border: none;
-  background: var(--control-accent);
-  color: var(--on-accent);
-  font-family: var(--font-body);
-  font-size: var(--control-font);
-  font-weight: 600;
-  cursor: pointer;
-  transition: filter 0.15s ease;
-}
-.lib-detail-open-btn:hover { filter: brightness(1.08); }
 
 .lib-detail-icon-btn {
   width: var(--control-h);
@@ -771,8 +804,8 @@ body.light-theme .lib-detail-panel {
 }
 
 
-/* ── 라이브러리 내부 폴더 카드와 경로 ── */
-.library-folder-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 14px; padding:8px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-md); background:var(--bg-elevated); }
+/* ── 라이브러리 내부 폴더 경로 — 테두리 박스 없는 깔끔한 브레드크럼 행 ── */
+.library-folder-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0; padding:0; border:0; border-radius:0; background:transparent; }
 .library-breadcrumb { display:flex; align-items:center; min-width:0; gap:6px; overflow:auto; white-space:nowrap; color:var(--text-muted); font-size:13px; font-weight:600; }
 .library-breadcrumb button { display:inline-flex; align-items:center; gap:6px; border:0; padding:6px 8px; background:transparent; color:var(--text-secondary); border-radius:var(--radius-sm); cursor:pointer; font:inherit; transition:background-color .15s ease, color .15s ease; }
 .library-breadcrumb button:hover { background:var(--bg-hover); color:var(--text-primary); }
@@ -782,6 +815,16 @@ body.light-theme .lib-detail-panel {
 .library-breadcrumb.global-filter-active::after { content:'전체 폴더에서 필터링 중'; margin-left:8px; padding:2px 8px; border-radius:var(--radius-xs, 5px); background:var(--control-accent-soft); border:1px solid color-mix(in srgb, var(--control-accent) 30%, var(--border)); color:var(--control-accent-text); font-size:11px; font-weight:650; }
 .library-new-folder-btn { display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; padding:6px 10px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-surface); color:var(--text-primary); cursor:pointer; font:inherit; font-size:12px; font-weight:600; transition:border-color .15s ease, background-color .15s ease; }
 .library-new-folder-btn:hover { border-color:var(--control-accent); background:var(--bg-hover); }
+.library-folder-shelf {
+  display: contents;
+}
+.folder-card-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .library-folder-card { position:relative; min-height:178px; padding:20px; border:1px solid var(--border-strong); border-radius:var(--radius-lg); background:var(--bg-elevated); cursor:pointer; transition:border-color .15s ease, background-color .15s ease; }
 .library-folder-card:hover { border-color:color-mix(in srgb, var(--folder-color, var(--control-accent)) 55%, var(--border-strong)); background:var(--bg-hover); }
 /* The focused card is the target of the keyboard shortcuts, so a click marks it too.

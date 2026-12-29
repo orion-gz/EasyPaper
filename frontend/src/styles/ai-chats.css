@@ -19,20 +19,20 @@
   display: flex;
   flex-direction: column;
   background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
 .aic-chat-col {
   min-height: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
 /* 제목 오른쪽에 분류 드롭다운(.list-header-picker, components.css) */
 .aic-list-header { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px; }
-.aic-list-header h3 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; color: var(--text-primary); }
+.aic-list-header h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); }
 
 /* ── 목록: 논문별 보기에서 논문을 고르면 그 논문의 대화 목록이 오른쪽에서 밀려 들어온다 ── */
 /* 긴 제목이 목록 열 폭을 키우지 않게 한다. */

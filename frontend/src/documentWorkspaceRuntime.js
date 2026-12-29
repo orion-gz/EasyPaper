@@ -3,6 +3,7 @@ import { createReadingTrail } from './readingTrail.js'
 import { readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 import { applyTheme, THEME_TOKEN_NAMES } from './themes/themeEngine.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
+import { initUiLayoutSync } from './themes/workspaceLayoutEngine.js'
 import { enableAutoAnimate, withoutAutoAnimate, bindSlidingIndicator, animateDirectionalReveal } from './interactiveUi.js'
 import { installReaderTools } from './documentReaderTools.js'
 import { sanitizeReading } from './workspaceTabsStore.js'
@@ -24,7 +25,11 @@ export async function syncParentAppearance() {
     if (!host?.body || !host.defaultView) return
     const light = host.body.classList.contains('light-theme')
     document.body.classList.toggle('light-theme', light)
+    document.body.classList.toggle('minimal-ui', host.body.classList.contains('minimal-ui'))
     if (host.body.dataset.uiStyle) document.body.dataset.uiStyle = host.body.dataset.uiStyle
+    else delete document.body.dataset.uiStyle
+    if (host.body.dataset.uiLayout) document.body.dataset.uiLayout = host.body.dataset.uiLayout
+    else delete document.body.dataset.uiLayout
     const computed = host.defaultView.getComputedStyle(host.body)
     applyTheme(document.body, {
       id: host.body.dataset.themeId || '',
@@ -44,6 +49,7 @@ export function installDocumentRuntime(adapter) {
   const $ = id => document.getElementById(id)
   document.body.classList.add('document-workspace-runtime')
   initUiStyleSync(document)
+  initUiLayoutSync(document)
   const viewer = $('viewer-screen')
   viewer.classList.add('document-workspace-loading')
   const scroll = $('viewer-scroll-container')
@@ -354,6 +360,53 @@ export function installDocumentRuntime(adapter) {
   topbarRight.prepend(refreshButton)
   const extractIndicator = $('image-extract-indicator')
   if (extractIndicator) refreshButton.before(extractIndicator)
+
+  // Floating Dock viewer topbar: Studio-style fan-out of right utility buttons from the kebab circle
+  const kebabMenu = $('toolbar-kebab-menu')
+  const kebabWrapper = topbarRight.querySelector('.kebab-wrapper')
+  const dockToolIds = ['document-find', 'sync-scroll-btn', 'chat-toggle-btn', 'capture-area-btn', 'viewer-refresh-btn', 'image-extract-indicator']
+  const isDockViewerLayout = () => document.body.dataset.uiLayout === 'dock' && !document.body.classList.contains('minimal-ui')
+  const syncDockViewerTools = () => {
+    const items = dockToolIds.map(id => $(id)).filter(Boolean)
+    if (!isDockViewerLayout() || !kebabMenu || !kebabWrapper) {
+      topbarRight.classList.remove('dock-tools-open')
+      items.forEach(el => {
+        el.style.removeProperty('--fan-from-x')
+        el.style.removeProperty('--fan-stagger')
+      })
+      return
+    }
+    const isOpen = !kebabMenu.classList.contains('hidden')
+    if (!isOpen) {
+      topbarRight.classList.remove('dock-tools-open')
+      return
+    }
+    const anchorCenterX = kebabWrapper.offsetLeft + kebabWrapper.offsetWidth / 2
+    let stagger = 0
+    items.forEach(el => {
+      if (el.classList.contains('hidden') || el.hidden) return
+      const itemCenterX = el.offsetLeft + el.offsetWidth / 2
+      el.style.setProperty('--fan-from-x', `${Math.round(anchorCenterX - itemCenterX)}px`)
+      el.style.setProperty('--fan-stagger', String(stagger++))
+    })
+    void topbarRight.offsetWidth
+    requestAnimationFrame(() => {
+      if (isDockViewerLayout() && !kebabMenu.classList.contains('hidden')) {
+        topbarRight.classList.add('dock-tools-open')
+      }
+    })
+  }
+  if (kebabMenu) {
+    new MutationObserver(syncDockViewerTools).observe(kebabMenu, { attributes: true, attributeFilter: ['class'] })
+  }
+  new MutationObserver(syncDockViewerTools).observe(document.body, { attributes: true, attributeFilter: ['data-ui-layout', 'class'] })
+  topbarRight.addEventListener('click', event => {
+    if (!isDockViewerLayout() || !kebabMenu || kebabMenu.classList.contains('hidden')) return
+    if (event.target.closest('#document-find, #chat-toggle-btn, #capture-area-btn, #viewer-refresh-btn, #sync-scroll-btn')) {
+      kebabMenu.classList.add('hidden')
+    }
+  })
+
   const refreshResources = () => { if (active) showResources() }
   document.addEventListener('easypaper:resources-changed', refreshResources)
   const refreshStorage = event => { if (event.key?.includes(adapter.state.sessionId)) refreshResources() }
@@ -519,6 +572,11 @@ export function installDocumentRuntime(adapter) {
     async syncAppearance(light, locale) {
       document.body.classList.toggle('light-theme', light)
       const host = window.parent.document
+      document.body.classList.toggle('minimal-ui', host.body.classList.contains('minimal-ui'))
+      if (host.body.dataset.uiStyle) document.body.dataset.uiStyle = host.body.dataset.uiStyle
+      else delete document.body.dataset.uiStyle
+      if (host.body.dataset.uiLayout) document.body.dataset.uiLayout = host.body.dataset.uiLayout
+      else delete document.body.dataset.uiLayout
       const computed = host.defaultView.getComputedStyle(host.body)
       applyTheme(document.body, {
         id: host.body.dataset.themeId || '', scheme: light ? 'light' : 'dark',

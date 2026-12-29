@@ -436,7 +436,7 @@ test('ai-panel.css defines compositor-only slide transitions, no margin-right tr
   const wideMedia = extractMediaBlock(css, 'min-width: 1024px')
   const pushRules = extractRuleBodies(wideMedia, /^body\.ai-panel-open\s+#workspace-tab-panel$/)
   assert.ok(pushRules.length > 0, 'missing wide-screen push rule for #workspace-tab-panel')
-  assert.match(pushRules[0].body, /margin-right\s*:\s*var\(--ai-panel-width,\s*400px\)/)
+  assert.match(pushRules[0].body, /margin-right\s*:\s*(?:calc\(\s*)?var\(--ai-panel-width,\s*400px\)/)
   assert.doesNotMatch(pushRules[0].body, /transition/i)
   assert.doesNotMatch(stripCssComments(css), /#workspace-tab-panel[^}]*transition\s*:[^}]*margin-right/i)
 

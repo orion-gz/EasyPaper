@@ -15,6 +15,10 @@ for (const width of [390, 1280]) {
       ? route.fulfill({ json: { conversation, messages: [{ id: 1, role: 'assistant', content }] } })
       : route.fulfill({ json: { conversations: [conversation] } }))
     await gotoApp(page)
+    const mobileSidebarToggle = page.locator('#mobile-sidebar-toggle')
+    if (await mobileSidebarToggle.isVisible()) {
+      await mobileSidebarToggle.click()
+    }
     await page.locator('.sidebar-nav-item[data-page="chats"]').click()
     await page.locator('#page-chats .aic-row').click()
     const bubble = page.locator('#ai-panel-inline-messages .message-bubble').filter({ has: page.locator('.chat-code-copy') })

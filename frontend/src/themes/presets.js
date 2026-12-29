@@ -1,7 +1,7 @@
 // Palette adaptations for EasyPaper. See public/theme-licenses for upstream notices.
 const rows = [
-  ['easypaper-light','EasyPaper Light','light','#f8fafc','#ffffff','#f1f5f9','#0f172a','#475569','#2563eb','easypaper'],
-  ['easypaper-dark','EasyPaper Dark','dark','#06050a','#0d0b16','#171426','#f3f4f6','#a1a1aa','#2563eb','easypaper'],
+  ['easypaper-light','EasyPaper Light','light','#f1f1ee','#ffffff','#f6f6f3','#17181a','#52565e','#264b8a','easypaper'],
+  ['easypaper-dark','EasyPaper Dark','dark','#0e0f11','#15171a','#1d2025','#eceef0','#9ea4ae','#6b96e6','easypaper'],
   ['catppuccin-latte','Catppuccin Latte','light','#eff1f5','#e6e9ef','#dce0e8','#4c4f69','#6c6f85','#8839ef','catppuccin'],
   ['catppuccin-mocha','Catppuccin Mocha','dark','#1e1e2e','#181825','#313244','#cdd6f4','#a6adc8','#cba6f7','catppuccin'],
   ['one-light','One Light','light','#fafafa','#f0f0f0','#e5e5e6','#383a42','#696c77','#4078f2','one'],

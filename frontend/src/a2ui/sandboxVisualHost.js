@@ -256,21 +256,21 @@ export function readEasyPaperThemeTokens() {
     const v = style.getPropertyValue(name).trim()
     return v || fallback
   }
-  const text = pick('--chat-text', pick('--text-primary', isLight ? '#0f172a' : '#f3f4f6'))
-  const bg = pick('--chat-bg', pick('--bg-base', isLight ? '#f8fafc' : '#06050a'))
+  const text = pick('--chat-text', pick('--text-primary', isLight ? '#17181a' : '#eceef0'))
+  const bg = pick('--chat-bg', pick('--bg-base', isLight ? '#f1f1ee' : '#0e0f11'))
   return {
     '--ep-color-scheme': isLight ? 'light' : 'dark',
     '--ep-bg': bg,
-    '--ep-surface': pick('--bg-surface', isLight ? '#ffffff' : '#0d0b16'),
-    '--ep-elevated': pick('--bg-elevated', isLight ? '#f1f5f9' : '#171426'),
+    '--ep-surface': pick('--bg-surface', isLight ? '#ffffff' : '#15171a'),
+    '--ep-elevated': pick('--bg-elevated', isLight ? '#f6f6f3' : '#1d2025'),
     '--ep-well': `color-mix(in srgb, ${text} 5%, transparent)`,
     '--ep-hover': pick('--bg-hover', `color-mix(in srgb, ${text} 8%, transparent)`),
     '--ep-text': text,
-    '--ep-text-secondary': pick('--text-secondary', isLight ? '#475569' : '#a1a1aa'),
-    '--ep-text-muted': pick('--text-muted', isLight ? '#64748b' : '#9ca3af'),
-    '--ep-border': `color-mix(in srgb, ${text} 16%, transparent)`,
-    '--ep-border-subtle': `color-mix(in srgb, ${text} 9%, transparent)`,
-    '--ep-accent': pick('--control-accent', pick('--accent', '#2563eb')),
+    '--ep-text-secondary': pick('--text-secondary', isLight ? '#52565e' : '#9ea4ae'),
+    '--ep-text-muted': pick('--text-muted', isLight ? '#6e737d' : '#848b96'),
+    '--ep-border': `color-mix(in srgb, ${text} 14%, transparent)`,
+    '--ep-border-subtle': `color-mix(in srgb, ${text} 8%, transparent)`,
+    '--ep-accent': pick('--control-accent', pick('--accent', isLight ? '#264b8a' : '#6b96e6')),
     '--ep-on-accent': pick('--on-accent', '#ffffff'),
     '--ep-info': pick('--info', '#0ea5e9'),
     '--ep-success': pick('--success', '#10b981'),
@@ -305,7 +305,7 @@ html {
   height: auto;
   min-height: 0;
   color-scheme: var(--ep-color-scheme, dark);
-  background: var(--ep-bg, #0d0b16);
+  background: var(--ep-bg, #15171a);
   overflow-x: hidden;
 }
 body {

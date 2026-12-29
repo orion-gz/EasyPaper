@@ -103,7 +103,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   toggleButton.className = 'ai-panel-toggle'
   toggleButton.setAttribute('aria-controls', 'ai-panel')
   toggleButton.setAttribute('aria-expanded', 'false')
-  toggleButton.innerHTML = icon('sparkles', 18)
+  toggleButton.innerHTML = icon('assistant', 18)
 
   // The inline instance (AI Chats page) shares the page with the side panel: its own ids.
   const idp = inline ? 'ai-panel-inline' : 'ai-panel'
@@ -148,7 +148,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         </div>
       </div>
     </div>
-    <button type="button" class="ai-panel-ask-selection ai-action-btn is-sm" hidden>${icon('sparkles', 13)}<span></span></button>`
+    <button type="button" class="ai-panel-ask-selection ai-action-btn is-sm" hidden>${icon('messageSquare', 13)}<span></span></button>`
   if (inline) {
     root.classList.add('ai-panel--inline')
     root.hidden = false
@@ -199,6 +199,11 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (tools) $('.chat-input-footer').prepend(tools)
   }
 
+  function syncPlaceholder() {
+    const { target } = state.get()
+    input.placeholder = target?.kind === 'document' ? t('chat:placeholder') : t('chat:placeholderWorkspace')
+  }
+
   function applyLabels() {
     toggleButton.setAttribute('aria-label', t('chat:panel.toggle'))
     $(`#${idp}-close`)?.setAttribute('aria-label', t('chat:panel.close'))
@@ -212,7 +217,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     $('[data-list-scope="target"]').textContent = t('chat:panel.listThis')
     $('[data-list-scope="all"]').textContent = t('chat:panel.listAll')
     $('.ai-panel-no-target').textContent = t('chat:panel.noTarget')
-    input.placeholder = t('chat:placeholder')
+    syncPlaceholder()
     askSelection.querySelector('span').textContent = t('chat:panel.askSelection')
     skillToggleButton.querySelector('span').textContent = t('chat:composer.a2uiLabel')
     skillToggleButton.title = t('chat:composer.a2uiToggle')
@@ -271,6 +276,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     $(`#${idp}-new`).hidden = !target
     $(`#${idp}-menu`).hidden = !headerMenu || !conversationId
     root.classList.toggle('has-target', Boolean(target))
+    syncPlaceholder()
     placeTools()
   }
 

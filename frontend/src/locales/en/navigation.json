@@ -81,5 +81,14 @@
   "loadProgress.restoring": "Restoring reading position and layout",
   "graph": "Research Graph",
   "history.back": "Back",
-  "history.forward": "Forward"
+  "history.forward": "Forward",
+  "dockStudio": "Studio",
+  "arcOpenDocs": "Open documents",
+  "arcSectionRead": "Reading",
+  "arcSectionStudio": "Studio",
+  "arcQuickJump": "Quick jump…",
+  "homeShort": "Home",
+  "notesShort": "Notes",
+  "graphShort": "Graph",
+  "aiAssistant": "AI Assistant"
 }

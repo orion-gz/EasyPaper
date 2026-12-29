@@ -145,7 +145,14 @@ export function installReaderTools(adapter, { scroll, toolbar, floating, changed
     search.hidden = !open
     findButton.setAttribute('aria-expanded', String(open))
     if (open) { input.focus(); input.select(); if (input.value) void runSearch() }
-    else { searchController?.abort(); ++revision; ++locateRevision; clearTimeout(queryTimer); findButton.focus(); CSS.highlights?.delete('document-find') }
+    else {
+      searchController?.abort(); ++revision; ++locateRevision; clearTimeout(queryTimer)
+      const focusTarget = getComputedStyle(findButton).visibility === 'hidden'
+        ? document.getElementById('toolbar-kebab-btn') || scroll
+        : findButton
+      focusTarget?.focus()
+      CSS.highlights?.delete('document-find')
+    }
   }
   function showResult() {
     count.value = results.length ? `${selected + 1} / ${limited ? '≥' : ''}${results.length}` : t('navigation:tabs.noMatches')

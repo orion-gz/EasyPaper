@@ -582,7 +582,7 @@ function mountPaper2CodePage(root, initialHost) {
         </div>
         <div class="p2c-topbar-right">
           <button type="button" class="p2c-action-pill p2c-action-pill-ai ai-action-btn" id="p2c-generate-btn">
-            ${icon('sparkles', 14)}
+            ${icon('code2', 14)}
             <span id="p2c-generate-btn-label">${escapeHtml(t('paper2code:topbar.generate'))}</span>
           </button>
           <div class="p2c-kebab-wrap" id="p2c-kebab-wrap">
@@ -1380,7 +1380,7 @@ function mountPaper2CodePage(root, initialHost) {
     startBtn.type = 'button'
     startBtn.id = 'p2c-pregen-start-btn'
     startBtn.className = 'p2c-btn p2c-btn-primary p2c-btn-lg ai-action-btn'
-    startBtn.innerHTML = icon('sparkles', 14)
+    startBtn.innerHTML = icon('code2', 14)
     const startLbl = doc.createElement('span')
     startLbl.textContent = t('paper2code:pregen.startBtn')
     startBtn.append(startLbl)
@@ -1865,7 +1865,7 @@ function mountPaper2CodePage(root, initialHost) {
     } else {
       const srcBadge = doc.createElement('span')
       srcBadge.className = 'p2c-source-meta'
-      srcBadge.innerHTML = icon('sparkles', 12)
+      srcBadge.innerHTML = icon('code2', 12)
       const txt = doc.createElement('span')
       txt.textContent = t('paper2code:center.sourceAiDirect')
       srcBadge.append(txt)
@@ -2097,7 +2097,7 @@ function mountPaper2CodePage(root, initialHost) {
     askBtn.type = 'button'
     askBtn.id = 'p2c-ask-code-btn'
     askBtn.className = 'p2c-tool-btn p2c-tool-btn-accent ai-action-btn is-sm'
-    askBtn.innerHTML = icon('sparkles', 14)
+    askBtn.innerHTML = icon('messageSquare', 14)
     const askLbl = doc.createElement('span')
     askLbl.id = 'p2c-ask-code-label'
     askLbl.textContent = selectionSnapshot.code.trim()
@@ -2260,7 +2260,7 @@ function mountPaper2CodePage(root, initialHost) {
       genBtn.type = 'button'
       genBtn.className = 'p2c-btn p2c-btn-primary ai-action-btn'
       genBtn.disabled = isStreamingProgress || project.status === 'generating'
-      genBtn.innerHTML = icon('sparkles', 14)
+      genBtn.innerHTML = icon('code2', 14)
       const genLbl = doc.createElement('span')
       genLbl.textContent = t('paper2code:fullExample.generateBtn')
       genBtn.append(genLbl)

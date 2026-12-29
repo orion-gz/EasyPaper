@@ -104,7 +104,6 @@ function renderStatCard(def, value, curr7, weeklyPagesRead) {
     <div class="dash-stat-card">
       <div class="dash-stat-top">
         <div class="dash-stat-label">${escapeHtml(def.label)}</div>
-        ${def.iconName ? `<span class="dash-stat-icon" aria-hidden="true">${icon(def.iconName, 14)}</span>` : ''}
       </div>
       <div class="dash-stat-value">${formatNumber(value)}</div>
       ${deltaHtml}
@@ -195,7 +194,7 @@ function renderWeeklyActivityCard(curr7, weeklyPagesRead, weeklySeconds, stats, 
     { iconName: 'clock', label: '읽은 시간', value: weeklySeconds || 0, total: totalSeconds, kind: 'duration' },
   ]
   return `
-    <div class="dash-card">
+    <div class="dash-card dash-card-weekly">
       <div class="dash-card-head">
         <h3>${icon('zap', 15)}이번 주 활동</h3>
         <span class="dash-card-tag">최근 7일</span>
@@ -272,7 +271,7 @@ function buildActivityHeatmapModel(events, secondsByDay = {}) {
   for (const d of days) {
     const dt = keyToLocalDate(d.key)
     if (d.col === 0 && d.row === 0 || dt.getDate() === 1) {
-      if (!months.length || d.col - months[months.length - 1].col >= 3) {
+      if (!months.length || d.col - months[months.length - 1].col >= 2) {
         months.push({ col: d.col, label: formatDate(dt, { month: 'short' }) })
       }
     }
@@ -381,7 +380,7 @@ function renderProgressSummaryCard(events, heatmap, weeklySeconds, prevWeeklySec
   `
 
   return `
-    <div class="dash-card">
+    <div class="dash-card dash-card-progress">
       <div class="dash-card-head">
         <h3>${icon('award', 15)}활동 요약</h3>
       </div>
@@ -443,17 +442,50 @@ function renderResearchEntry(docs) {
   if (!doc) return `<section class="dash-entry"><h2>${t('dashboard:firstPaper')}</h2><button type="button" class="btn btn-primary" data-add-pdf>${t('dashboard:addPdf')}</button></section>`
   const title = escapeHtml(doc.metadata?.title || doc.filename)
   const viewerHref = `#viewer?id=${encodeURIComponent(doc.id)}`
-  if (!ongoing) return `<section class="dash-entry"><h2>${title}</h2>
-    <a class="btn btn-primary" href="${viewerHref}">${t('dashboard:openPaper')}</a></section>`
+  const coverSrc = `/api/library/${encodeURIComponent(doc.id)}/cover`
+  const cats = ((doc.metadata && doc.metadata.categories) || []).slice(0, 3)
+  const catsHtml = cats.length
+    ? `<div class="dash-resume-cats">${cats.map(c => `<span class="dash-resume-cat">${escapeHtml(c)}</span>`).join('')}</div>`
+    : ''
+  if (!ongoing) return `<section class="dash-entry dash-entry-card">
+    <div class="dash-resume-lead">
+      <img class="dash-resume-cover" src="${coverSrc}" alt="" loading="lazy" onerror="this.style.display='none'" />
+      <div class="dash-resume-details">
+        <span class="dash-resume-eyebrow">${escapeHtml(t('dashboard:recentPapers'))}</span>
+        <h2>${title}</h2>
+        ${catsHtml}
+        <div class="dash-resume-meta">
+          <span>${formatNumber(doc.total_pages || 0)}p</span>
+          <span>${relativeTimeKo(lastActivityIso(doc.metadata, doc.created_at))}</span>
+        </div>
+      </div>
+    </div>
+    <a class="btn btn-primary" href="${viewerHref}">${t('dashboard:openPaper')}</a>
+  </section>`
 
+  const totalPages = Math.max(1, Number(ongoing.total_pages) || 1)
+  const currentPage = Math.max(1, ongoing.metadata.last_page)
+  const pct = Math.min(100, Math.round((currentPage / totalPages) * 100))
   const enabled = localStorage.getItem(resumeNoticeKey) !== 'false'
   return `<section class="dash-resume" data-resume-notice>
     <div class="dash-resume-controls">
       <label><input type="checkbox" data-show-resume ${enabled ? 'checked' : ''}> ${t('dashboard:showResumeNotice')}</label>
-      <button type="button" class="btn btn-secondary" data-dismiss-resume aria-label="${t('dashboard:dismissResumeNotice')}" ${enabled && !resumeNoticeDismissed ? '' : 'hidden'}>${icon('x', 16)}</button>
+      <button type="button" class="btn btn-secondary" data-dismiss-resume aria-label="${t('dashboard:dismissResumeNotice')}" ${enabled && !resumeNoticeDismissed ? '' : 'hidden'}>${icon('x', 15)}</button>
     </div>
     <div class="dash-entry dash-resume-content" data-resume-content ${enabled && !resumeNoticeDismissed ? '' : 'hidden'}>
-      <div class="dash-resume-details"><h2>${title}</h2><span>${t('dashboard:entryPage', { page: Math.max(1, ongoing.metadata.last_page) })}</span></div>
+      <div class="dash-resume-lead">
+        <img class="dash-resume-cover" src="${coverSrc}" alt="" loading="lazy" onerror="this.style.display='none'" />
+        <div class="dash-resume-details">
+          <span class="dash-resume-eyebrow">${escapeHtml(t('dashboard:resumePaper'))}</span>
+          <h2>${title}</h2>
+          ${catsHtml}
+          <div class="dash-resume-meta">
+            <span>${t('dashboard:entryPage', { page: currentPage })} / ${formatNumber(totalPages)}p</span>
+            <span class="dash-resume-pct">${pct}%</span>
+          </div>
+          <div class="dash-activity-track small"><div class="dash-activity-fill" style="width:${pct}%"></div></div>
+        </div>
+      </div>
       <a class="btn btn-primary" href="${viewerHref}">${t('dashboard:resumePaper')}</a>
     </div>
   </section>`
@@ -464,28 +496,36 @@ function renderRecentPapersCard(docs, isGeneralDocumentMode = false) {
     .filter(d => (d.metadata && d.metadata.read) || Number.isInteger(d.metadata?.last_page))
     .sort((a, b) => new Date(lastActivityIso(b.metadata, b.created_at)).getTime() - new Date(lastActivityIso(a.metadata, a.created_at)).getTime())
     .slice(0, 5)
+  const items = read.length > 0
+    ? read
+    : [...docs]
+      .sort((a, b) => new Date(lastActivityIso(b.metadata, b.created_at)).getTime() - new Date(lastActivityIso(a.metadata, a.created_at)).getTime())
+      .slice(0, 4)
 
   return `
-    <div class="dash-card dash-card-list">
+    <div class="dash-card dash-card-list dash-card-recent-papers">
       <div class="dash-card-head">
         <h3>${icon('bookOpen', 15)}${escapeHtml(isGeneralDocumentMode ? t('dashboard:recentDocuments') : t('dashboard:recentPapers'))}</h3>
         <a href="#" class="dash-link" data-nav="library">${t('dashboard:viewAll')}${icon('chevronRight', 14)}</a>
       </div>
-      ${read.length === 0 ? emptyNote(isGeneralDocumentMode ? t('dashboard:noReadDocuments') : t('dashboard:noReadPapers')) : `
+      ${items.length === 0 ? emptyNote(isGeneralDocumentMode ? t('dashboard:noReadDocuments') : t('dashboard:noReadPapers')) : `
       <ul class="dash-paper-list">
-        ${read.map(d => {
+        ${items.map(d => {
           const title = (d.metadata && d.metadata.title) || d.filename
           const isDone = d.metadata?.read === true
           const total = d.total_pages || 1
           const lastPage = d.metadata?.last_page
+          const hasProgress = isDone || Number.isInteger(lastPage)
           const pct = isDone ? 100 : (Number.isInteger(lastPage) ? Math.min(100, Math.round((lastPage / total) * 100)) : 0)
           const cats = ((d.metadata && d.metadata.categories) || []).slice(0, 2)
           const progressHtml = isDone
             ? `<span class="dash-paper-done-chip">${icon('checkCircle', 12)}완료</span>`
-            : `
-              <div class="dash-activity-track small"><div class="dash-activity-fill" style="width:${pct}%"></div></div>
-              <span class="dash-paper-pct">${pct}%</span>
-            `
+            : hasProgress
+              ? `
+                <div class="dash-activity-track small"><div class="dash-activity-fill" style="width:${pct}%"></div></div>
+                <span class="dash-paper-pct">${pct}%</span>
+              `
+              : `<span class="dash-paper-pages-chip">${formatNumber(d.total_pages || 0)}p</span>`
           return `
             <li class="dash-paper-item" data-doc-id="${escapeHtml(d.id)}" tabindex="0" role="button">
               <img class="dash-paper-cover" src="/api/library/${encodeURIComponent(d.id)}/cover" alt="" loading="lazy" onerror="this.style.visibility='hidden'" />
@@ -512,7 +552,7 @@ function renderRecentPapersCard(docs, isGeneralDocumentMode = false) {
 function renderRecentQuestionsCard(list, isGeneralDocumentMode = false) {
   const items = (list || []).slice(0, 5)
   return `
-    <div class="dash-card dash-card-list">
+    <div class="dash-card dash-card-list dash-card-questions">
       <div class="dash-card-head">
         <h3>${icon('messageCircle', 15)}최근 질문</h3>
         <a href="#" class="dash-link" data-nav="chats">${t('dashboard:viewAll')}${icon('chevronRight', 14)}</a>
@@ -564,13 +604,13 @@ function renderRecommendationsCard(cachedRecommendations) {
   return `
     <div class="dash-card dash-card-list dash-card-recs">
       <div class="dash-card-head">
-        <h3>${icon('star', 15)}AI 추천 논문</h3>
-        <button type="button" class="dash-recs-head-btn ai-action-btn is-sm ${hasCached ? '' : 'is-hidden'}" data-recs-refresh-btn title="새로운 추천을 다시 받아옵니다">${icon('sparkles', 14)}다시 생성</button>
+        <h3>${icon('compass', 15)}AI 추천 논문</h3>
+        <button type="button" class="dash-recs-head-btn ai-action-btn is-sm ${hasCached ? '' : 'is-hidden'}" data-recs-refresh-btn title="새로운 추천을 다시 받아옵니다">${icon('refreshCw', 13)}다시 생성</button>
       </div>
       <div class="dash-recs-body" data-recs-body>
         ${hasCached ? renderRecItemsHtml(cachedRecommendations) : `
           ${emptyNote('읽은 논문들을 바탕으로 다음에 읽으면 좋을 논문을 추천받아 보세요.')}
-          <button type="button" class="dash-recs-btn ai-action-btn" data-recs-btn>${icon('sparkles', 14)}추천 받기</button>
+          <button type="button" class="dash-recs-btn ai-action-btn" data-recs-btn>${icon('compass', 14)}추천 받기</button>
         `}
       </div>
     </div>
@@ -616,7 +656,7 @@ function renderTimelineCard(events, isGeneralDocumentMode = false) {
   const safeEvents = Array.isArray(events) ? events : []
   const recent = safeEvents.filter(e => e && isWithinDaysLocal(e.timestamp, 7)).slice(0, 7)
   return `
-    <div class="dash-card">
+    <div class="dash-card dash-card-timeline">
       <div class="dash-card-head">
         <h3>${icon('clock', 15)}${escapeHtml(isGeneralDocumentMode ? t('dashboard:documentActivityTimeline') : t('dashboard:researchTimeline'))}</h3>
         <a href="#" class="dash-link" data-nav="history">${t('dashboard:viewAll')}${icon('chevronRight', 14)}</a>
@@ -930,16 +970,19 @@ function attachHandlers(root, documentMode = 'research') {
   }
 }
 
-// Same grid as the loaded dashboard (stat ledger + card rows), so nothing jumps when data lands.
+// Same asymmetric grid as the loaded dashboard, so nothing jumps when data lands.
 function dashboardSkeletonHtml(isGeneral) {
-  const statCard = `<div class="dash-stat-card">${skel('52%', 12)}${skel('38%', 24)}${skel('64%', 11)}</div>`
-  const card = `<div class="dash-card skel-card"><div class="dash-card-head">${skel('42%', 16)}</div>
-    <div class="skel-stack">${skel('100%')}${skel('86%')}${skel('94%')}${skel('72%')}${skel('90%')}${skel('58%')}</div></div>`
+  const statCard = `<div class="dash-stat-card">${skel('52%', 12)}${skel('38%', 22)}${skel('64%', 11)}</div>`
+  const card = `<div class="dash-card skel-card"><div class="dash-card-head">${skel('42%', 15)}</div>
+    <div class="skel-stack">${skel('100%')}${skel('86%')}${skel('94%')}${skel('72%')}${skel('90%')}</div></div>`
   return `
     <div class="dash-root ${isGeneral ? 'is-general' : ''}">
       ${skeletonLabel('대시보드를 불러오는 중…')}
-      <div class="dash-stat-grid">${statCard.repeat(isGeneral ? 5 : 6)}</div>
-      <div class="dash-row dash-row-3">${card.repeat(isGeneral ? 2 : 3)}</div>
+      <div class="dash-hero-band">
+        ${isGeneral ? '' : `<div class="dash-card skel-card">${skel('62%', 18)}${skel('40%', 12)}${skel('100%', 6)}</div>`}
+        <div class="dash-stat-grid">${statCard.repeat(isGeneral ? 5 : 6)}</div>
+      </div>
+      <div class="dash-row dash-row-analytics">${card.repeat(2)}</div>
       <div class="dash-row dash-row-recent">${card.repeat(isGeneral ? 2 : 3)}</div>
     </div>`
 }
@@ -1031,22 +1074,43 @@ function drawDashboard(el, documentMode, data, { partial, refreshed, retry }) {
 
     el.innerHTML = `
       <div class="dash-root ${isGeneralDocumentMode ? 'is-general' : ''}">
-        ${!isGeneralDocumentMode && docs.length ? renderResearchEntry(docs) : ''}
-        ${renderStatGrid(stats, curr7, weeklyPagesRead, isGeneralDocumentMode)}
-        <div class="dash-row dash-row-3">
-          ${isGeneralDocumentMode ? '' : renderInsightsCard()}
-          ${renderWeeklyActivityCard(curr7, weeklyPagesRead, weeklySeconds, stats, readingStats, docs, isGeneralDocumentMode)}
-          ${renderProgressSummaryCard(events, heatmap, weeklySeconds, prevWeeklySeconds, analyticsSummary, weeklyReadingStats?.total_seconds_by_category, docs, isGeneralDocumentMode, readingStats?.total_seconds_by_day)}
-        </div>
-        <div class="dash-row dash-row-recent">
-          ${renderRecentPapersCard(docs, isGeneralDocumentMode)}
-          ${renderRecentQuestionsCard(recentQuestions, isGeneralDocumentMode)}
-          ${isGeneralDocumentMode ? '' : renderRecommendationsCard(cachedRecs && cachedRecs.recommendations)}
-        </div>
-        <div class="dash-row dash-row-bottom">
-          ${isGeneralDocumentMode ? '' : renderHeatmapCard(heatmap)}
-          ${renderTimelineCard(events, isGeneralDocumentMode)}
-          ${isGeneralDocumentMode ? '' : renderGraphPreviewCard(graphData, heatmap)}
+        <header class="dash-masthead">
+          <div class="dash-masthead-title">
+            <h1>${escapeHtml(t('navigation:dashboard'))}</h1>
+          </div>
+          <div class="dash-masthead-actions">
+            <button type="button" class="btn btn-secondary dash-quick-lib" data-nav="library">${escapeHtml(t('navigation:library'))}${icon('chevronRight', 14)}</button>
+            <button type="button" class="btn btn-primary dash-quick-upload" data-add-pdf>${icon('plus', 14)}${escapeHtml(t('dashboard:addPdf'))}</button>
+          </div>
+        </header>
+        <div class="dash-bento-canvas">
+          <div class="dash-hero-band">
+            ${!isGeneralDocumentMode && docs.length ? renderResearchEntry(docs) : ''}
+            ${renderStatGrid(stats, curr7, weeklyPagesRead, isGeneralDocumentMode)}
+          </div>
+          <div class="dash-row dash-row-analytics">
+            ${renderProgressSummaryCard(events, heatmap, weeklySeconds, prevWeeklySeconds, analyticsSummary, weeklyReadingStats?.total_seconds_by_category, docs, isGeneralDocumentMode, readingStats?.total_seconds_by_day)}
+            ${isGeneralDocumentMode ? renderWeeklyActivityCard(curr7, weeklyPagesRead, weeklySeconds, stats, readingStats, docs, isGeneralDocumentMode) : renderInsightsCard()}
+          </div>
+          <div class="dash-row dash-row-recent">
+            ${renderRecentPapersCard(docs, isGeneralDocumentMode)}
+            ${isGeneralDocumentMode ? renderRecentQuestionsCard(recentQuestions, isGeneralDocumentMode) : renderWeeklyActivityCard(curr7, weeklyPagesRead, weeklySeconds, stats, readingStats, docs, isGeneralDocumentMode)}
+            ${isGeneralDocumentMode ? '' : renderRecentQuestionsCard(recentQuestions, isGeneralDocumentMode)}
+          </div>
+          ${isGeneralDocumentMode ? `
+          <div class="dash-row dash-row-bottom">
+            ${renderTimelineCard(events, isGeneralDocumentMode)}
+          </div>
+          ` : `
+          <div class="dash-row dash-row-knowledge">
+            ${renderTimelineCard(events, isGeneralDocumentMode)}
+            ${renderRecommendationsCard(cachedRecs && cachedRecs.recommendations)}
+          </div>
+          <div class="dash-row dash-row-knowledge dash-row-knowledge-graph">
+            ${renderHeatmapCard(heatmap)}
+            ${renderGraphPreviewCard(graphData, heatmap)}
+          </div>
+          `}
         </div>
       </div>
     `

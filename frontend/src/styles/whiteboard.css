@@ -1299,7 +1299,7 @@
 .wb-group-header:hover > .wb-port,
 .wb-frame:hover > .wb-port,
 .wb-stage[data-tool="connector"] .wb-port { opacity: 1; }
-.wb-port:hover { transform: scale(1.28); background: var(--control-accent); }
+.wb-port:hover { transform: scale(1.14); background: var(--control-accent); }
 .wb-port-top { top: -6px; left: calc(50% - 5.5px); }
 .wb-port-bottom { bottom: -6px; left: calc(50% - 5.5px); }
 .wb-port-left { left: -6px; top: calc(50% - 5.5px); }
@@ -2035,7 +2035,7 @@
   border: 2px solid transparent;
   cursor: pointer;
 }
-.wb-swatch-btn.active { border-color: var(--text-primary); transform: scale(1.12); }
+.wb-swatch-btn.active { border-color: var(--text-primary); box-shadow: 0 0 0 1px var(--text-primary); }
 
 .wb-width-btn {
   width: 26px;
@@ -2108,7 +2108,7 @@
   border: 2px solid transparent;
   cursor: pointer;
 }
-.wb-color-dot.active { border-color: var(--text-primary); transform: scale(1.12); }
+.wb-color-dot.active { border-color: var(--text-primary); box-shadow: 0 0 0 1px var(--text-primary); }
 .wb-color-amber { background: #f59e0b; }
 .wb-color-mint, .wb-color-emerald { background: #10b981; }
 .wb-color-sky, .wb-color-blue { background: #3b82f6; }

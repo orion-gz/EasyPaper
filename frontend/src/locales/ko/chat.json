@@ -1,5 +1,6 @@
 {
   "placeholder": "이 문서에 관해 질문하세요…",
+  "placeholderWorkspace": "연구 공간이나 논문에 관해 질문하세요…",
   "composer.removeQuote": "인용 문맥 제거",
   "composer.removeDoc": "참조 문서에서 빼기: {{title}}",
   "composer.send": "전송",

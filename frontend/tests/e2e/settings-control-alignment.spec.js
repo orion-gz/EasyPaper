@@ -6,6 +6,11 @@ for (const width of [1280, 500]) {
     await page.setViewportSize({ width, height: 900 })
     await mockBaseRoutes(page, { documents: [] })
     await gotoApp(page)
+    const mobileToggle = page.locator('#mobile-sidebar-toggle')
+    if (await mobileToggle.isVisible()) {
+      const isOpen = await page.locator('#app-sidebar').evaluate(el => el.classList.contains('mobile-open'))
+      if (!isOpen) await mobileToggle.click()
+    }
     await page.locator('#sidebar-settings-btn').click()
 
     const rightEdge = async locator => locator.evaluate(el => el.getBoundingClientRect().right)
@@ -44,7 +49,7 @@ for (const width of [1280, 500]) {
       }
     }
 
-    await assertAligned(() => switchEdge('setting-minimal-ui'), () => pickerEdge('setting-ui-scale'))
+    await assertAligned(() => pickerEdge('setting-ui-layout'), () => pickerEdge('setting-ui-scale'))
     if (width === 1280) {
       await assertCentered(page.locator('label[for="setting-ui-locale"]'), picker('setting-ui-locale'))
     }

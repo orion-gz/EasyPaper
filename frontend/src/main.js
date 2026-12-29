@@ -68,9 +68,11 @@ import { createPaper2CodeAdapter } from './aiPanel/paper2codeAdapter.js'
 import { getWhiteboardAPI } from './whiteboard/whiteboardApi.js'
 import { initializeDesktopWindow } from './desktopWindow.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
+import { initUiLayoutSync, loadUiLayout, saveUiLayout, UI_LAYOUT_STORAGE_KEY } from './themes/workspaceLayoutEngine.js'
 import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild, prefersReducedMotion, pulseIconPop } from './interactiveUi.js'
 
 initUiStyleSync(document)
+initUiLayoutSync(document)
 installProximitySpotlight(document)
 import { isDocumentRuntime, installDocumentRuntime, notifyWorkspace, syncParentAppearance } from './documentWorkspaceRuntime.js'
 import { suspendPDFRendering, resumePDFRendering, renderPDFThumbnail, getPDFPageText, getPDFPageWidth, isActivelyScrolling, waitForScrollSettled } from './pdfViewer.js'
@@ -90,6 +92,7 @@ import './styles/ui-archetypes.css'
 import './styles/viewer-minimal.css'
 import './styles/components.css'
 import './styles/motion.css'
+import './styles/workspace-layouts.css'
 import { marked } from 'marked'
 import { createWorkspaceModeController } from "./workspaceModeController.js"
 import { getModeSetting, normalizeSettingsMode, setModeSetting } from './modeSettings.js'
@@ -155,11 +158,27 @@ const confirmConversationDelete = (message, options) => showCustomConfirm(messag
 // `#chat?id=<doc>`: the AI Chats page opens that paper's latest conversation on its next render.
 let pendingChatDoc = null
 // The host owns shell policy; storage events also cover settings in reader frames.
+function workspaceLayoutDesc(value) {
+  if (value === 'classic') return { key: 'settings:customTheme.layoutClassicDesc', text: t('settings:customTheme.layoutClassicDesc') }
+  if (value === 'arc') return { key: 'settings:customTheme.layoutArcDesc', text: t('settings:customTheme.layoutArcDesc') }
+  if (value === 'minimal') return { key: 'settings:minimalUiDescription', text: t('settings:minimalUiDescription') }
+  return { key: 'settings:customTheme.layoutDockDesc', text: t('settings:customTheme.layoutDockDesc') }
+}
+function syncWorkspaceLayoutControl() {
+  const select = document.getElementById('setting-ui-layout')
+  const desc = document.getElementById('setting-ui-layout-desc')
+  const activeValue = isMinimalUi() ? 'minimal' : loadUiLayout()
+  if (select) syncSelectValue(select, activeValue)
+  if (desc) {
+    const info = workspaceLayoutDesc(activeValue)
+    desc.dataset.i18n = info.key
+    desc.textContent = info.text
+  }
+}
 function syncMinimalUi() {
   const enabled = isMinimalUi()
   document.body.classList.toggle('minimal-ui', enabled && !isDocumentRuntime)
-  const checkbox = document.getElementById('setting-minimal-ui')
-  if (checkbox) checkbox.checked = enabled
+  syncWorkspaceLayoutControl()
 }
 syncMinimalUi()
 async function applyMinimalUi() {
@@ -176,15 +195,35 @@ async function applyMinimalUi() {
   closeLibraryContextMenu()
   clearDocSelection()
   await tabWorkspace?.applyMinimal()
+  window.dispatchEvent(new Event('resize'))
 }
-document.getElementById('setting-minimal-ui')?.addEventListener('change', async event => {
+document.getElementById('setting-ui-layout')?.addEventListener('change', async event => {
+  const next = event.target.value
   try {
-    setMinimalUi(event.target.checked)
-    await applyMinimalUi()
-  } catch (error) { syncMinimalUi(); showToast(error.message, 'error') }
+    if (next === 'minimal') {
+      setMinimalUi(true)
+      await applyMinimalUi()
+    } else {
+      const wasMinimal = isMinimalUi()
+      saveUiLayout(next)
+      if (wasMinimal) {
+        setMinimalUi(false)
+        await applyMinimalUi()
+      } else {
+        syncWorkspaceLayoutControl()
+        window.dispatchEvent(new Event('resize'))
+      }
+    }
+  } catch (error) {
+    syncMinimalUi()
+    showToast(error.message, 'error')
+  }
 })
+window.addEventListener('easypaper:ui-layout-changed', () => syncWorkspaceLayoutControl())
+document.addEventListener('easypaper:locale-changed', () => syncWorkspaceLayoutControl())
 window.addEventListener('storage', event => {
   if (event.key === MINIMAL_UI_KEY || event.key === null) applyMinimalUi().catch(error => showToast(error.message, 'error'))
+  if (event.key === UI_LAYOUT_STORAGE_KEY || event.key === null) syncWorkspaceLayoutControl()
 })
 
 let documentLoadFailed = false
@@ -1314,7 +1353,7 @@ function initializeSettingsInformationArchitecture() {
   moveSettingsGroup('clear-cache-btn', dataSystemBody)
 
   const rowControlIds = [
-    'setting-ui-locale', 'setting-ui-scale', 'setting-source-lang',
+    'setting-ui-layout', 'setting-ui-locale', 'setting-ui-scale', 'setting-source-lang',
     'setting-target-lang', 'setting-default-reading-mode', 'setting-trans-style', 'setting-translation-mode', 'setting-easy-english-mode',
     'setting-default-zoom', 'setting-toolbar-position',
     'setting-ollama-host', 'setting-openai-key', 'setting-gemini-key',
@@ -2047,7 +2086,7 @@ function getTranslationPlaceholderHtml(pageNum) {
   if (getEffectiveTranslationMode() === 'pane') {
     return `<div class="manual-translation-prompt">
       <span>필요한 페이지만 직접 번역할 수 있습니다.</span>
-      <button type="button" class="translate-page-btn ai-action-btn" data-page="${pageNum}">${icon('sparkles', 14, 'aria-hidden="true"')}이 페이지 번역하기</button>
+      <button type="button" class="translate-page-btn ai-action-btn" data-page="${pageNum}">${icon('languages', 14, 'aria-hidden="true"')}이 페이지 번역하기</button>
     </div>`
   }
   if (getEffectiveTranslationMode() === 'auto') {
@@ -3057,7 +3096,7 @@ function createTransBlock(pageNum) {
 
   const tabs = block.querySelector('.trans-tabs')
   // Avoid observing every offscreen translation tab while a long PDF opens.
-  const installIndicator = () => { block._tabIndicator = bindSlidingIndicator(tabs, { itemSelector: '.trans-tab-btn', variant: 'pill' }) }
+  const installIndicator = () => { block._tabIndicator = bindSlidingIndicator(tabs, { itemSelector: '.trans-tab-btn', variant: 'underline' }) }
   if (!isLongDocument()) installIndicator()
   tabs.querySelectorAll('.trans-tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -3367,7 +3406,7 @@ function translatePage(pageNum) {
       if (statusEl) statusEl.textContent = '번역 실패'
       contentEl.innerHTML = `<div class="manual-translation-prompt">
         <div class="trans-error" role="alert">번역 실패: ${escapeHtml(err.message)}</div>
-        <button type="button" class="translate-page-btn ai-action-btn" data-page="${pageNum}">${icon('sparkles', 14, 'aria-hidden="true"')}${t('common:legacy.ui.0902')}</button>
+        <button type="button" class="translate-page-btn ai-action-btn" data-page="${pageNum}">${icon('languages', 14, 'aria-hidden="true"')}${t('common:legacy.ui.0902')}</button>
       </div>`
     }
   )
@@ -6508,6 +6547,7 @@ async function changeProviderAndModel(type, newProvider, newModel) {
 // ── EasyPaper 설정 모달 이벤트 ──────────────────────────
 async function openSettingsCategory(category = 'tab-general') {
   await loadFeatureNamespaces('settings')
+  syncWorkspaceLayoutControl()
   syncUiScaleControl(settingUiScale)
   syncSelectValue(settingDefaultZoom, localStorage.getItem('easypaper_default_zoom') || '1.5')
   openOverlayModal(settingsModal)
@@ -9524,6 +9564,10 @@ function createFolderCard(folder) {
     : `<button data-action="export-obsidian">${escapeHtml(t('library:obsidian.exportFolderMenu'))}</button>`
   const menuHtml = `<button class="folder-card-menu" title="폴더 관리">${icon('moreVertical', 16)}</button><div class="folder-card-actions hidden"><button data-action="rename">이름 변경</button><button data-action="color">폴더 색상</button><button data-action="info">상세 정보</button>${obsidianFolderItem}<button data-action="delete">폴더 삭제</button></div>`
 
+  const gridFolderMeta = childFolderCount > 0
+    ? `${escapeHtml(t('library:document.count', { count: paperCount }))} · ${escapeHtml(t('library:folder.subfolderCount', { count: childFolderCount }))}`
+    : escapeHtml(t('library:document.count', { count: paperCount }))
+
   card.innerHTML = isListView
     ? `<div class="folder-card-icon">${icon('folder', 18, 'fill="currentColor" stroke="none"')}</div>
       <div class="folder-card-name" title="${escapeHtml(folder.name)}" data-i18n-skip>${escapeHtml(folder.name)}</div>
@@ -9537,7 +9581,7 @@ function createFolderCard(folder) {
         ${menuHtml}
         <button class="folder-card-open-btn" title="폴더 열기">${icon('externalLink', 14)}</button>
       </div>`
-    : `<div class="folder-card-icon">${icon('folder', 32, 'fill="currentColor" stroke="none"')}</div><div class="folder-card-name" data-i18n-skip>${escapeHtml(folder.name)}</div><div class="folder-card-meta">폴더 열기</div>${menuHtml}`
+    : `<div class="folder-card-icon">${icon('folder', 26, 'fill="currentColor" stroke="none"')}</div><div class="folder-card-body"><div class="folder-card-name" data-i18n-skip>${escapeHtml(folder.name)}</div><div class="folder-card-meta">${gridFolderMeta}</div></div>${menuHtml}`
   card.addEventListener('click', e => {
     if (e.target.closest('.folder-card-menu, .folder-card-rename-btn, .folder-card-open-btn') || card.querySelector('.folder-name-input')) return
     if (e.ctrlKey || e.metaKey) { card.focus(); return } // selects it for the keyboard without opening it
@@ -10758,7 +10802,12 @@ function filterLibraryCards(docs, { animateFlip = true } = {}) {
       libraryGrid.appendChild(createEmptyState(variant)); return
     }
 
-    childFolders.forEach(folder => libraryGrid.appendChild(createFolderCard(folder)))
+    if (childFolders.length > 0) {
+      const folderShelf = document.createElement('div')
+      folderShelf.className = 'library-folder-shelf'
+      childFolders.forEach(folder => folderShelf.appendChild(createFolderCard(folder)))
+      libraryGrid.appendChild(folderShelf)
+    }
     const createItem = !isMinimalUi() && libraryViewMode === 'list' ? createDocListRow : createDocCard
     filteredDocs.forEach(doc => libraryGrid.appendChild(createItem(doc)))
   }
@@ -11739,7 +11788,7 @@ function ensureLibraryDetailPanel() {
             <dl id="lib-detail-quickinfo" class="lib-detail-quickinfo"></dl>
           </div>
           <div class="lib-detail-tags-block">
-            <div class="lib-detail-tags-heading"><h3>태그</h3><div><button id="lib-detail-tags-edit-btn" class="lib-detail-tag-action">편집</button><button id="lib-detail-tags-ai-btn" class="lib-detail-tag-action ai-action-btn is-sm">${icon('sparkles', 14)}AI 재분류</button></div></div>
+            <div class="lib-detail-tags-heading"><h3>태그</h3><div><button id="lib-detail-tags-edit-btn" class="lib-detail-tag-action">편집</button><button id="lib-detail-tags-ai-btn" class="lib-detail-tag-action ai-action-btn is-sm">${icon('tag', 13)}AI 재분류</button></div></div>
             <div id="lib-detail-tags" class="lib-detail-tags"></div>
           </div>
           <div class="lib-detail-user-tags-block">
@@ -14520,7 +14569,7 @@ function updateMemoConnectorLine(pageWrapper, memo) {
   const isLight = document.body.classList.contains('light-theme')
   let strokeColor = 'var(--accent-mid)'
   const colorMode = memo.color || 'default'
-  if (colorMode === 'yellow') strokeColor = isLight ? '#ca8a04' : '#eab308'
+  if (colorMode === 'yellow') strokeColor = isLight ? '#d97706' : '#f59e0b'
   else if (colorMode === 'green') strokeColor = isLight ? '#059669' : '#10b981'
   else if (colorMode === 'blue') strokeColor = isLight ? '#2563eb' : '#3b82f6'
   else if (colorMode === 'red') strokeColor = isLight ? '#e11d48' : '#f43f5e'
@@ -14530,10 +14579,11 @@ function updateMemoConnectorLine(pageWrapper, memo) {
     path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
     path.setAttribute('id', `connector_${memo.id}`)
     path.setAttribute('stroke', strokeColor)
-    path.setAttribute('stroke-width', '1.5')
-    path.setAttribute('stroke-dasharray', '4,4')
+    path.setAttribute('stroke-width', '1.25')
+    path.setAttribute('stroke-dasharray', '3,3')
+    path.setAttribute('stroke-linecap', 'round')
     path.setAttribute('fill', 'none')
-    path.setAttribute('opacity', '0.6')
+    path.setAttribute('opacity', '0.5')
     svg.appendChild(path)
   } else {
     path.setAttribute('stroke', strokeColor)
@@ -15167,13 +15217,14 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
       <div class="floating-memo-header" tabindex="0" role="group" aria-label="${t('viewer:a11y.memoMove')}">
         <div class="floating-memo-heading">
           <div class="floating-memo-title" title="${escapeHtml(sentenceText)}">
-            <span>${icon('edit3', 12, 'style="vertical-align:-2px;margin-right:2px"')}${escapeHtml(shortTitle)}</span>
+            <span class="floating-memo-title-dot" aria-hidden="true"></span>
+            <span class="floating-memo-title-text">${escapeHtml(shortTitle)}</span>
           </div>
           <div class="floating-memo-controls">
             <div class="floating-memo-actions"></div>
             <div class="floating-memo-toolbar">
               <div class="floating-memo-alignment" role="group" aria-label="${t('viewer:memoAlignment.label')}">
-                ${['left', 'right'].map(side => `<button type="button" class="floating-memo-align-btn" data-memo-align="${side}" title="${side === 'left' ? t('viewer:memoAlignment.left') : t('viewer:memoAlignment.right')}" aria-label="${side === 'left' ? t('viewer:memoAlignment.left') : t('viewer:memoAlignment.right')}" aria-pressed="${memo.alignment === side}">${icon('panelLeft', 13, 'aria-hidden="true"')}<span>${side === 'left' ? t('viewer:memoAlignment.leftShort') : t('viewer:memoAlignment.rightShort')}</span></button>`).join('')}
+                ${['left', 'right'].map(side => `<button type="button" class="floating-memo-align-btn" data-memo-align="${side}" title="${side === 'left' ? t('viewer:memoAlignment.left') : t('viewer:memoAlignment.right')}" aria-label="${side === 'left' ? t('viewer:memoAlignment.left') : t('viewer:memoAlignment.right')}" aria-pressed="${memo.alignment === side}">${icon('panelLeft', 12, 'aria-hidden="true"')}<span>${side === 'left' ? t('viewer:memoAlignment.leftShort') : t('viewer:memoAlignment.rightShort')}</span></button>`).join('')}
               </div>
               <div class="floating-memo-toggles">
                 <button type="button" class="floating-memo-action-btn collapse-btn" title="${memo.collapsed ? '메모 펼치기' : '메모 접기'}">
@@ -15187,7 +15238,15 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
       <div class="floating-memo-body"></div>
       <div class="floating-memo-footer">
         <div class="floating-memo-format-bar" role="group" aria-label="${t('viewer:memoFormat.label')}">
-          ${[['bold', '<b>B</b>'], ['italic', '<i>I</i>'], ['heading', 'H'], ['list', '≡'], ['quote', '❝'], ['code', '&lt;/&gt;'], ['link', '↗']].map(([name, label]) => `<button type="button" data-memo-format="${name}" title="${memoFormatLabels[name]}" aria-label="${memoFormatLabels[name]}">${label}</button>`).join('')}
+          ${[
+            ['bold', '<span class="memo-fmt-glyph memo-fmt-bold">B</span>'],
+            ['italic', '<span class="memo-fmt-glyph memo-fmt-italic">I</span>'],
+            ['heading', '<span class="memo-fmt-glyph memo-fmt-heading">H</span>'],
+            ['list', '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg>'],
+            ['quote', '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z"/></svg>'],
+            ['code', '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>'],
+            ['link', '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'],
+          ].map(([name, label]) => `<button type="button" data-memo-format="${name}" title="${memoFormatLabels[name]}" aria-label="${memoFormatLabels[name]}">${label}</button>`).join('')}
           <div class="floating-memo-color-picker">
             <button type="button" class="color-dot default ${!memo.color || memo.color === 'default' ? 'selected' : ''}" data-color="default" title="${t('viewer:a11y.defaultColor')}" aria-label="${t('viewer:a11y.color', { color: t('viewer:a11y.defaultColor') })}" aria-pressed="${String(!memo.color || memo.color === 'default')}"></button>
             <button type="button" class="color-dot yellow ${memo.color === 'yellow' ? 'selected' : ''}" data-color="yellow" title="${t('viewer:a11y.yellow')}" aria-label="${t('viewer:a11y.color', { color: t('viewer:a11y.yellow') })}" aria-pressed="${String(memo.color === 'yellow')}"></button>
@@ -15196,10 +15255,10 @@ function renderPageMemos(pageNum, { anchorsOnly = false } = {}) {
             <button type="button" class="color-dot red ${memo.color === 'red' ? 'selected' : ''}" data-color="red" title="${t('viewer:a11y.red')}" aria-label="${t('viewer:a11y.color', { color: t('viewer:a11y.red') })}" aria-pressed="${String(memo.color === 'red')}"></button>
           </div>
           <button type="button" class="floating-memo-action-btn auto-size-btn${memoAutoSize ? ' active' : ''}" aria-pressed="${String(memoAutoSize)}">
-            ${icon(memoAutoSize ? 'shrink' : 'expand', 12)}
+            ${icon(memoAutoSize ? 'shrink' : 'expand', 11)}
           </button>
           <button type="button" class="floating-memo-action-btn hide-btn" title="메모 숨기기 (하이라이트만 표시)">
-            ${icon('eyeOff', 12)}
+            ${icon('eyeOff', 11)}
           </button>
         </div>
         <span class="floating-memo-word-count"></span>
@@ -17579,7 +17638,7 @@ function renderDirectEquationTriggers(textLayerDiv, pageNum) {
     btn.title = ariaLabel
     btn.dataset.eqPage = String(pageNum)
     btn.dataset.eqKey = figureTargetKey(target)
-    btn.innerHTML = `${icon('sparkles', 12, 'aria-hidden="true"')}<span>${escapeHtml(t('viewer:figureExplanation.explainEquationBtn'))}</span>`
+    btn.innerHTML = `${icon('sigma', 12, 'aria-hidden="true"')}<span>${escapeHtml(t('viewer:figureExplanation.explainEquationBtn'))}</span>`
     btn.addEventListener('pointerdown', event => {
       event.stopPropagation()
     })
@@ -17712,7 +17771,7 @@ function renderDirectFigureTriggers(textLayerDiv, pageNum) {
     btn.title = ariaLabel
     btn.dataset.figPage = String(pageNum)
     btn.dataset.figKey = key
-    btn.innerHTML = `${icon('sparkles', 12, 'aria-hidden="true"')}<span>${escapeHtml(btnLabel)}</span>`
+    btn.innerHTML = `${icon('messageSquare', 12, 'aria-hidden="true"')}<span>${escapeHtml(btnLabel)}</span>`
     btn.addEventListener('pointerdown', event => {
       event.stopPropagation()
     })
@@ -21400,7 +21459,7 @@ async function loadPDFOutline({ preparing = false } = {}) {
   outlineContent.innerHTML = '<div style="font-size:12px; color:var(--text-muted); text-align:center; padding:20px;">목차 로드 중…</div>'
 
   // AI summary buttons keep their sparkles icon across label changes.
-  const setAiLabel = (button, label) => { button.innerHTML = icon('sparkles', 14, 'aria-hidden="true"'); button.append(label) }
+  const setAiLabel = (button, label) => { button.innerHTML = icon('alignLeft', 14, 'aria-hidden="true"'); button.append(label) }
   const waitForSummary = async (chapter, button, result) => {
     button.disabled = true
     setAiLabel(button, t('viewer:chapter.summarizing'))
