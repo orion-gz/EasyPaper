@@ -6,9 +6,10 @@ documents. Importing twice creates two sets of copies. Reload to apply settings.
 
 Includes PDF/web article originals (including trash), attachments, extracted content,
 translations, chats and comparison chats, evidence, summaries, vocabulary, annotations,
-memos, folders, graph relationships, task history, reading history/profiles and user
-language/workspace settings. Browser settings, themes, favorites, tabs, reading positions,
-local notes and pending reading records come from the browser performing the export.
+memos, folders, graph relationships, task history, reading history/profiles, what the AI
+remembers about the reader and user language/workspace settings. Browser settings, themes,
+favorites, tabs, reading positions, local notes and pending reading records come from the
+browser performing the export.
 
 Shared AI model, parser and translation prompt settings are included; select the
 checkbox to restore them, since they affect all accounts. Passwords, API keys,
@@ -18,6 +19,7 @@ must first be synchronized or exported there. The ZIP is unencrypted.
 
 Import assigns new IDs and remaps relationships, while reusing shared concepts by name.
 User/browser preferences are restored; favorites and pending reading queues are merged.
+Of what the AI remembers about the reader, an import adds only the notes that are missing.
 In-progress generation/reparse tasks are cancelled and may be restarted in the app.
 
 Files are staged and verified before publication within a database transaction. Invalid

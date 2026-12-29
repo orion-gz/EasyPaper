@@ -309,7 +309,7 @@
   "minimalRename": "名前を変更",
   "minimalDelete": "削除",
   "dataTransfer.title": "ユーザーデータのエクスポート／インポート",
-  "dataTransfer.description": "文書（ゴミ箱を含む）、原文、翻訳、チャット、メモ、フォルダ、読書履歴、設定を1つのZIPファイルにバックアップします。インポート時は既存の文書を置き換えず、新しいコピーとして追加します。",
+  "dataTransfer.description": "文書（ゴミ箱を含む）、原文、翻訳、チャット、メモ、フォルダ、読書履歴、AIが自分について覚えていること、設定を1つのZIPファイルにバックアップします。インポート時は既存の文書を置き換えず、新しいコピーとして追加します。",
   "dataTransfer.scope": "このブラウザの設定とローカルデータを含みます。パスワード、ログインセッション、APIキーは除外されます。ZIPの最大サイズ: 4 GiB。",
   "dataTransfer.systemSettings": "共有のAIモデル、パーサー、翻訳プロンプト設定も復元する（全ユーザーに影響）",
   "dataTransfer.export": "ZIPをエクスポート",
