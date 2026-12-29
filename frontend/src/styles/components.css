@@ -85,7 +85,6 @@ body.light-theme {
   border-color: transparent;
   transform: none;
 }
-.icon-btn:active { transform: none; }
 .icon-btn.active,
 .icon-btn[aria-pressed="true"] {
   background: var(--control-accent-soft);

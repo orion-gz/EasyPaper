@@ -1,0 +1,326 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const FRONTEND_DIR = resolve(__dirname, '..')
+
+const readFrontend = (relPath) => readFileSync(resolve(FRONTEND_DIR, relPath), 'utf8')
+const stripCssComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '')
+
+function extractBalancedBlock(source, openBraceIndex) {
+  let depth = 0
+  for (let i = openBraceIndex; i < source.length; i += 1) {
+    const ch = source[i]
+    if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) return { body: source.slice(openBraceIndex + 1, i), endIndex: i }
+    }
+  }
+  throw new Error(`Unbalanced brace starting at index ${openBraceIndex}`)
+}
+
+function extractRuleBodies(css, selectorPattern) {
+  const clean = stripCssComments(css)
+  const matches = []
+  let i = 0
+  while (i < clean.length) {
+    const open = clean.indexOf('{', i)
+    if (open === -1) break
+    const header = clean.slice(i, open).trim()
+    const { body, endIndex } = extractBalancedBlock(clean, open)
+    if (header.startsWith('@media')) {
+      matches.push(...extractRuleBodies(body, selectorPattern))
+    } else if (selectorPattern.test(header)) {
+      matches.push({ header, body })
+    }
+    i = endIndex + 1
+  }
+  return matches
+}
+
+function extractKeyframes(css) {
+  const clean = stripCssComments(css)
+  const frames = new Map()
+  const re = /@keyframes\s+([\w-]+)\s*\{/g
+  let match
+  while ((match = re.exec(clean)) !== null) {
+    const open = match.index + match[0].length - 1
+    const { body } = extractBalancedBlock(clean, open)
+    frames.set(match[1], body)
+    re.lastIndex = open + body.length + 2
+  }
+  return frames
+}
+
+function extractMediaBlock(css, querySubstring) {
+  const clean = stripCssComments(css)
+  const blocks = []
+  const re = /@media\s*([^{]+)\{/g
+  let match
+  while ((match = re.exec(clean)) !== null) {
+    const open = match.index + match[0].length - 1
+    const { body } = extractBalancedBlock(clean, open)
+    if (match[1].includes(querySubstring)) blocks.push(body)
+    re.lastIndex = open + body.length + 2
+  }
+  return blocks.join('\n')
+}
+
+function parseKeyframeStops(frameBody) {
+  const stops = []
+  let i = 0
+  while (i < frameBody.length) {
+    const open = frameBody.indexOf('{', i)
+    if (open === -1) break
+    const label = frameBody.slice(i, open).trim()
+    const { body, endIndex } = extractBalancedBlock(frameBody, open)
+    stops.push({ label, body: body.trim() })
+    i = endIndex + 1
+  }
+  return stops
+}
+
+const REQUIRED_KEYFRAMES = [
+  'ui-panel-reveal',
+  'ui-panel-reveal-subtle',
+  'ui-popover-in',
+  'ui-popover-in-up',
+  'ui-dialog-in',
+  'ui-backdrop-in',
+  'ui-slide-in-right',
+  'ui-slide-out-right',
+  'ui-slide-in-left',
+  'ui-pop-spring',
+  'ui-tab-enter',
+]
+
+test('main.js imports motion.css immediately after components.css', () => {
+  const mainJs = readFrontend('src/main.js')
+  assert.match(
+    mainJs,
+    /import\s+['"]\.\/styles\/components\.css['"]\s*\r?\nimport\s+['"]\.\/styles\/motion\.css['"]/,
+    'main.js must import ./styles/motion.css on the line immediately after ./styles/components.css',
+  )
+})
+
+test('ui-archetypes.css defines motion tokens, removes permanent will-change, and delegates tactile press', () => {
+  const css = readFrontend('src/styles/ui-archetypes.css')
+  const [rootRule] = extractRuleBodies(css, /^:root$/)
+  assert.ok(rootRule, ':root rule must exist in ui-archetypes.css')
+
+  for (const token of [
+    '--ease-out-expo',
+    '--ease-out-smooth',
+    '--ease-out-spring',
+    '--ease-in-quick',
+    '--dur-press: 80ms',
+    '--dur-fast: 140ms',
+    '--dur-normal: 220ms',
+    '--dur-smooth: 260ms',
+    '--dur-layout: 280ms',
+  ]) {
+    assert.ok(rootRule.body.includes(token), `expected ${token} in ui-archetypes.css :root`)
+  }
+
+  const indicatorRules = extractRuleBodies(css, /^\.ui-sliding-indicator$/)
+  assert.ok(indicatorRules.length > 0, '.ui-sliding-indicator rule must exist')
+  for (const rule of indicatorRules) {
+    assert.doesNotMatch(
+      rule.body,
+      /will-change\s*:\s*transform\s*,\s*width\s*,\s*height/,
+      '.ui-sliding-indicator must not declare permanent will-change: transform, width, height',
+    )
+  }
+
+  assert.doesNotMatch(
+    stripCssComments(css),
+    /\.doc-restore-btn[\s\S]{0,80}:active:not\(:disabled\)/,
+    'narrow tactile press block should be removed from ui-archetypes.css (owned by motion.css)',
+  )
+})
+
+test('components.css allows .icon-btn:active scale while keeping .icon-btn:hover transform: none', () => {
+  const css = readFrontend('src/styles/components.css')
+  const activeRules = extractRuleBodies(css, /\.icon-btn:active\b/)
+  for (const rule of activeRules) {
+    assert.doesNotMatch(rule.body, /transform\s*:\s*none/, '.icon-btn:active must not suppress transform with none')
+  }
+
+  const hoverRules = extractRuleBodies(css, /\.icon-btn:hover\b/)
+  assert.ok(
+    hoverRules.some((rule) => /transform\s*:\s*none\s*;/.test(rule.body)),
+    '.icon-btn:hover must retain transform: none;',
+  )
+})
+
+test('motion.css defines all 11 required compositor-only keyframes ending with transform: none or opacity 0/1', () => {
+  assert.ok(existsSync(resolve(FRONTEND_DIR, 'src/styles/motion.css')), 'frontend/src/styles/motion.css must exist')
+  const css = readFrontend('src/styles/motion.css')
+  const frames = extractKeyframes(css)
+
+  for (const name of REQUIRED_KEYFRAMES) {
+    assert.ok(frames.has(name), `missing @keyframes ${name}`)
+  }
+  assert.ok(frames.has('ui-fade-reduced'), 'missing @keyframes ui-fade-reduced')
+
+  const forbiddenPropRe = /^(width|height|max-width|max-height|min-width|min-height|margin|margin-\w+|padding|padding-\w+|top|left|right|bottom|inset|flex|gap)$/i
+  const allowedPropRe = /^(opacity|transform)$/i
+
+  for (const [name, body] of frames.entries()) {
+    const stops = parseKeyframeStops(body)
+    assert.ok(stops.length >= 2, `@keyframes ${name} must define at least 2 stops`)
+
+    for (const stop of stops) {
+      const decls = stop.body.split(';').map((d) => d.trim()).filter(Boolean)
+      for (const decl of decls) {
+        const colon = decl.indexOf(':')
+        assert.ok(colon > 0, `invalid declaration "${decl}" in @keyframes ${name}`)
+        const prop = decl.slice(0, colon).trim()
+        assert.ok(!forbiddenPropRe.test(prop), `forbidden layout property "${prop}" in @keyframes ${name}`)
+        assert.ok(allowedPropRe.test(prop), `only opacity/transform allowed in @keyframes ${name}, found "${prop}"`)
+      }
+    }
+
+    const finalStop = stops.find((stop) => /(^|,)\s*(to|100%)\s*(,|$)/.test(stop.label))
+    assert.ok(finalStop, `@keyframes ${name} must have a "to" or "100%" final stop`)
+    const hasTransformNone = /transform\s*:\s*none\b/.test(finalStop.body)
+    const hasOpacityEnd = /opacity\s*:\s*(0|1)\b/.test(finalStop.body)
+    assert.ok(
+      hasTransformNone || hasOpacityEnd,
+      `@keyframes ${name} final stop must end with transform: none or opacity: 0/1 (got: ${finalStop.body})`,
+    )
+    if (name !== 'ui-slide-out-right' && /\btransform\s*:/.test(finalStop.body)) {
+      assert.ok(
+        hasTransformNone,
+        `entry @keyframes ${name} must settle at transform: none (got: ${finalStop.body})`,
+      )
+    }
+  }
+})
+
+test('motion.css defines tactile press, internal tab reveals, popover reveals, modal/toast curves', () => {
+  const css = stripCssComments(readFrontend('src/styles/motion.css'))
+
+  for (const selector of [
+    '.btn',
+    '.ai-action-btn',
+    '.icon-btn',
+    '.sidebar-nav-item',
+    '.workspace-tab [role="tab"]',
+    '.lib-status-tab',
+    '.rh-tab-btn',
+    '.lib-detail-more-item',
+  ]) {
+    assert.ok(css.includes(selector), `missing tactile press selector: ${selector}`)
+  }
+  assert.match(css, /scale\(0\.96\)/)
+  assert.match(css, /scale\(0\.90\)/)
+  assert.match(css, /scale\(0\.97\)/)
+  assert.match(css, /scale\(0\.985\)/)
+  assert.match(css, /var\(--ease-out-spring\)/)
+  assert.match(css, /var\(--dur-press\)/)
+
+  for (const selector of [
+    '.tab-pane.active',
+    '.lib-detail-panel-section:not(.hidden)',
+    '.document-workspace-runtime #outline-content:not([hidden])',
+    '.document-thumbnails:not([hidden])',
+    '#related-references-panel:not([hidden])',
+  ]) {
+    assert.ok(css.includes(selector), `missing internal reveal selector: ${selector}`)
+  }
+  assert.match(css, /ui-panel-reveal-subtle\s+var\(--dur-normal\)\s+var\(--ease-out-expo\)/)
+
+  for (const selector of [
+    '.lib-detail-more-menu:not(.hidden)',
+    '.provider-picker.open .provider-picker-panel',
+    '.library-context-menu:not(.hidden)',
+    '.document-search:not([hidden])',
+    '.rg-settings-popover:not(.hidden)',
+    '.rg-search-dropdown:not(.hidden)',
+    '.p2c-paper-dropdown:not(.hidden)',
+    '.wb-board-dropdown:not(.hidden)',
+    '.wb-views-popover:not(.hidden)',
+    '.custom-select-picker.open-upward.open .provider-picker-panel',
+    '.chat-input-footer .provider-picker.open .provider-picker-panel',
+    '#reader-return:not([hidden])',
+    '#reader-resume-notice:not([hidden])',
+  ]) {
+    assert.ok(css.includes(selector), `missing popover/menu reveal selector: ${selector}`)
+  }
+  assert.match(css, /ui-popover-in\s+190ms\s+var\(--ease-out-expo\)/)
+  assert.match(css, /ui-popover-in-up\s+190ms\s+var\(--ease-out-expo\)/)
+
+  // Preserve fixed floating picker measurement (no scale transform before getBoundingClientRect)
+  const fixedPickerRules = extractRuleBodies(css, /\.provider-picker\.open\s+\.provider-picker-panel\.is-fixed-floating\b/)
+  assert.ok(
+    fixedPickerRules.some((rule) => /animation\s*:\s*none\b/.test(rule.body)),
+    '.provider-picker.open .provider-picker-panel.is-fixed-floating must keep animation: none',
+  )
+
+  // Open modals settle at transform: none so they do not keep a lingering containing block
+  const modalVisibleRules = extractRuleBodies(css, /\.modal-overlay\.is-visible\s+\.modal-content\b/)
+  assert.ok(
+    modalVisibleRules.some((rule) => /transform\s*:\s*none\s*;/.test(rule.body)),
+    '.modal-overlay.is-visible .modal-content must settle at transform: none;',
+  )
+  const primerVisibleRules = extractRuleBodies(css, /\.modal-overlay\.is-visible\s+\.primer-content\b/)
+  assert.ok(
+    primerVisibleRules.some((rule) => /transform\s*:\s*none\s*;/.test(rule.body)),
+    '.modal-overlay.is-visible .primer-content must settle at transform: none;',
+  )
+
+  // Toast keeps horizontal centering translateX(-50%)
+  const toastRules = extractRuleBodies(css, /^\.toast$/)
+  assert.ok(
+    toastRules.some((rule) => /translateX\(-50%\)\s+translateY\(16px\)\s+scale\(0\.96\)/.test(rule.body)),
+    '.toast hidden transform must preserve translateX(-50%)',
+  )
+  const toastShowRules = extractRuleBodies(css, /^\.toast\.show$/)
+  assert.ok(
+    toastShowRules.some((rule) => /translateX\(-50%\)\s+translateY\(0\)\s+scale\(1\)/.test(rule.body)),
+    '.toast.show transform must preserve translateX(-50%)',
+  )
+})
+
+test('motion.css reduced-motion block neutralizes spatial motion, active scale, and command dialog', () => {
+  const css = readFrontend('src/styles/motion.css')
+  const reduced = extractMediaBlock(css, 'prefers-reduced-motion: reduce')
+  assert.ok(reduced.length > 0, 'motion.css must contain @media (prefers-reduced-motion: reduce)')
+  assert.match(reduced, /ui-fade-reduced\s+110ms\s+ease-out/, 'reduced motion must replace spatial animations with ui-fade-reduced 110ms ease-out')
+  assert.match(reduced, /:active[\s\S]*?transform\s*:\s*none/, 'reduced motion must reset :active transform to none')
+  assert.ok(
+    reduced.includes('#reader-command-dialog[open]'),
+    'reduced motion block must include #reader-command-dialog[open]',
+  )
+  assert.ok(
+    reduced.includes('#reader-command-dialog[open]::backdrop'),
+    'reduced motion block must include #reader-command-dialog[open]::backdrop',
+  )
+  assert.match(reduced, /110ms\s+ease/, 'reduced motion must keep opacity transitions snappy at 110ms ease')
+})
+
+test('reader-comfort.css animates #reader-command-dialog[open] and backdrop with ui-dialog-in / ui-backdrop-in', () => {
+  const css = readFrontend('src/styles/reader-comfort.css')
+  const dialogRules = extractRuleBodies(css, /^#reader-command-dialog\[open\]$/)
+  assert.ok(
+    dialogRules.some((rule) => /animation\s*:[^;]*\bui-dialog-in\b/.test(rule.body)),
+    '#reader-command-dialog[open] must animate with ui-dialog-in',
+  )
+
+  const backdropRules = extractRuleBodies(css, /^#reader-command-dialog\[open\]::backdrop$/)
+  assert.ok(
+    backdropRules.some((rule) => /animation\s*:[^;]*\bui-backdrop-in\b/.test(rule.body)),
+    '#reader-command-dialog[open]::backdrop must animate with ui-backdrop-in',
+  )
+
+  const itemRules = extractRuleBodies(css, /\.reader-command-item\b/)
+  assert.ok(
+    itemRules.some((rule) => /transition\s*:/.test(rule.body)),
+    '.reader-command-item must declare a background-color / color transition',
+  )
+})

@@ -88,6 +88,7 @@ import "./styles/document-modes.css"
 import './styles/ui-archetypes.css'
 import './styles/viewer-minimal.css'
 import './styles/components.css'
+import './styles/motion.css'
 import { marked } from 'marked'
 import { createWorkspaceModeController } from "./workspaceModeController.js"
 import { getModeSetting, normalizeSettingsMode, setModeSetting } from './modeSettings.js'
