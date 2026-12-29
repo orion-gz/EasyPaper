@@ -58,6 +58,11 @@ def test_notes_follow_both_directions_over_repeated_syncs(notes):
     notes.sync()
     assert notes.applied == []
 
+    # Only the device that lacks something is rewritten, wherever the new note stands in the list.
+    add_note('alice', 'Has a GPU')
+    notes.sync()
+    assert notes.applied == ['bob'] and texts('bob') == ['Has a GPU', 'Likes PyTorch', 'Studies RL, 3rd year']
+
     # Removing the last notes is a deletion too.
     for text in texts('alice'):
         drop('alice', text)
@@ -168,6 +173,8 @@ def test_a_backup_adds_only_the_notes_that_are_missing(dataset):
         (text, source, {'text', 'source', 'created_at', 'updated_at'}) for text, source in (('Likes code', 'user'), ('Studies RL', 'ai'))]
 
     drop('alice', 'Likes code')
+    drop('alice', 'Studies RL')
+    add_note('alice', 'Studies RL')  # the same text again, now by the reader: the backup does not take that back
     add_note('alice', 'Newer')
     before = [row('alice', text) for text in ('Newer', 'Studies RL')]
     transfer.import_archive('alice', archive)
