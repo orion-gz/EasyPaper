@@ -14,11 +14,11 @@ import tempfile
 import uuid
 import zipfile
 
-from services import data_transfer as transfer, db, glossary
+from services import data_transfer as transfer, db, glossary, memory_notes
 
 PROTOCOL = 1
 # Manifest keys that older versions do not know. A missing one means "not supported", never "everything deleted".
-OPTIONAL_KEYS = ('glossary', 'chat_lists', 'artifacts')
+OPTIONAL_KEYS = ('glossary', 'chat_lists', 'artifacts', 'memory_notes')
 # Documents and derived artifacts belong to the server in offline mode.
 OFFLINE_USER_TABLES = {
     'compare_sessions', 'document_mode_metrics', 'reading_time', 'reading_time_receipts',
@@ -389,10 +389,7 @@ def content(manifest):
     result = {'tables': tables, 'files': manifest['files']}
     if 'glossary' in manifest:  # The order of terms is a display choice of each device.
         result['glossary'] = sorted([lang, dumps(term)] for (lang, _), term in glossary.by_term(manifest['glossary']).items())
-    if 'chat_lists' in manifest:
-        result['chat_lists'] = manifest['chat_lists']
-    if 'artifacts' in manifest:
-        result['artifacts'] = manifest['artifacts']
+    result.update((key, manifest[key]) for key in ('chat_lists', 'artifacts', 'memory_notes') if key in manifest)
     return result
 
 
@@ -688,10 +685,11 @@ def index_rows(table, rows):
 def merge_snapshots(base, local, remote):
     """Three-way record merge. Concurrent edits/deletion-vs-edit stop safely."""
     result = copy.deepcopy(remote)
-    if 'glossary' in local and 'glossary' in remote:
-        result['glossary'] = glossary.merge((base or {}).get('glossary'), local['glossary'], remote['glossary'])
-    else:
-        result.pop('glossary', None)
+    for key, merge in (('glossary', glossary.merge), ('memory_notes', memory_notes.merge)):
+        if key in local and key in remote:
+            result[key] = merge((base or {}).get(key), local[key], remote[key])
+        else:
+            result.pop(key, None)
     conflicts = []
     base = base or {'tables': {table: [] for table in transfer.TABLES}, 'files': {}}
     for table in transfer.TABLES:
@@ -830,7 +828,8 @@ def raw_fingerprint(username, conn=None):
         with closing(db.get_db()) as connection:
             return raw_fingerprint(username, connection)
     tables = transfer._snapshot(conn, username)
-    return digest([tables, transfer._chat_lists(conn, username, tables), transfer._artifacts(conn, username, tables)])
+    return digest([tables, transfer._chat_lists(conn, username, tables), transfer._artifacts(conn, username, tables),
+                   memory_notes.export_notes(conn, username)])
 
 
 def apply_snapshot(username, source, expected_raw, *, peer, checkpoint, request_id='', request_hash='', response_path=''):

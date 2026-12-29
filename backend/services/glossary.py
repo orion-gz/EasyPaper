@@ -18,14 +18,21 @@ def by_term(glossary) -> dict:
     return {(lang, term["source"].casefold()): term for lang, terms in (glossary or {}).items() for term in terms}
 
 
-def merge(base, local, remote) -> dict:
-    """Three-way merge by term, in local order. It never stops for a decision: when both
-    sides changed a term, the local side wins, and an edit wins over a deletion."""
-    before, left, right = map(by_term, (base, local, remote))
+def merge_keyed(before: dict, left: dict, right: dict) -> dict:
+    """Three-way merge per key, in the order of ``left``. It never stops for a decision: when both
+    sides changed an entry, the left side wins, and an edit wins over a deletion."""
     result = {}
     for key in {**left, **right}:
         old, mine, theirs = before.get(key), left.get(key), right.get(key)
-        term = mine if theirs == old else theirs if mine == old else mine or theirs
-        if term:
-            result.setdefault(key[0], []).append(term)
+        entry = mine if theirs == old else theirs if mine == old else mine or theirs
+        if entry:
+            result[key] = entry
+    return result
+
+
+def merge(base, local, remote) -> dict:
+    """Three-way merge by term, in local order."""
+    result = {}
+    for (lang, _), term in merge_keyed(*map(by_term, (base, local, remote))).items():
+        result.setdefault(lang, []).append(term)
     return result
