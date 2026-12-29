@@ -3,7 +3,7 @@
 // through an adapter (see documentAdapter.js).
 import { applyLanguageAttributes, loadFeatureNamespaces, t } from '../i18n.js'
 import { icon } from '../icons.js'
-import { deleteConversationAPI, fetchSkillsAPI, getConversationMessagesAPI, listConversationsAPI } from '../api.js'
+import { deleteConversationAPI, fetchSkillsAPI, getConversationMessagesAPI, listConversationsAPI, undoMemoryNote } from '../api.js'
 import { applyKatexToElement } from '../textFormat.js'
 import { mountChatQuestionNav } from '../chatQuestionNav.js'
 import { chatMessageText } from '../chatCodeBlocks.js'
@@ -57,6 +57,15 @@ function pendingStepLabel({ queued, recalling, reading }) {
 /** What happens before the answer starts, for example "Searching memory: loss function · Reading p.4…". */
 function pendingLabel(pending) {
   return pendingStepLabel(pending) || t('common:legacy.ui.1046')
+}
+
+// What an answer did to the notes about the reader, and what the reader took back.
+const NOTED = {
+  added: text => t('chat:memory.added', { text }),
+  changed: text => t('chat:memory.changed', { text }),
+  dropped: text => t('chat:memory.dropped', { text }),
+  full: () => t('chat:memory.full'),
+  undone: () => t('chat:memory.undone'),
 }
 
 /**
@@ -556,6 +565,32 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     })
   }
 
+  /** The line about `record.noted`, with a button that undoes it. */
+  function notedElement(record) {
+    const { action, text } = record.noted
+    const line = element('div', 'chat-memory-noted', NOTED[action](text))
+    line.setAttribute('role', 'status')
+    line.tabIndex = -1
+    if (action === 'full' || action === 'undone') return line
+    const undo = element('button', 'chat-memory-link', t('chat:memory.undo'))
+    undo.type = 'button'
+    undo.addEventListener('click', async () => {
+      undo.disabled = true
+      try {
+        await undoMemoryNote(record.noted)
+        record.noted = { action: 'undone' }
+        const undone = notedElement(record)
+        line.replaceWith(undone)
+        undone.focus({ preventScroll: true })
+      } catch (error) {
+        undo.disabled = false
+        toast(error.message, 'error')
+      }
+    })
+    line.append(' ', undo)
+    return line
+  }
+
   function messageElement(target, record, message, index) {
     const adapter = adapterFor(target)
     const node = element('div', `chat-message ${message.role}`)
@@ -593,6 +628,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     }
     renderVerificationBadge(node, message.verification || null)
     renderMemorySources(node, message.verification?.memory)
+    if (record.noted && index === record.messages.length - 1) node.append(notedElement(record))
     if (!message.content && !message.ui) return node
     const memoContext = parseQuotedTextChatPayload(record.messages[index - 1]?.content)
     if (memoContext?.pageNum && adapter.onMemo) {
@@ -915,7 +951,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     }
     for (const node of [...messagesEl.children]) {
       if (nodes.includes(node)) {
-        node.querySelector(':scope > .suggested-questions')?.remove()  // they belong to the last answer only
+        node.querySelectorAll(':scope > :is(.suggested-questions, .chat-memory-noted)').forEach(each => each.remove())  // they belong to the last answer only
         continue
       }
       cleanupA2uiSurfaces(node)
@@ -946,6 +982,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const token = state.beginStream()
     record.error = null
     record.suggested = null
+    record.noted = null
     if (token.conversationId) writeSuggested(token.conversationId, null)
     const pending = {
       text: '',
@@ -1088,6 +1125,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           updatePending(record)
         } else if (name === 'evidence') pending.evidence = payload?.items || []
         else if (name === 'verification') pending.verification = payload
+        else if (name === 'noted') record.noted = payload  // done already, even when the reader stops what follows
         else if (name === 'a2ui_status') {
           if (payload?.state === 'building') {
             pending.uiBuilding = true

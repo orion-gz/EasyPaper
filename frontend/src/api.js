@@ -930,11 +930,28 @@ export function streamChat(path, body, handlers) {
   return streamEvents(path, { ...body, use_memory: memoryEnabled() }, handlers)
 }
 
-/** { counts }: how much of each kind the AI chats can look up. */
+/** { counts, notes, used, limit }: how much of each kind the AI chats can look up, and their notes about the reader. */
 export async function getMemoryAPI() {
   const res = await fetch(`${API_BASE}/memory`, { cache: "no-store" })
   if (!res.ok) throw await apiError(res)
   return res.json()
+}
+
+async function memoryNote(method, path, body) {
+  const res = await fetch(`${API_BASE}/memory/notes${path}`, {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+export const addMemoryNoteAPI = (text, source = 'user') => memoryNote('POST', '', { text, source })
+export const changeMemoryNoteAPI = (id, text) => memoryNote('PATCH', `/${id}`, { text })
+export const deleteMemoryNoteAPI = id => memoryNote('DELETE', `/${id}`)
+
+/** Take back what an answer did to the notes (its `noted` event). */
+export function undoMemoryNote({ action, id, before, source }) {
+  if (action === 'added') return deleteMemoryNoteAPI(id)
+  return action === 'changed' ? changeMemoryNoteAPI(id, before) : addMemoryNoteAPI(before, source)
 }
 
 /**

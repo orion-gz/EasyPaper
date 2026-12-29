@@ -43,6 +43,8 @@
   "paper2code_project_required": "请先生成核心概念，再创建完整可运行示例。",
   "chat_stream_failed": "生成回复失败，请重试。",
   "conversation_not_found": "此对话已不存在，对应的论文可能已被删除。",
+  "memory_full": "记忆已满。请先缩短或删除一条。",
+  "memory_note_not_found": "找不到这条记忆，可能已被删除。",
   "conversation_target_mismatch": "此对话属于其他目标。",
   "conversation_locked": "此对话已锁定，请先解锁再删除。",
   "conversation_title_required": "请输入名称。",

@@ -43,6 +43,8 @@
   "paper2code_project_required": "完全実行サンプルを作成する前に、まずコア概念のコードを生成してください。",
   "chat_stream_failed": "応答の生成に失敗しました。もう一度お試しください。",
   "conversation_not_found": "この会話は見つかりませんでした。対象の論文が削除された可能性があります。",
+  "memory_full": "メモリがいっぱいです。先にどれかを短くするか、削除してください。",
+  "memory_note_not_found": "メモリに見つかりません。すでに削除された可能性があります。",
   "conversation_target_mismatch": "この会話は別の対象に紐づいています。",
   "conversation_locked": "この会話はロックされています。削除するにはロックを解除してください。",
   "conversation_title_required": "名前を入力してください。",

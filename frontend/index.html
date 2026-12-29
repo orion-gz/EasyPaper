@@ -1417,6 +1417,19 @@
             </div>
           </div>
           <div class="form-group">
+            <div class="memory-notes-heading">
+              <label for="memory-new-note" data-i18n="settings:memory.notes">What it remembers about me</label>
+              <output id="memory-used"></output>
+            </div>
+            <small data-i18n="settings:memory.notesNote">What the AI picked up in chats and what you write here. While memory is on, it goes to the AI with every chat.</small>
+            <ul id="memory-notes"></ul>
+            <form id="memory-note-form">
+              <input id="memory-new-note" maxlength="200" placeholder="New note" data-i18n-placeholder="settings:memory.new" />
+              <button type="submit" class="btn btn-secondary" data-i18n="settings:memory.add">Add</button>
+            </form>
+            <p id="memory-note-error" role="alert"></p>
+          </div>
+          <div class="form-group">
             <label for="memory-counts" data-i18n="settings:memory.available">What the AI can look up</label>
             <output id="memory-counts"></output>
             <small data-i18n="settings:memory.availableNote">It reads the originals. When you delete one, it is gone from memory too.</small>
