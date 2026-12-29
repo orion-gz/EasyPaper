@@ -1,6 +1,7 @@
 """Lab management is identical for browser and Tauri remote clients."""
 from contextlib import closing
 from datetime import datetime, timezone
+from pathlib import Path
 import secrets
 import sqlite3
 import uuid
@@ -86,12 +87,18 @@ def set_aside(conn, username):
 
     Documents, chats and boards belong to a username, not to an account id. They stay in the
     database under a name that no account can have. The Zotero connection, its key and the notes
-    of the AI chats about the person go."""
+    of the AI chats about the person go. What the server had in common with the person's desktop
+    apps holds these notes too."""
     from routers.data_transfer import _desktop_devices
     from routers.upload import sessions
     from services.ssh_connections import secrets as credentials
     conn.execute('DELETE FROM zotero_connections WHERE username=?', (username,))
     conn.execute('DELETE FROM memory_notes WHERE username=?', (username,))
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='library_sync_peers'").fetchone():  # made by the first sync
+        for row in conn.execute('SELECT response_path FROM library_sync_peers WHERE username=?', (username,)).fetchall():
+            if row['response_path']:
+                Path(row['response_path']).unlink(missing_ok=True)
+        conn.execute('DELETE FROM library_sync_peers WHERE username=?', (username,))
     db.move_user_rows(conn, username, f'deleted:{uuid.uuid4().hex}:{username}')
     credentials.delete(f'zotero:{username}')
     for document, session in list(sessions.items()):

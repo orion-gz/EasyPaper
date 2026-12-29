@@ -10,13 +10,14 @@ from services.db import get_db
 from services.glossary import merge_keyed
 
 NOTE_CHARS, TOTAL_CHARS = 200, 2_000
-# What backups and the library sync carry. Ids and conversations mean nothing on another device.
+# What backups and the library sync carry. Ids and conversations mean nothing on another device. An app that finds
+# longer notes or another field refuses the whole archive: a change here needs a new key in library_sync.OPTIONAL_KEYS.
 _CARRIED = ("text", "source", "created_at", "updated_at")
 
 
 def clean_note(text: str) -> str:
-    """One line that cannot be read as a marker line."""
-    return " ".join(text.replace("<<<", " ").replace(">>>", " ").split())[:NOTE_CHARS].rstrip()
+    """One line that cannot be read as a marker line and that a command line can hold (no NUL)."""
+    return " ".join(text.replace("\0", " ").replace("<<<", " ").replace(">>>", " ").split())[:NOTE_CHARS].rstrip()
 
 
 def list_notes(username: str) -> list[dict]:
@@ -75,9 +76,10 @@ def export_notes(conn, username: str) -> list[dict]:
 
 
 def _is_time(value) -> bool:
+    """A time as _now() writes it. Python reads more formats than a browser, and texts are compared for the order."""
     try:
-        return datetime.fromisoformat(value).tzinfo is not None
-    except (TypeError, ValueError):
+        return value.endswith("+00:00") and datetime.fromisoformat(value).isoformat() == value
+    except (AttributeError, ValueError):
         return False
 
 
