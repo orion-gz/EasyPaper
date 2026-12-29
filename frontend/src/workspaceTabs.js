@@ -1063,7 +1063,7 @@ export function createWorkspaceTabs(adapter) {
           }).catch(error => { if (isCurrent()) report(error) })
         }
       }
-      if (Boolean(prevId) && prevId !== nextId && !refreshPageIds?.has(nextId)) {
+      if (Boolean(prevId) && prevId !== nextId) {
         const direction = resolveTabSwitchDirection(lastTabOrders[paneKey], currentOrders[paneKey], prevId, nextId)
         const targetEl = tab.kind === 'document'
           ? frames.get(nextId)?.slot

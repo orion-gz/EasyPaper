@@ -318,6 +318,31 @@ test('immediate close, reduced motion, non-browser env, already-hidden, and dest
   ctrl5.setOpen(false)
   assert.equal(root5.hidden, true)
   assert.equal(timers5.scheduled.size, 0)
+
+  // Active exit animation defers fallback hide until animation finishes, and redundant setOpen(false) mid-close does not reset timer
+  let exitPlayState = 'running'
+  const root6 = createFakeRoot({ hidden: true })
+  root6.getAnimations = () => [{ animationName: 'ui-slide-out-right', playState: exitPlayState }]
+  const timers6 = createFakeTimers()
+  const ctrl6 = createPanelVisibilityController({
+    root: root6,
+    reducedMotion: () => false,
+    canAnimate: () => true,
+    setTimer: timers6.setTimer,
+    clearTimer: timers6.clearTimer,
+  })
+  ctrl6.setOpen(true)
+  ctrl6.setOpen(false)
+  const firstTimerId = [...timers6.scheduled.keys()][0]
+  ctrl6.setOpen(false)
+  assert.deepEqual([...timers6.scheduled.keys()], [firstTimerId], 'redundant close mid-flight should not reschedule')
+  timers6.runAll()
+  assert.equal(root6.hidden, false, 'active exit animation must not be cut short by fallback timer')
+  assert.equal(root6.classList.contains('is-closing'), true)
+  exitPlayState = 'finished'
+  timers6.runAll()
+  assert.equal(root6.hidden, true)
+  assert.equal(root6.classList.contains('is-closing'), false)
 })
 
 test('ai-panel.css defines compositor-only slide transitions, no margin-right transition, popover/list reveals, and reduced-motion fallbacks', () => {
@@ -330,6 +355,9 @@ test('ai-panel.css defines compositor-only slide transitions, no margin-right tr
     /animation\s*:\s*ui-slide-in-right\s+var\(--dur-smooth,\s*260ms\)\s+var\(--ease-out-expo,\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)\)/,
   )
 
+  const shadowRules = extractRuleBodies(css, /^\.ai-panel:not\(\.ai-panel--inline\)$/)
+  assert.ok(shadowRules.some((r) => /box-shadow\s*:\s*var\(--shadow-md\)\s*;/.test(r.body)), 'non-inline .ai-panel keeps consistent elevation shadow')
+
   const exitRules = extractRuleBodies(css, /^\.ai-panel\.is-closing:not\(\.ai-panel--inline\)$/)
   assert.ok(exitRules.length > 0, 'missing .ai-panel.is-closing:not(.ai-panel--inline) rule')
   assert.match(
@@ -337,7 +365,7 @@ test('ai-panel.css defines compositor-only slide transitions, no margin-right tr
     /animation\s*:\s*ui-slide-out-right\s+180ms\s+var\(--ease-in-quick,\s*cubic-bezier\(0\.4,\s*0,\s*1,\s*1\)\)\s+forwards/,
   )
   assert.match(exitRules[0].body, /pointer-events\s*:\s*none\s*;/)
-  assert.match(exitRules[0].body, /box-shadow\s*:\s*var\(--shadow-floating\)\s*;/)
+  assert.doesNotMatch(exitRules[0].body, /box-shadow\s*:/, 'exit state must not snap box-shadow at frame 0')
 
   const wideMedia = extractMediaBlock(css, 'min-width: 1024px')
   const pushRules = extractRuleBodies(wideMedia, /^body\.ai-panel-open\s+#workspace-tab-panel$/)

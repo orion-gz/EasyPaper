@@ -154,9 +154,9 @@ test('workspaceTabs.js mounts sliding indicators on sibling track, filters drop 
   // Legacy duplicate drag-drop item.animate removed
   assert.doesNotMatch(source, /item\.animate\(\[\{\s*transform:\s*`translateX/)
 
-  // Directional pane reveal wired in syncView() (works on single-pane close too)
+  // Directional pane reveal wired in syncView() (works on sidebar openPage and single-pane close too)
   assert.match(source, /async function syncView[\s\S]*resolveTabSwitchDirection\(/)
   assert.match(source, /async function syncView[\s\S]*animateDirectionalReveal\(/)
-  assert.match(source, /Boolean\(prevId\)\s*&&\s*prevId\s*!==\s*nextId\s*&&\s*!refreshPageIds\?\.has\(nextId\)/)
+  assert.match(source, /if\s*\(Boolean\(prevId\)\s*&&\s*prevId\s*!==\s*nextId\)/)
   assert.doesNotMatch(source, /prevVisible\.size\s*>\s*0[\s\S]{0,80}prevId\s*!==\s*nextId/)
 })

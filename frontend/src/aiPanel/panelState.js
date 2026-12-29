@@ -49,6 +49,7 @@ export function createPanelVisibilityController({
         return
       }
       const wasVisible = !root.hidden
+      const alreadyClosing = !open && closeTimer !== null
       open = false
       onOpenStateChange(false)
       if (!wasVisible || immediate || reducedMotion() || !canAnimate()) {
@@ -56,6 +57,7 @@ export function createPanelVisibilityController({
         root.hidden = true
         return
       }
+      if (alreadyClosing) return
       clearPendingClose()
       const gen = closeGen
       root.classList.add('is-closing')
@@ -64,11 +66,30 @@ export function createPanelVisibilityController({
         clearPendingClose()
         root.hidden = true
       }
+      const hasActiveExitAnimation = () => {
+        const anims = typeof root.getAnimations === 'function' ? root.getAnimations() : null
+        return Array.isArray(anims) && anims.some(
+          anim =>
+            anim &&
+            (anim.animationName === 'ui-slide-out-right' || anim.effect?.target === root) &&
+            (anim.playState === 'running' || anim.playState === 'paused'),
+        )
+      }
       onAnimEnd = event => {
         if (event?.target === root) finalize()
       }
       root.addEventListener?.('animationend', onAnimEnd)
-      closeTimer = setTimer(finalize, closeFallbackMs)
+      const scheduleFallback = () => {
+        closeTimer = setTimer(() => {
+          if (gen !== closeGen) return
+          if (hasActiveExitAnimation()) {
+            scheduleFallback()
+            return
+          }
+          finalize()
+        }, closeFallbackMs)
+      }
+      scheduleFallback()
     },
     destroy() {
       clearPendingClose()

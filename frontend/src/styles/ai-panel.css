@@ -18,13 +18,15 @@
   z-index: 60;
 }
 .ai-panel[hidden] { display: none; }
+.ai-panel:not(.ai-panel--inline) {
+  box-shadow: var(--shadow-md);
+}
 .ai-panel:not([hidden]):not(.ai-panel--inline) {
   animation: ui-slide-in-right var(--dur-smooth, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
 }
 .ai-panel.is-closing:not(.ai-panel--inline) {
   animation: ui-slide-out-right 180ms var(--ease-in-quick, cubic-bezier(0.4, 0, 1, 1)) forwards;
   pointer-events: none;
-  box-shadow: var(--shadow-floating);
 }
 /* Inside a page (AI Chats): fills its host instead of docking to the window. */
 .ai-panel.ai-panel--inline { position: static; width: auto; max-width: none; height: 100%; min-height: 0; border-left: 0; box-shadow: none; z-index: auto; }
@@ -36,9 +38,6 @@
 /* Wide screens push the tab content; narrow screens overlay it. */
 @media (min-width: 1024px) {
   body.ai-panel-open #workspace-tab-panel { margin-right: var(--ai-panel-width, 400px); }
-}
-@media (max-width: 1023px) {
-  .ai-panel { box-shadow: var(--shadow-md); }
 }
 body.ai-panel-resizing, body.ai-panel-resizing * { cursor: col-resize !important; user-select: none; }
 body.ai-panel-resizing iframe { pointer-events: none; }
