@@ -795,7 +795,9 @@ export function createWorkspaceTabs(adapter) {
     const focusedTabElId = tabGroupsEl.contains(document.activeElement) ? document.activeElement.closest('[data-tab-id]')?.dataset.tabId : null
     const currentSplit = store.split
     // Emptying the lists can reset their scroll offset (WebKit does so after a drop).
-    const scrolled = [leftGroup.list, rightGroup.list].map(list => [list, list.scrollLeft])
+    // Restore scrollLeft inside each FLIP callback so First and Last rects share one offset.
+    const leftScroll = leftGroup.list.scrollLeft
+    const rightScroll = rightGroup.list.scrollLeft
     const enterNew = !firstScopeRender
     if (!enterNew) {
       leftGroup.list.replaceChildren()
@@ -814,10 +816,12 @@ export function createWorkspaceTabs(adapter) {
       flipChildrenMove(leftGroup.list, () => {
         leftGroup.list.replaceChildren()
         leftTabs.forEach((tab, index) => leftGroup.list.append(createTabItem(tab, index, currentSplit)))
+        if (leftGroup.list.scrollLeft !== leftScroll) leftGroup.list.scrollLeft = leftScroll
       }, tabFlipOptions)
       flipChildrenMove(rightGroup.list, () => {
         rightGroup.list.replaceChildren()
         rightTabs.forEach((tab, index) => rightGroup.list.append(createTabItem(tab, leftTabs.length + index, currentSplit)))
+        if (rightGroup.list.scrollLeft !== rightScroll) rightGroup.list.scrollLeft = rightScroll
       }, tabFlipOptions)
     } else {
       flipChildrenMove(leftGroup.list, () => {
@@ -825,10 +829,11 @@ export function createWorkspaceTabs(adapter) {
         for (const [index, tab] of store.visibleTabs.entries()) {
           leftGroup.list.append(createTabItem(tab, index, null))
         }
+        if (leftGroup.list.scrollLeft !== leftScroll) leftGroup.list.scrollLeft = leftScroll
       }, tabFlipOptions)
       rightGroup.list.replaceChildren()
+      if (rightGroup.list.scrollLeft !== rightScroll) rightGroup.list.scrollLeft = rightScroll
     }
-    for (const [list, left] of scrolled) if (list.scrollLeft !== left) list.scrollLeft = left
     renderSplitChrome()
     leftTabIndicator?.sync(enterNew)
     rightTabIndicator?.sync(enterNew)

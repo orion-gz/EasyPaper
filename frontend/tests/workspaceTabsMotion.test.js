@@ -115,9 +115,21 @@ test('workspaceTabs.js binds sliding indicators, uses flipChildrenMove in render
   assert.match(source, /const\s+leftTabIndicator\s*=\s*bindSlidingIndicator\(leftGroup\.list,\s*tabIndicatorOptions\)/)
   assert.match(source, /const\s+rightTabIndicator\s*=\s*bindSlidingIndicator\(rightGroup\.list,\s*tabIndicatorOptions\)/)
 
-  // FLIP tab rebuild and synchronous indicator sync inside render()
+  // FLIP tab rebuild restores scrollLeft inside each callback before measuring Last rects
   assert.match(source, /function render\(\)[\s\S]*flipChildrenMove\(leftGroup\.list,/)
   assert.match(source, /function render\(\)[\s\S]*flipChildrenMove\(rightGroup\.list,/)
+  const renderBlock = source.slice(source.indexOf('function render()'), source.indexOf('function writeHistory('))
+  const flipCallbacks = [...renderBlock.matchAll(/flipChildrenMove\((leftGroup|rightGroup)\.list,\s*\(\)\s*=>\s*\{([\s\S]*?)\},\s*tabFlipOptions\)/g)]
+  assert.equal(flipCallbacks.length, 3, 'expected left/right split and single-mode flipChildrenMove callbacks')
+  for (const [, groupName, body] of flipCallbacks) {
+    const scrollVar = groupName === 'leftGroup' ? 'leftScroll' : 'rightScroll'
+    assert.match(
+      body,
+      new RegExp(`replaceChildren\\(\\)[\\s\\S]*${groupName}\\.list\\.scrollLeft\\s*=\\s*${scrollVar}`),
+      `expected ${groupName}.list scrollLeft to be restored inside flipChildrenMove callback after replaceChildren()`,
+    )
+  }
+  assert.match(renderBlock, /rightGroup\.list\.replaceChildren\(\)\s*if\s*\(rightGroup\.list\.scrollLeft\s*!==\s*rightScroll\)\s*rightGroup\.list\.scrollLeft\s*=\s*rightScroll/)
   assert.match(source, /function render\(\)[\s\S]*leftTabIndicator\?\.sync\(/)
   assert.match(source, /function render\(\)[\s\S]*rightTabIndicator\?\.sync\(/)
 
