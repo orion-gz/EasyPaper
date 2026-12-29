@@ -2,6 +2,7 @@ import { installCommandSearch } from './commandSearch.js'
 import { isMinimalUi, isMinimalTabAllowed } from './minimalUi.js'
 import {
   createTabsStore,
+  resolveTabSwitchDirection,
   sanitizeSplitRatio,
   SPLIT_RATIO_DEFAULT,
   SPLIT_RATIO_MAX,
@@ -16,7 +17,7 @@ import './styles/workspace-tabs.css'
 import { attachDesktopWindow } from './desktopWindow.js'
 import { handlePaper2CodeRoute } from './paper2code/paper2codeNav.js'
 import { initUiStyleSync, syncDocumentUiStyle } from './themes/uiStyleEngine.js'
-import { bindSlidingIndicator } from './interactiveUi.js'
+import { animateDirectionalReveal, bindSlidingIndicator, flipChildrenMove } from './interactiveUi.js'
 
 // The legacy reader's DOM IDs and module globals are scoped to one same-origin
 // browsing context per document. The host owns navigation, auth and persistence.
@@ -320,6 +321,13 @@ export function createWorkspaceTabs(adapter) {
   initUiStyleSync(document)
   bindSlidingIndicator(document.getElementById('workspace-mode-switch'))
   bindSlidingIndicator(document.getElementById('workspace-mode-switch-compact'))
+  const tabIndicatorOptions = {
+    itemSelector: '.workspace-tab',
+    variant: 'tab',
+    activePredicate: el => el.classList.contains('active') || el.classList.contains('pane-active'),
+  }
+  const leftTabIndicator = bindSlidingIndicator(leftGroup.list, tabIndicatorOptions)
+  const rightTabIndicator = bindSlidingIndicator(rightGroup.list, tabIndicatorOptions)
   attachDesktopWindow(shell, topnav, controls, tablist)
   document.body.classList.add('has-tab-workspace')
 
@@ -335,6 +343,9 @@ export function createWorkspaceTabs(adapter) {
   const allFrames = () => [...scopes.values()].flatMap(value => [...value.frames])
   let visibleIds = new Set()
   let focusedId = null
+  let lastPaneTabs = { single: null, left: null, right: null }
+  let lastTabOrders = { single: [], left: [], right: [] }
+  let firstScopeRender = true
 
   const commandSearch = installCommandSearch({
     shell, mode: adapter.mode,
@@ -635,24 +646,12 @@ export function createWorkspaceTabs(adapter) {
       const beforeId = dropBeforeId
       const wasSplit = Boolean(store.split)
       const sourceSide = wasSplit ? store.getGroupOf(id) : 'left'
-      const positions = new Map([...list.children].map(item => [item.dataset.tabId, item.getBoundingClientRect().left]))
       endDrag()
       if (wasSplit) {
         store.moveTabToGroup(id, side, beforeId)
         if (sourceSide !== side) enqueue(() => syncView({ push: true }))
       } else {
         store.reorderTabs(id, beforeId)
-      }
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        // DOM rectangles include UI zoom; CSS transforms use unscaled pixels.
-        const scale = Number(document.documentElement.style.zoom) || 1
-        const animateList = store.split ? list : leftGroup.list
-        for (const item of animateList.children) {
-          const prev = positions.get(item.dataset.tabId)
-          if (prev === undefined) continue
-          const offset = (prev - item.getBoundingClientRect().left) / scale
-          if (offset) item.animate([{ transform: `translateX(${offset}px)` }, { transform: 'translateX(0)' }], { duration: 180, easing: 'ease-out' })
-        }
       }
     })
   }
@@ -797,19 +796,42 @@ export function createWorkspaceTabs(adapter) {
     const currentSplit = store.split
     // Emptying the lists can reset their scroll offset (WebKit does so after a drop).
     const scrolled = [leftGroup.list, rightGroup.list].map(list => [list, list.scrollLeft])
-    leftGroup.list.replaceChildren()
-    rightGroup.list.replaceChildren()
+    const enterNew = !firstScopeRender
+    if (!enterNew) {
+      leftGroup.list.replaceChildren()
+      rightGroup.list.replaceChildren()
+    }
+    firstScopeRender = false
+    const tabFlipOptions = {
+      itemSelector: '.workspace-tab',
+      keyAttr: 'data-tab-id',
+      enterNew,
+      duration: 220,
+    }
     if (currentSplit) {
       const leftTabs = store.getGroupTabs('left')
       const rightTabs = store.getGroupTabs('right')
-      leftTabs.forEach((tab, index) => leftGroup.list.append(createTabItem(tab, index, currentSplit)))
-      rightTabs.forEach((tab, index) => rightGroup.list.append(createTabItem(tab, leftTabs.length + index, currentSplit)))
+      flipChildrenMove(leftGroup.list, () => {
+        leftGroup.list.replaceChildren()
+        leftTabs.forEach((tab, index) => leftGroup.list.append(createTabItem(tab, index, currentSplit)))
+      }, tabFlipOptions)
+      flipChildrenMove(rightGroup.list, () => {
+        rightGroup.list.replaceChildren()
+        rightTabs.forEach((tab, index) => rightGroup.list.append(createTabItem(tab, leftTabs.length + index, currentSplit)))
+      }, tabFlipOptions)
     } else {
-      for (const [index, tab] of store.visibleTabs.entries()) {
-        leftGroup.list.append(createTabItem(tab, index, null))
-      }
+      flipChildrenMove(leftGroup.list, () => {
+        leftGroup.list.replaceChildren()
+        for (const [index, tab] of store.visibleTabs.entries()) {
+          leftGroup.list.append(createTabItem(tab, index, null))
+        }
+      }, tabFlipOptions)
+      rightGroup.list.replaceChildren()
     }
     for (const [list, left] of scrolled) if (list.scrollLeft !== left) list.scrollLeft = left
+    renderSplitChrome()
+    leftTabIndicator?.sync(enterNew)
+    rightTabIndicator?.sync(enterNew)
     if (store.active) outlet.setAttribute('aria-labelledby', `workspace-tab-${encodeURIComponent(store.activeTabId)}`)
     const active = tabGroupsEl.querySelector('[aria-selected="true"]')
     if (focusedTabElId) tabGroupsEl.querySelector(`[data-tab-id="${CSS.escape(focusedTabElId)}"] [role="tab"]`)?.focus({ preventScroll: true })
@@ -819,7 +841,6 @@ export function createWorkspaceTabs(adapter) {
     sidebar.querySelectorAll('[data-page]').forEach(button => {
       button.classList.toggle('active', button.dataset.page === activePage)
     })
-    renderSplitChrome()
   }
   function writeHistory(tab, push) {
     if (!tab) return
@@ -954,10 +975,24 @@ export function createWorkspaceTabs(adapter) {
     const ownerStore = store
     const ownerPages = initializedPages
     const mode = adapter.mode()
+    const currentOrders = currentSplit
+      ? {
+          single: [],
+          left: store.getGroupTabs('left').map(tab => tab.id),
+          right: store.getGroupTabs('right').map(tab => tab.id),
+        }
+      : {
+          single: store.visibleTabs.map(tab => tab.id),
+          left: [],
+          right: [],
+        }
 
     for (const pane of resolvedPanes) {
       const { tab, side } = pane
       const isFocused = tab.id === focusedId
+      const paneKey = currentSplit ? side : 'single'
+      const prevId = lastPaneTabs[paneKey]
+      const nextId = tab.id
       if (tab.kind === 'document') {
         const record = makeFrame(tab)
         record.closed = false
@@ -1006,8 +1041,20 @@ export function createWorkspaceTabs(adapter) {
           }).catch(error => { if (isCurrent()) report(error) })
         }
       }
+      if (prevVisible.size > 0 && prevId && prevId !== nextId && !refreshPageIds?.has(nextId)) {
+        const direction = resolveTabSwitchDirection(lastTabOrders[paneKey], currentOrders[paneKey], prevId, nextId)
+        const targetEl = tab.kind === 'document'
+          ? frames.get(nextId)?.slot
+          : document.getElementById(`page-${tab.target}`)
+        animateDirectionalReveal(targetEl, { direction, axis: 'x', distance: 16, duration: 240 })
+      }
     }
 
+    lastPaneTabs = { single: null, left: null, right: null }
+    for (const pane of resolvedPanes) {
+      lastPaneTabs[currentSplit ? pane.side : 'single'] = pane.tab.id
+    }
+    lastTabOrders = currentOrders
     if (store.active?.kind === 'page') adapter.focusPage?.(store.active.target)
     writeHistory(store.active, push)
     render()
@@ -1308,6 +1355,9 @@ export function createWorkspaceTabs(adapter) {
         scope = nextScope
         visibleIds = new Set()
         focusedId = null
+        lastPaneTabs = { single: null, left: null, right: null }
+        lastTabOrders = { single: [], left: [], right: [] }
+        firstScopeRender = true
         const previous = scopes.get(scope)
         if (previous) {
           ;({ store, frames, initializedPages, pageScroll } = previous)
@@ -1421,6 +1471,9 @@ export function createWorkspaceTabs(adapter) {
       shell.hidden = true
       visibleIds = new Set()
       focusedId = null
+      lastPaneTabs = { single: null, left: null, right: null }
+      lastTabOrders = { single: [], left: [], right: [] }
+      firstScopeRender = true
       scope = null
     },
     invalidate() { initializedPages.clear() },
