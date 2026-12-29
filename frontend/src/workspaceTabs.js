@@ -124,6 +124,9 @@ export function createWorkspaceTabs(adapter) {
     list.dataset.splitGroup = side
     list.setAttribute('role', 'tablist')
     list.setAttribute('aria-label', side === 'left' ? t('navigation:tabs.label') : t('navigation:tabs.splitRightBadge'))
+    const indicatorTrack = document.createElement('span')
+    indicatorTrack.className = 'workspace-tab-indicator-track'
+    indicatorTrack.setAttribute('aria-hidden', 'true')
     const actions = document.createElement('div')
     actions.className = 'workspace-tab-group-actions'
     actions.hidden = true
@@ -138,7 +141,7 @@ export function createWorkspaceTabs(adapter) {
     const swapBtn = makeBtn('swap', 'arrowLeftRight')
     const expandBtn = makeBtn('expand', 'expand')
     actions.append(swapBtn, expandBtn)
-    group.append(list, actions)
+    group.append(list, indicatorTrack, actions)
     const focusGroup = event => {
       if (!store?.split || event.target.closest('.workspace-split-pane-btn, .workspace-tab-close')) return
       if (!event.target.closest('.workspace-tab')) focusSplitPane(side)
@@ -147,7 +150,7 @@ export function createWorkspaceTabs(adapter) {
     group.addEventListener('mousedown', focusGroup)
     swapBtn.addEventListener('click', () => enqueue(() => swapSplitPanes()))
     expandBtn.addEventListener('click', () => enqueue(() => exitSplit(side)))
-    return { group, list, actions, swapBtn, expandBtn }
+    return { group, list, indicatorTrack, actions, swapBtn, expandBtn }
   }
 
   const leftGroup = createTabGroup('left')
@@ -321,13 +324,14 @@ export function createWorkspaceTabs(adapter) {
   initUiStyleSync(document)
   bindSlidingIndicator(document.getElementById('workspace-mode-switch'))
   bindSlidingIndicator(document.getElementById('workspace-mode-switch-compact'))
-  const tabIndicatorOptions = {
+  const createTabIndicatorOptions = group => ({
     itemSelector: '.workspace-tab',
     variant: 'tab',
+    indicatorHost: group.indicatorTrack,
     activePredicate: el => el.classList.contains('active') || el.classList.contains('pane-active'),
-  }
-  const leftTabIndicator = bindSlidingIndicator(leftGroup.list, tabIndicatorOptions)
-  const rightTabIndicator = bindSlidingIndicator(rightGroup.list, tabIndicatorOptions)
+  })
+  const leftTabIndicator = bindSlidingIndicator(leftGroup.list, createTabIndicatorOptions(leftGroup))
+  const rightTabIndicator = bindSlidingIndicator(rightGroup.list, createTabIndicatorOptions(rightGroup))
   attachDesktopWindow(shell, topnav, controls, tablist)
   document.body.classList.add('has-tab-workspace')
 
@@ -375,6 +379,8 @@ export function createWorkspaceTabs(adapter) {
     const scale = Number(document.documentElement.style.zoom) || 1
     shell.style.setProperty('--workspace-ui-scale', scale)
     syncDocumentUiStyle(undefined, document)
+    leftTabIndicator?.sync(false)
+    rightTabIndicator?.sync(false)
     const light = document.body.classList.contains('light-theme')
     const locale = adapter.locale()
     for (const [, record] of allFrames()) {
@@ -387,6 +393,11 @@ export function createWorkspaceTabs(adapter) {
   const scaleObserver = new MutationObserver(syncScale)
   scaleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   scaleObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme-id'] })
+  const uiStyleObserver = new MutationObserver(() => {
+    leftTabIndicator?.sync(false)
+    rightTabIndicator?.sync(false)
+  })
+  uiStyleObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ui-style'] })
   syncScale()
 
   const icons = { dashboard: 'home', library: 'bookOpen', chats: 'messageCircle', notes: 'fileText', history: 'clock', graph: 'network', whiteboard: 'whiteboard', paper2code: 'code2', writing: 'edit3' }
@@ -569,7 +580,7 @@ export function createWorkspaceTabs(adapter) {
   }
   function updateDropTarget(list, groupEl) {
     clearDropTarget()
-    const items = [...list.children].filter(item => item.dataset.tabId !== dragId)
+    const items = [...list.children].filter(item => item.matches?.('.workspace-tab') && item.dataset.tabId !== dragId)
     const next = items.find(item => {
       const rect = item.getBoundingClientRect()
       return dragX < rect.left + rect.width / 2
@@ -783,7 +794,10 @@ export function createWorkspaceTabs(adapter) {
   }
 
   let revealedTabId = null
+  let suppressNextTabFlip = false
   function render() {
+    const skipFlip = suppressNextTabFlip
+    suppressNextTabFlip = false
     // Tab titles arrive after loading; let the AI panel relabel its target.
     if (store) adapter.focusChanged?.(store.tabs.find(tab => tab.id === focusedId) || null)
     // Preserve the native drag source when background document status changes.
@@ -810,33 +824,36 @@ export function createWorkspaceTabs(adapter) {
       enterNew,
       duration: 220,
     }
+    const runTabRebuild = (list, rebuildFn) => (
+      skipFlip ? rebuildFn() : flipChildrenMove(list, rebuildFn, tabFlipOptions)
+    )
     if (currentSplit) {
       const leftTabs = store.getGroupTabs('left')
       const rightTabs = store.getGroupTabs('right')
-      flipChildrenMove(leftGroup.list, () => {
+      runTabRebuild(leftGroup.list, () => {
         leftGroup.list.replaceChildren()
         leftTabs.forEach((tab, index) => leftGroup.list.append(createTabItem(tab, index, currentSplit)))
         if (leftGroup.list.scrollLeft !== leftScroll) leftGroup.list.scrollLeft = leftScroll
-      }, tabFlipOptions)
-      flipChildrenMove(rightGroup.list, () => {
+      })
+      runTabRebuild(rightGroup.list, () => {
         rightGroup.list.replaceChildren()
         rightTabs.forEach((tab, index) => rightGroup.list.append(createTabItem(tab, leftTabs.length + index, currentSplit)))
         if (rightGroup.list.scrollLeft !== rightScroll) rightGroup.list.scrollLeft = rightScroll
-      }, tabFlipOptions)
+      })
     } else {
-      flipChildrenMove(leftGroup.list, () => {
+      runTabRebuild(leftGroup.list, () => {
         leftGroup.list.replaceChildren()
         for (const [index, tab] of store.visibleTabs.entries()) {
           leftGroup.list.append(createTabItem(tab, index, null))
         }
         if (leftGroup.list.scrollLeft !== leftScroll) leftGroup.list.scrollLeft = leftScroll
-      }, tabFlipOptions)
+      })
       rightGroup.list.replaceChildren()
       if (rightGroup.list.scrollLeft !== rightScroll) rightGroup.list.scrollLeft = rightScroll
     }
     renderSplitChrome()
-    leftTabIndicator?.sync(enterNew)
-    rightTabIndicator?.sync(enterNew)
+    leftTabIndicator?.sync(enterNew && !skipFlip)
+    rightTabIndicator?.sync(enterNew && !skipFlip)
     if (store.active) outlet.setAttribute('aria-labelledby', `workspace-tab-${encodeURIComponent(store.activeTabId)}`)
     const active = tabGroupsEl.querySelector('[aria-selected="true"]')
     if (focusedTabElId) tabGroupsEl.querySelector(`[data-tab-id="${CSS.escape(focusedTabElId)}"] [role="tab"]`)?.focus({ preventScroll: true })
@@ -1141,7 +1158,12 @@ export function createWorkspaceTabs(adapter) {
         const destination = event.key === 'ArrowRight' ? index + 2 : next
         const prevSplit = store.split
         const prevGroup = prevSplit ? store.getGroupOf(item.dataset.tabId) : null
-        store.reorderTabs(item.dataset.tabId, visible[destination]?.id)
+        suppressNextTabFlip = true
+        try {
+          store.reorderTabs(item.dataset.tabId, visible[destination]?.id)
+        } finally {
+          suppressNextTabFlip = false
+        }
         if (prevSplit && (!store.split || store.getGroupOf(item.dataset.tabId) !== prevGroup)) {
           enqueue(() => syncView({ push: true }))
         }

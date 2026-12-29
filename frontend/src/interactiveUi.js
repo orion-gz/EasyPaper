@@ -244,6 +244,7 @@ export function bindSlidingIndicator(container, {
     el.getAttribute('aria-pressed') === 'true',
   duration = 0.26,
   indicatorClass = '',
+  indicatorHost = null,
 } = {}) {
   if (!container || !(container instanceof HTMLElement)) return null
   if (slidingIndicators.has(container)) {
@@ -252,18 +253,41 @@ export function bindSlidingIndicator(container, {
     return existing
   }
 
-  container.classList.add('ui-sliding-host')
+  const isExternalHost = Boolean(indicatorHost && indicatorHost !== container)
+  const mountHost = isExternalHost ? indicatorHost : container
+  if (!isExternalHost) container.classList.add('ui-sliding-host')
   const indicator = document.createElement('span')
   indicator.className = ['ui-sliding-indicator', `ui-sliding-${variant}`, indicatorClass].filter(Boolean).join(' ')
   indicator.setAttribute('aria-hidden', 'true')
-  container.prepend(indicator)
+  mountHost.prepend(indicator)
 
   let initialized = false
   let lastBounds = null
   let syncing = false
 
+  const alignExternalHost = () => {
+    if (!isExternalHost) return
+    if (container.offsetParent && container.offsetParent === indicatorHost.offsetParent) {
+      indicatorHost.style.left = `${container.offsetLeft + (container.clientLeft || 0)}px`
+      indicatorHost.style.top = `${container.offsetTop + (container.clientTop || 0)}px`
+      indicatorHost.style.width = `${container.clientWidth}px`
+      indicatorHost.style.height = `${container.clientHeight}px`
+    }
+  }
+
   const applyBounds = (bounds) => {
     indicator.style.opacity = '1'
+    if (variant === 'tab') {
+      const isEditorial = indicator.ownerDocument?.body?.dataset.uiStyle === 'editorial'
+      const inset = Math.min(8, Math.max(0, (bounds.w - 16) / 2))
+      const barW = Math.max(0, bounds.w - inset * 2)
+      const barX = bounds.x + inset
+      const barY = isEditorial ? bounds.y : bounds.y + bounds.h - 2
+      indicator.style.width = `${barW}px`
+      indicator.style.height = '2px'
+      indicator.style.transform = `translate3d(${barX}px, ${barY}px, 0)`
+      return
+    }
     indicator.style.width = `${bounds.w}px`
     indicator.style.height = variant === 'underline' ? '2px' : `${bounds.h}px`
     indicator.style.transform = variant === 'underline'
@@ -275,20 +299,29 @@ export function bindSlidingIndicator(container, {
     if (syncing) return
     syncing = true
     try {
-      if (indicator.parentElement !== container) {
-        container.prepend(indicator)
+      if (indicator.parentElement !== mountHost) {
+        mountHost.prepend(indicator)
       }
+      alignExternalHost()
       const target = findActiveControl(container, itemSelector, activePredicate)
       if (!target) {
         indicator.style.opacity = '0'
         lastBounds = null
         return
       }
-      const nextBounds = measureBoundsInContainer(container, target)
-      if (!nextBounds || !nextBounds.w) {
+      const rawBounds = measureBoundsInContainer(container, target)
+      if (!rawBounds || !rawBounds.w) {
         indicator.style.opacity = '0'
         return
       }
+      const nextBounds = isExternalHost
+        ? {
+            x: rawBounds.x - (container.scrollLeft || 0),
+            y: rawBounds.y - (container.scrollTop || 0),
+            w: rawBounds.w,
+            h: rawBounds.h,
+          }
+        : rawBounds
 
       const moved = Boolean(
         lastBounds &&
@@ -335,6 +368,15 @@ export function bindSlidingIndicator(container, {
   const resizeObserver = new ResizeObserver(() => sync(false))
   resizeObserver.observe(container)
 
+  const onScroll = () => {
+    gsap.killTweensOf(indicator)
+    indicator.style.willChange = ''
+    sync(false)
+  }
+  if (isExternalHost) {
+    container.addEventListener('scroll', onScroll, { passive: true })
+  }
+
   requestAnimationFrame(() => sync(false))
 
   const handle = {
@@ -342,6 +384,9 @@ export function bindSlidingIndicator(container, {
     destroy() {
       mutationObserver.disconnect()
       resizeObserver.disconnect()
+      if (isExternalHost) {
+        container.removeEventListener('scroll', onScroll)
+      }
       indicator.remove()
       slidingIndicators.delete(container)
     },

@@ -4,6 +4,7 @@ import {
   measureBoundsInContainer,
   animateDirectionalReveal,
   flipChildrenMove,
+  bindSlidingIndicator,
   openFloatingElement,
   pulseIconPop,
   installProximitySpotlight,
@@ -598,5 +599,144 @@ test('openFloatingElement uses native WAAPI with fill:none, cancels prior open, 
     assert.equal(floating.style.left, '20px')
     assert.equal(floating.style.top, '76px')
     assert.equal(animateCalled, false)
+  })
+})
+
+test('bindSlidingIndicator supports external indicatorHost without mutating container children, tracks scroll, and positions tab accent bar for Precision/Editorial', () => {
+  class MockHTMLElement {
+    constructor(tagName = 'div') {
+      this.tagName = tagName.toUpperCase()
+      this.children = []
+      this.parentElement = null
+      this.ownerDocument = null
+      this.style = {}
+      this.hidden = false
+      this.scrollLeft = 0
+      this.scrollTop = 0
+      this.offsetLeft = 0
+      this.offsetTop = 0
+      this.clientLeft = 0
+      this.clientTop = 0
+      this.offsetWidth = 0
+      this.offsetHeight = 0
+      this.clientWidth = 0
+      this.clientHeight = 0
+      this.offsetParent = null
+      this._listeners = new Map()
+      const set = new Set()
+      this.classList = {
+        add: (...names) => names.forEach(n => set.add(n)),
+        remove: (...names) => names.forEach(n => set.delete(n)),
+        contains: name => set.has(name),
+      }
+    }
+    setAttribute(name, value) { this[name] = value }
+    getAttribute(name) { return this[name] }
+    prepend(child) {
+      child.parentElement = this
+      this.children.unshift(child)
+    }
+    remove() {
+      if (!this.parentElement) return
+      const idx = this.parentElement.children.indexOf(this)
+      if (idx >= 0) this.parentElement.children.splice(idx, 1)
+      this.parentElement = null
+    }
+    querySelectorAll() { return this.children }
+    addEventListener(type, fn, options) {
+      this._listeners.set(type, { fn, options })
+    }
+    removeEventListener(type, fn) {
+      const entry = this._listeners.get(type)
+      if (entry?.fn === fn) this._listeners.delete(type)
+    }
+    dispatch(type) {
+      this._listeners.get(type)?.fn?.()
+    }
+  }
+
+  const doc = {
+    documentElement: { style: { zoom: '' } },
+    body: { dataset: { uiStyle: 'precision' } },
+    createElement(tag) {
+      const el = new MockHTMLElement(tag)
+      el.ownerDocument = doc
+      return el
+    },
+  }
+  const group = new MockHTMLElement('div')
+  const list = new MockHTMLElement('div')
+  const host = new MockHTMLElement('span')
+  list.offsetParent = group
+  host.offsetParent = group
+  list.offsetLeft = 6
+  list.offsetTop = 0
+  list.clientLeft = 0
+  list.clientTop = 0
+  list.clientWidth = 280
+  list.clientHeight = 47
+  list.offsetWidth = 280
+  list.offsetHeight = 47
+
+  const tab = new MockHTMLElement('div')
+  tab.classList.add('workspace-tab', 'active')
+  tab.offsetParent = list
+  tab.offsetLeft = 100
+  tab.offsetTop = 6
+  tab.offsetWidth = 140
+  tab.offsetHeight = 34
+  list.children.push(tab)
+  tab.parentElement = list
+
+  const rafQueue = []
+  let disconnected = false
+  withStubbedGlobals({
+    HTMLElement: MockHTMLElement,
+    window: makeMockWindow({ reducedMotion: false }),
+    document: doc,
+    requestAnimationFrame: cb => { rafQueue.push(cb); return rafQueue.length },
+    MutationObserver: class { observe() {} disconnect() { disconnected = true } },
+    ResizeObserver: class { observe() {} disconnect() {} },
+  }, () => {
+    const handle = bindSlidingIndicator(list, {
+      itemSelector: '.workspace-tab',
+      variant: 'tab',
+      indicatorHost: host,
+      activePredicate: el => el.classList.contains('active'),
+    })
+
+    // list must remain untouched (zero extra children, no .ui-sliding-host)
+    assert.deepEqual(list.children, [tab])
+    assert.equal(list.classList.contains('ui-sliding-host'), false)
+    assert.equal(host.classList.contains('ui-sliding-host'), false)
+    assert.equal(host.children.length, 1)
+    const indicator = host.children[0]
+    assert.equal(indicator.className, 'ui-sliding-indicator ui-sliding-tab')
+    assert.equal(list._listeners.get('scroll')?.options?.passive, true)
+
+    // Initial sync aligns host to list and places 2px bar along bottom edge with 8px inset
+    rafQueue.shift()()
+    assert.equal(host.style.left, '6px')
+    assert.equal(host.style.top, '0px')
+    assert.equal(host.style.width, '280px')
+    assert.equal(host.style.height, '47px')
+    assert.equal(indicator.style.width, '124px')
+    assert.equal(indicator.style.height, '2px')
+    assert.equal(indicator.style.transform, 'translate3d(108px, 38px, 0)')
+
+    // Scrolling list shifts indicator left by scrollLeft without animating
+    list.scrollLeft = 40
+    list.dispatch('scroll')
+    assert.equal(indicator.style.transform, 'translate3d(68px, 38px, 0)')
+
+    // Editorial mode moves the 2px bar to the top edge of the active tab
+    doc.body.dataset.uiStyle = 'editorial'
+    handle.sync(false)
+    assert.equal(indicator.style.transform, 'translate3d(68px, 6px, 0)')
+
+    handle.destroy()
+    assert.equal(disconnected, true)
+    assert.equal(list._listeners.has('scroll'), false)
+    assert.equal(host.children.length, 0)
   })
 })

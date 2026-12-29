@@ -20,56 +20,37 @@ body.has-tab-workspace, body.document-workspace-runtime { --topbar-h: 48px; }
 #workspace-tab-panel:fullscreen { background: var(--bg-primary); }
 .workspace-document-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg-surface); }
 .workspace-tab-controls { display: flex; align-items: center; min-width: 0; flex: 1; position: relative; height: 100%; gap: 4px; }
-.workspace-tab-list, .workspace-tab-strip { display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; height: 100%; padding: 6px 2px; }
+.workspace-tab-list, .workspace-tab-strip { display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; height: 100%; padding: 6px 2px; position: relative; }
 .workspace-tab-list::-webkit-scrollbar, .workspace-tab-strip::-webkit-scrollbar { display: none; }
-.workspace-tab { display: flex; align-items: center; flex: 0 0 auto; max-width: 236px; min-width: 124px; height: 34px; border: 1px solid transparent; border-radius: var(--radius-md); padding: 0 6px 0 10px; position: relative; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+.workspace-tab { display: flex; align-items: center; flex: 0 0 auto; max-width: 236px; min-width: 124px; height: 34px; border: 1px solid transparent; border-radius: var(--radius-md); padding: 0 6px 0 10px; position: relative; transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease; }
 .workspace-tab:hover:not(.active) { background: color-mix(in srgb, var(--bg-hover) 65%, transparent); }
 .workspace-tab.active { background: var(--bg-surface); border-color: var(--border-strong); box-shadow: var(--surface-hairline), var(--shadow-minimal); }
 body[data-ui-style="editorial"] .workspace-tab { border-radius: var(--radius-md) var(--radius-md) 0 0; align-self: flex-end; height: 38px; }
 body[data-ui-style="editorial"] .workspace-tab.active { border-bottom-color: transparent; box-shadow: none; }
-/* Sliding indicator owns active/pane-active chrome inside .ui-sliding-host. */
+/* External track keeps .workspace-tab-list containing only .workspace-tab elements. */
+.workspace-tab-indicator-track {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
 .ui-sliding-tab {
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--surface-hairline), var(--shadow-minimal);
-}
-body[data-theme-id] .ui-sliding-tab {
-  background: var(--topbar-selected, var(--bg-surface));
-}
-.workspace-tab-groups.is-split .workspace-tab-group:not(.focused) .ui-sliding-tab {
-  background: color-mix(in srgb, var(--bg-surface) 74%, transparent);
-  border-color: var(--border);
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--control-accent);
+  border: 0;
   box-shadow: none;
 }
 body[data-ui-style="editorial"] .ui-sliding-tab {
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  border-bottom-color: transparent;
-  box-shadow: none;
-}
-body[data-ui-style="editorial"] .workspace-tab-groups.is-split .workspace-tab-group:not(.focused) .ui-sliding-tab {
-  border-bottom-color: transparent;
-}
-body[data-ui-style="editorial"] .ui-sliding-tab::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 10px;
-  right: 10px;
-  height: 2px;
   border-radius: 0 0 2px 2px;
-  background: var(--control-accent);
 }
-.workspace-tab-list.ui-sliding-host .workspace-tab.active,
-.workspace-tab-list.ui-sliding-host .workspace-tab.pane-active,
-body[data-theme-id] .workspace-tab-list.ui-sliding-host .workspace-tab.active,
-body[data-theme-id] .workspace-tab-list.ui-sliding-host .workspace-tab.pane-active {
-  background: transparent;
-  background-color: transparent;
-  border-color: transparent;
-  box-shadow: none;
+.workspace-tab-groups.is-split .workspace-tab-group:not(.focused) .workspace-tab-indicator-track {
+  opacity: 0.45;
 }
-body[data-ui-style="editorial"] .workspace-tab-list.ui-sliding-host .workspace-tab.active:not(.drop-before):not(.drop-after)::before { content: none; }
+.workspace-tab-groups.is-split .workspace-tab-group:not(.focused) .ui-sliding-tab {
+  background: var(--border-strong);
+}
 .workspace-tab [role=tab] { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; height: 100%; border: 0; background: none; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 12px; font-weight: 500; }
 .workspace-tab.active [role=tab] { color: var(--text-primary); font-weight: 600; }
 .workspace-tab [role=tab] svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--text-muted); transition: color 140ms ease; }

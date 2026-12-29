@@ -315,16 +315,24 @@ test('motion.css defines tactile press, internal tab reveals, popover reveals, m
     '.modal-overlay.is-visible .primer-content must settle at transform: none;',
   )
 
-  // Toast keeps horizontal centering translateX(-50%)
+  // Toast keeps horizontal centering translateX(-50%) and avoids intercepting clicks when hidden
   const toastRules = extractRuleBodies(css, /^\.toast$/)
   assert.ok(
     toastRules.some((rule) => /translateX\(-50%\)\s+translateY\(16px\)\s+scale\(0\.96\)/.test(rule.body)),
     '.toast hidden transform must preserve translateX(-50%)',
   )
+  assert.ok(
+    toastRules.some((rule) => /pointer-events\s*:\s*none\s*;/.test(rule.body)),
+    '.toast hidden state must set pointer-events: none;',
+  )
   const toastShowRules = extractRuleBodies(css, /^\.toast\.show$/)
   assert.ok(
     toastShowRules.some((rule) => /translateX\(-50%\)\s+translateY\(0\)\s+scale\(1\)/.test(rule.body)),
     '.toast.show transform must preserve translateX(-50%)',
+  )
+  assert.ok(
+    toastShowRules.some((rule) => /pointer-events\s*:\s*auto\s*;/.test(rule.body)),
+    '.toast.show must restore pointer-events: auto;',
   )
 })
 

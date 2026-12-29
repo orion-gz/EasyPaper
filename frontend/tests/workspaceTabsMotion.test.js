@@ -49,35 +49,40 @@ test('resolveTabSwitchDirection resolves forward, backward, close, and neutral s
   assert.equal(resolveTabSwitchDirection(null, order, 'document:a', 'document:b'), 0)
 })
 
-test('workspace-tabs.css defines sliding tab indicator variants, suppresses static active chrome, and animates sidebars', () => {
+test('workspace-tabs.css defines 2px sliding accent bar, preserves active tab background, and animates sidebars', () => {
   const css = readFileSync(cssPath, 'utf8')
 
-  // Precision, custom theme, unfocused split group, and Editorial sliding tab styles
-  assert.match(css, /\.ui-sliding-tab\s*\{[\s\S]*border-radius:\s*var\(--radius-md\)/)
-  assert.match(css, /\.ui-sliding-tab\s*\{[\s\S]*background:\s*var\(--bg-surface\)/)
-  assert.match(css, /body\[data-theme-id\]\s+\.ui-sliding-tab\s*\{[\s\S]*var\(--topbar-selected/)
+  // External indicator track keeps .workspace-tab-list containing only .workspace-tab elements
   assert.match(
     css,
-    /\.workspace-tab-groups\.is-split\s+\.workspace-tab-group:not\(\.focused\)\s+\.ui-sliding-tab\s*\{/,
+    /\.workspace-tab-indicator-track\s*\{[\s\S]*position:\s*absolute;[\s\S]*inset:\s*0;[\s\S]*overflow:\s*hidden;[\s\S]*pointer-events:\s*none;[\s\S]*z-index:\s*2;/,
   )
-  assert.match(css, /body\[data-ui-style="editorial"\]\s+\.ui-sliding-tab\s*\{/)
-  assert.match(css, /body\[data-ui-style="editorial"\]\s+\.ui-sliding-tab::before\s*\{/)
 
-  // Suppress static active & pane-active backgrounds (including body[data-theme-id] specificity)
-  assert.match(css, /\.workspace-tab-list\.ui-sliding-host\s+\.workspace-tab\.active/)
-  assert.match(css, /\.workspace-tab-list\.ui-sliding-host\s+\.workspace-tab\.pane-active/)
+  // Precision, Editorial, and unfocused split group sliding accent bar styles
   assert.match(
     css,
-    /body\[data-theme-id\]\s+\.workspace-tab-list\.ui-sliding-host\s+\.workspace-tab\.active/,
+    /\.ui-sliding-tab\s*\{[\s\S]*height:\s*2px;[\s\S]*background:\s*var\(--control-accent\);/,
+  )
+  assert.match(css, /body\[data-ui-style="editorial"\]\s+\.ui-sliding-tab\s*\{[\s\S]*border-radius:\s*0 0 2px 2px;/)
+  assert.match(
+    css,
+    /\.workspace-tab-groups\.is-split\s+\.workspace-tab-group:not\(\.focused\)\s+\.workspace-tab-indicator-track\s*\{[\s\S]*opacity:\s*0\.45;/,
   )
   assert.match(
     css,
-    /body\[data-theme-id\]\s+\.workspace-tab-list\.ui-sliding-host\s+\.workspace-tab\.pane-active/,
+    /\.workspace-tab-groups\.is-split\s+\.workspace-tab-group:not\(\.focused\)\s+\.ui-sliding-tab\s*\{[\s\S]*background:\s*var\(--border-strong\);/,
   )
+
+  // Preserve .workspace-tab.active background-color (including themes.css --topbar-selected) with 180ms transition
   assert.match(
     css,
-    /body\[data-ui-style="editorial"\]\s+\.workspace-tab-list\.ui-sliding-host\s+\.workspace-tab\.active:not\(\.drop-before\):not\(\.drop-after\)::before\s*\{\s*content:\s*none;/,
+    /\.workspace-tab\s*\{[\s\S]*transition:\s*background-color 180ms ease,\s*border-color 180ms ease,\s*color 180ms ease;/,
   )
+  assert.match(css, /\.workspace-tab\.active\s*\{[^}]*background:\s*var\(--bg-surface\);/)
+  assert.doesNotMatch(css, /\.workspace-tab-list\.ui-sliding-host\s+\.workspace-tab\.active/)
+  assert.doesNotMatch(css, /\.workspace-tab-list\.ui-sliding-host\s+\.workspace-tab\.pane-active/)
+  assert.doesNotMatch(css, /body\[data-theme-id\]\s+\.workspace-tab-list\.ui-sliding-host\s+\.workspace-tab\.active/)
+  assert.doesNotMatch(css, /body\[data-theme-id\]\s+\.workspace-tab-list\.ui-sliding-host\s+\.workspace-tab\.pane-active/)
 
   // Document runtime sidebar entrance animations
   assert.match(
@@ -96,7 +101,7 @@ test('workspace-tabs.css defines sliding tab indicator variants, suppresses stat
   )
 })
 
-test('workspaceTabs.js binds sliding indicators, uses flipChildrenMove in render, removes duplicate drop FLIP, and triggers directional pane reveal', () => {
+test('workspaceTabs.js mounts sliding indicators on sibling track, filters drop target tabs, skips FLIP on Alt+Arrow reorder, and triggers directional pane reveal', () => {
   const source = readFileSync(jsPath, 'utf8')
   const storeSource = readFileSync(storePath, 'utf8')
 
@@ -109,29 +114,42 @@ test('workspaceTabs.js binds sliding indicators, uses flipChildrenMove in render
   assert.match(interactiveImport[1], /\banimateDirectionalReveal\b/)
   assert.match(interactiveImport[1], /\bflipChildrenMove\b/)
 
-  // Sliding indicators bound for leftGroup.list and rightGroup.list with variant: 'tab'
+  // Indicator track is a sibling of list inside group (never appended into list)
+  assert.match(source, /indicatorTrack\.className\s*=\s*'workspace-tab-indicator-track'/)
+  assert.match(source, /group\.append\(list,\s*indicatorTrack,\s*actions\)/)
+  assert.match(source, /indicatorHost:\s*group\.indicatorTrack/)
   assert.match(source, /variant:\s*'tab'/)
   assert.match(source, /activePredicate:.*active.*pane-active/)
-  assert.match(source, /const\s+leftTabIndicator\s*=\s*bindSlidingIndicator\(leftGroup\.list,\s*tabIndicatorOptions\)/)
-  assert.match(source, /const\s+rightTabIndicator\s*=\s*bindSlidingIndicator\(rightGroup\.list,\s*tabIndicatorOptions\)/)
+  assert.match(source, /const\s+leftTabIndicator\s*=\s*bindSlidingIndicator\(leftGroup\.list,\s*createTabIndicatorOptions\(leftGroup\)\)/)
+  assert.match(source, /const\s+rightTabIndicator\s*=\s*bindSlidingIndicator\(rightGroup\.list,\s*createTabIndicatorOptions\(rightGroup\)\)/)
+  assert.match(source, /uiStyleObserver\.observe\(document\.body,\s*\{\s*attributes:\s*true,\s*attributeFilter:\s*\['data-ui-style'\]\s*\}\)/)
 
-  // FLIP tab rebuild restores scrollLeft inside each callback before measuring Last rects
-  assert.match(source, /function render\(\)[\s\S]*flipChildrenMove\(leftGroup\.list,/)
-  assert.match(source, /function render\(\)[\s\S]*flipChildrenMove\(rightGroup\.list,/)
+  // Defense-in-depth drop target filter ignores any non-tab element
+  assert.match(source, /item\.matches\?\.\('\.workspace-tab'\)\s*&&\s*item\.dataset\.tabId\s*!==\s*dragId/)
+
+  // FLIP tab rebuild restores scrollLeft inside each callback and can be skipped for Alt+Arrow reorder
   const renderBlock = source.slice(source.indexOf('function render()'), source.indexOf('function writeHistory('))
-  const flipCallbacks = [...renderBlock.matchAll(/flipChildrenMove\((leftGroup|rightGroup)\.list,\s*\(\)\s*=>\s*\{([\s\S]*?)\},\s*tabFlipOptions\)/g)]
-  assert.equal(flipCallbacks.length, 3, 'expected left/right split and single-mode flipChildrenMove callbacks')
-  for (const [, groupName, body] of flipCallbacks) {
+  assert.match(renderBlock, /const\s+skipFlip\s*=\s*suppressNextTabFlip/)
+  assert.match(renderBlock, /skipFlip\s*\?\s*rebuildFn\(\)\s*:\s*flipChildrenMove\(list,\s*rebuildFn,\s*tabFlipOptions\)/)
+  const rebuildCallbacks = [...renderBlock.matchAll(/runTabRebuild\((leftGroup|rightGroup)\.list,\s*\(\)\s*=>\s*\{([\s\S]*?)\}\)/g)]
+  assert.equal(rebuildCallbacks.length, 3, 'expected left/right split and single-mode runTabRebuild callbacks')
+  for (const [, groupName, body] of rebuildCallbacks) {
     const scrollVar = groupName === 'leftGroup' ? 'leftScroll' : 'rightScroll'
     assert.match(
       body,
       new RegExp(`replaceChildren\\(\\)[\\s\\S]*${groupName}\\.list\\.scrollLeft\\s*=\\s*${scrollVar}`),
-      `expected ${groupName}.list scrollLeft to be restored inside flipChildrenMove callback after replaceChildren()`,
+      `expected ${groupName}.list scrollLeft to be restored inside runTabRebuild callback after replaceChildren()`,
     )
   }
   assert.match(renderBlock, /rightGroup\.list\.replaceChildren\(\)\s*if\s*\(rightGroup\.list\.scrollLeft\s*!==\s*rightScroll\)\s*rightGroup\.list\.scrollLeft\s*=\s*rightScroll/)
-  assert.match(source, /function render\(\)[\s\S]*leftTabIndicator\?\.sync\(/)
-  assert.match(source, /function render\(\)[\s\S]*rightTabIndicator\?\.sync\(/)
+  assert.match(renderBlock, /leftTabIndicator\?\.sync\(enterNew\s*&&\s*!skipFlip\)/)
+  assert.match(renderBlock, /rightTabIndicator\?\.sync\(enterNew\s*&&\s*!skipFlip\)/)
+
+  // Alt+Arrow keyboard reorder sets suppressNextTabFlip around store.reorderTabs
+  assert.match(
+    source,
+    /if\s*\(event\.altKey\)\s*\{[\s\S]*?suppressNextTabFlip\s*=\s*true[\s\S]*?try\s*\{\s*store\.reorderTabs\([\s\S]*?\}\s*finally\s*\{\s*suppressNextTabFlip\s*=\s*false\s*\}/,
+  )
 
   // Legacy duplicate drag-drop item.animate removed
   assert.doesNotMatch(source, /item\.animate\(\[\{\s*transform:\s*`translateX/)
