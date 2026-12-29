@@ -71,6 +71,77 @@ def test_renaming_the_master_keeps_the_account_and_ends_its_sessions(environment
     assert not verify_session_token(session)
 
 
+def store_everywhere(username, monkeypatch, tmp_path):
+    """Give a name something in each place that is found by username."""
+    from routers import data_transfer, upload
+    from services import conversations, library_sync, whiteboards
+    from services.ssh_connections import secrets
+    monkeypatch.setattr('config._get_config_dir', lambda: str(tmp_path))
+    db.db_save_document('doc-1', username, 'thesis.pdf', '/x', 1, {})
+    db.db_create_folder('folder-1', username, 'Drafts', None, '#fff')
+    conversations.create_conversation(username, 'document', 'doc-1', 'A private question')
+    whiteboards.create_whiteboard(username, 'A private board')
+    library_sync.account_id(username)
+    db.db_upsert_zotero_connection(username, user_id='42', enabled=True)
+    monkeypatch.setitem(secrets.memory, f'zotero:{username}', {'api_key': 'private-key'})
+    db.db_set_meta(f'ai_insights:{username}:research:ko', 'names private papers')
+    monkeypatch.setattr(upload, 'sessions', {'doc-1': {'username': username}, 'doc-2': {'username': 'bob'}})
+    monkeypatch.setattr(data_transfer, '_desktop_devices', {username: {'device': {}}, 'bob': {'device': {}}})
+
+
+def found_by(username):
+    """What the app finds under a name, apart from the account itself."""
+    from routers import data_transfer, upload
+    from services.ssh_connections import secrets
+    with closing(db.get_db()) as conn:
+        found = {table: conn.execute(f'SELECT COUNT(*) FROM "{table}" WHERE username=?', (username,)).fetchone()[0]
+                 for (table,) in conn.execute(
+                     "SELECT t.name FROM sqlite_master t JOIN pragma_table_info(t.name) c WHERE t.type='table' "
+                     "AND c.name='username' AND t.name NOT IN ('users', 'lab_accounts')").fetchall()}
+    found['insights'] = db.db_get_meta(f'ai_insights:{username}:research:ko')
+    found['zotero key'] = secrets.get(f'zotero:{username}')
+    found['open documents'] = [key for key, value in upload.sessions.items() if value['username'] == username]
+    found['devices'] = data_transfer._desktop_devices.get(username)
+    return {place: what for place, what in found.items() if what}
+
+
+def test_a_new_member_gets_nothing_from_a_deleted_one_of_the_same_name(environment, monkeypatch, tmp_path):
+    client, _ = environment
+    first = client.post('/api/lab/users', json={'username': 'alice'}).json()
+    store_everywhere('alice', monkeypatch, tmp_path)
+    db.db_set_meta('ai_insights:bob:research:ko', 'of somebody else')
+    assert db.db_list_enabled_zotero_connections()
+
+    assert client.delete(f"/api/lab/users/{first['id']}").status_code == 200
+    assert found_by('alice') == {}
+    assert db.db_list_enabled_zotero_connections() == []  # The scheduled sync stops too.
+    assert client.post('/api/lab/users', json={'username': 'alice'}).status_code == 201
+    assert found_by('alice') == {}
+
+    # Nothing is lost: the documents stay, under a name that no account can have.
+    kept = db.db_get_document('doc-1')['username']
+    assert kept.endswith(':alice') and db.get_user(kept) is None
+    assert set(found_by('bob')) == {'insights', 'open documents', 'devices'}
+
+
+def test_a_new_member_gets_nothing_that_earlier_versions_left_under_the_name(environment, monkeypatch, tmp_path):
+    client, _ = environment
+    store_everywhere('alice', monkeypatch, tmp_path)  # They deleted only the account.
+    assert client.post('/api/lab/users', json={'username': 'alice'}).status_code == 201
+    assert found_by('alice') == {}
+    assert db.db_get_document('doc-1')
+
+
+def test_a_name_in_use_is_refused_and_its_owner_keeps_everything(environment, monkeypatch, tmp_path):
+    client, _ = environment
+    client.post('/api/lab/users', json={'username': 'alice'})
+    store_everywhere('alice', monkeypatch, tmp_path)
+    before = found_by('alice')
+    assert len(before) >= 10
+    assert client.post('/api/lab/users', json={'username': 'alice'}).status_code == 409
+    assert found_by('alice') == before
+
+
 def test_cache_salt_scope_and_personal_configuration(environment):
     client, master = environment
     client.post('/api/lab/users', json={'username': 'alice'})

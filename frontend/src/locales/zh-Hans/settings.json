@@ -55,7 +55,7 @@
   "prompt.missing": "应用前请先插入原文占位符。",
   "labInitialPassword": "初始密码（留空则自动生成）",
   "labDelete": "删除成员",
-  "labDeleteConfirm": "确定要删除成员账号 {{username}} 吗？",
+  "labDeleteConfirm": "确定要删除成员账号 {{username}} 吗？该成员的文档和对话会保留在服务器上，但无法再在应用中打开。即使用相同的名称重新创建账号也一样。",
   "labModeSettings": "Lab 设置",
   "labInferenceSettings": "共享推理",
   "labPersonalSettings": "个人模型",

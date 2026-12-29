@@ -1106,27 +1106,40 @@ def update_user_credentials(old_username: str, new_username: str, new_password_h
                 "UPDATE users SET username = ?, password_hash = ? WHERE username = ?",
                 (new_username, new_password_hash, old_username)
             )
-            # 사용자별 데이터 테이블은 SQLite의 ON UPDATE CASCADE에 의존하지
-            # 않고 같은 트랜잭션에서 명시적으로 함께 갱신한다. 대상은 username
-            # 열이 있는 모든 테이블이다. 손으로 적은 목록에는 나중에 생긴
-            # 테이블이 빠져, 아이디 변경 후 대화와 화이트보드가 예전 아이디에
-            # 남고 새 아이디로 조회되지 않았다.
             # 여기까지 왔으면 새 아이디를 쓰는 계정은 없다. 그 아이디로 남아
             # 있던 행이 겹치면 지금 계정의 행으로 바꾼다.
             if new_username != old_username:
-                tables = cursor.execute(
-                    "SELECT t.name FROM sqlite_master t JOIN pragma_table_info(t.name) c "
-                    "WHERE t.type = 'table' AND t.name != 'users' AND c.name = 'username'"
-                ).fetchall()
-                for (table,) in tables:
-                    cursor.execute(
-                        f'UPDATE OR REPLACE "{table}" SET username = ? WHERE username = ?',
-                        (new_username, old_username),
-                    )
+                move_user_rows(conn, old_username, new_username)
             conn.commit()
             return True
     except Exception:
         return False
+
+
+def move_user_rows(conn: sqlite3.Connection, old_username: str, new_username: str) -> None:
+    """한 아이디의 데이터를 모두 다른 아이디로 옮긴다. users 행과 커밋은 호출하는 쪽이 맡는다.
+
+    사용자별 데이터 테이블은 SQLite의 ON UPDATE CASCADE에 의존하지 않고 같은
+    트랜잭션에서 명시적으로 함께 갱신한다. 대상은 username 열이 있는 모든
+    테이블이다. 손으로 적은 목록에는 나중에 생긴 테이블이 빠져, 아이디 변경 후
+    대화와 화이트보드가 예전 아이디에 남고 새 아이디로 조회되지 않았다.
+    """
+    tables = conn.execute(
+        "SELECT t.name FROM sqlite_master t JOIN pragma_table_info(t.name) c "
+        "WHERE t.type = 'table' AND t.name != 'users' AND c.name = 'username'"
+    ).fetchall()
+    for (table,) in tables:
+        conn.execute(
+            f'UPDATE OR REPLACE "{table}" SET username = ? WHERE username = ?',
+            (new_username, old_username),
+        )
+    # 추천 논문과 인사이트처럼 며칠만 보관하는 결과는 키가 "종류:아이디:..."다.
+    # 다시 만들 수 있으므로 옮기지 않고, 두 아이디로 남은 것을 지운다.
+    for name in (old_username, new_username):
+        conn.execute(
+            "DELETE FROM app_meta WHERE substr(key, instr(key, ':') + 1, length(?1) + 1) = ?1 || ':'",
+            (name,),
+        )
 
 
 # ── 문서 (Documents) ──────────────────────────────────────────────────────────
