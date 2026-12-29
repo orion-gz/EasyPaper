@@ -19,7 +19,7 @@ import { t } from '../i18n.js'
 import { getModeSetting } from '../modeSettings.js'
 import { bindAdaptiveBriefing, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from '../adaptiveBriefing.js'
 import { briefVisualEnabled, mountBriefVisual } from '../briefVisual.js'
-import { bindSlidingIndicator, enableAutoAnimate } from '../interactiveUi.js'
+import { bindSlidingIndicator, enableAutoAnimate, animateDirectionalReveal, pulseIconPop } from '../interactiveUi.js'
 import { installPaneResizer } from '../paneResizer.js'
 import {
   buildPaperNotesSummary,
@@ -28,7 +28,10 @@ import {
   removeExternalNote,
   serializeExternalNotesPayload,
   renderDocumentNotesHtml,
+  notesSubtabDirection,
 } from '../documentNotes.js'
+
+export { notesSubtabDirection }
 
 let renderGeneration = 0
 let activeDocumentMode = 'research'
@@ -616,12 +619,44 @@ function subtabBadgeCount(entry, key) {
   return entry.counts[key]
 }
 
+function updateDetailSubtab(root, prevSubtab) {
+  const detailEl = root.querySelector('.notes-detail')
+  const entry = allPapers.find(e => e.doc.id === selectedDocId)
+  const tabsEl = detailEl?.querySelector('.notes-tabs')
+  const contentEl = detailEl?.querySelector('.notes-tab-content')
+  if (!detailEl || !entry || detailEl.dataset.renderedDocId !== entry.doc.id || !tabsEl || !contentEl) {
+    renderDetail(root)
+    return
+  }
+
+  tabsEl.querySelectorAll('.notes-tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.subtab === activeSubtab)
+    const countEl = btn.querySelector('.notes-tab-count')
+    if (countEl) countEl.textContent = String(subtabBadgeCount(entry, btn.dataset.subtab))
+  })
+
+  contentEl.innerHTML = renderTabContent(entry)
+  contentEl.scrollTop = 0
+  applyKatexToElement(contentEl)
+  enableAutoAnimate(contentEl.querySelector('.notes-card-list'))
+  animateDirectionalReveal(contentEl, {
+    direction: notesSubtabDirection(prevSubtab, activeSubtab),
+    axis: 'x',
+    distance: 12,
+    duration: 210,
+  })
+  showBriefVisual(root)
+  if (activeSubtab === 'summary') ensureSummaryLoaded(root, entry.doc.id)
+  emitAiContext()
+}
+
 function renderDetail(root) {
   const detailEl = root.querySelector('.notes-detail')
   if (!detailEl) return
 
   const entry = allPapers.find(e => e.doc.id === selectedDocId)
   if (!entry) {
+    delete detailEl.dataset.renderedDocId
     detailEl.innerHTML = `
       <div class="notes-detail-empty">
         ${icon('fileText', 40)}
@@ -633,6 +668,7 @@ function renderDetail(root) {
     return
   }
 
+  detailEl.dataset.renderedDocId = entry.doc.id
   const metaLine = [entry.author, entry.categories.join(', ')].filter(Boolean).join(' · ')
 
   detailEl.innerHTML = `
@@ -726,6 +762,11 @@ function attachListeners(root) {
         if (entry) entry.favorite = nowFav
         renderPaperList(root)
         if (selectedDocId === docId) renderDetail(root)
+        if (nowFav) {
+          root.querySelectorAll(`.notes-fav-btn[data-fav-doc-id="${CSS.escape(docId)}"].active`).forEach(btn => {
+            pulseIconPop(btn.querySelector('svg') || btn)
+          })
+        }
       }
       return
     }
@@ -749,8 +790,9 @@ function attachListeners(root) {
     if (tabBtn) {
       const key = tabBtn.dataset.subtab
       if (key && key !== activeSubtab) {
+        const prev = activeSubtab
         activeSubtab = key
-        renderDetail(root)
+        updateDetailSubtab(root, prev)
       }
       return
     }

@@ -24,9 +24,16 @@
   letter-spacing: -0.015em;
   box-shadow: var(--modal-shadow);
 }
-#reader-command-dialog[open] { display: flex; flex-direction: column; }
+#reader-command-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: ui-dialog-in var(--dur-normal, 220ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
 #reader-command-dialog::backdrop {
   background: var(--overlay-backdrop);
+}
+#reader-command-dialog[open]::backdrop {
+  animation: ui-backdrop-in 180ms ease-out;
 }
 
 .reader-command-bar {
@@ -177,6 +184,7 @@ body.light-theme #reader-command-dialog input::placeholder {
   letter-spacing: -0.005em;
 }
 
+.reader-command-item,
 #reader-command-results [role="option"] {
   display: flex;
   align-items: center;
@@ -186,7 +194,7 @@ body.light-theme #reader-command-dialog input::placeholder {
   cursor: pointer;
   border-radius: var(--radius-md, 8px);
   border: 1px solid transparent;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--dur-fast, 140ms) ease, color var(--dur-fast, 140ms) ease, border-color var(--dur-fast, 140ms) ease;
 }
 #reader-command-results [role="option"]:hover {
   background: color-mix(in srgb, var(--bg-hover) 68%, transparent);

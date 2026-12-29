@@ -4,7 +4,7 @@ import { readerFeatureEnabled, onReaderPreferences } from './readerPreferences.j
 import { applyTheme, THEME_TOKEN_NAMES } from './themes/themeEngine.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
 import { initUiLayoutSync } from './themes/workspaceLayoutEngine.js'
-import { enableAutoAnimate, bindSlidingIndicator } from './interactiveUi.js'
+import { enableAutoAnimate, withoutAutoAnimate, bindSlidingIndicator, animateDirectionalReveal } from './interactiveUi.js'
 import { installReaderTools } from './documentReaderTools.js'
 import { sanitizeReading } from './workspaceTabsStore.js'
 import { normalizeMemoColor, renderMemoMarkdownHtml } from './memoMarkdown.js'
@@ -229,13 +229,23 @@ export function installDocumentRuntime(adapter) {
     syncListChildren(nextNodes)
   }
   function setPanel(next) {
+    const changed = panel !== next
     panel = next
     sidebar.dataset.toolPanel = next
     tabs.querySelectorAll('[role="tab"]').forEach(button => {
       button.setAttribute('aria-selected', String(button.dataset.panel === panel))
       button.tabIndex = button.dataset.panel === panel ? 0 : -1
     })
-    showResources()
+    if (changed) withoutAutoAnimate(list, showResources)
+    else showResources()
+    if (changed && !restoring) {
+      animateDirectionalReveal(list, {
+        direction: next === 'annotations' ? 1 : -1,
+        axis: 'x',
+        distance: 10,
+        duration: 200,
+      })
+    }
     publishSnapshot()
   }
   for (const [name, label] of [['notes', t('navigation:tabs.notes')], ['annotations', t('navigation:tabs.annotations')]]) {

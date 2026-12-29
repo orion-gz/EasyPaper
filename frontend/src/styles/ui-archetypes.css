@@ -11,11 +11,15 @@ body {
 :root {
   accent-color: var(--control-accent);
   --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-out-expo: var(--ease-ui);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-in-quick: cubic-bezier(0.4, 0, 1, 1);
+  --dur-press: 80ms;
   --dur-fast: 140ms;
-  --dur-normal: 180ms;
-  --dur-layout: 240ms;
+  --dur-normal: 220ms;
+  --dur-smooth: 260ms;
+  --dur-layout: 280ms;
 
   --font-serif-editorial: 'Source Serif 4 Variable', 'Noto Serif KR Variable', Georgia, serif;
   --font-reading: var(--font-body);
@@ -170,7 +174,7 @@ kbd {
   color: var(--text-secondary);
 }
 
-/* ── Shared GSAP Flip Sliding Indicator ── */
+/* ── Shared WAAPI FLIP Sliding Indicator ── */
 .ui-sliding-host {
   position: relative;
   isolation: isolate;
@@ -188,7 +192,6 @@ kbd {
   z-index: 0;
   pointer-events: none;
   opacity: 0;
-  will-change: transform, width, height;
 }
 
 .ui-sliding-pill {
@@ -204,24 +207,12 @@ kbd {
   background: var(--control-accent);
 }
 
-/* When a host uses a sliding pill, suppress duplicate static active backgrounds on buttons */
-.ui-sliding-host:has(> .ui-sliding-pill) > button.active,
-.ui-sliding-host:has(> .ui-sliding-pill) > button[aria-selected="true"],
-.ui-sliding-host:has(> .ui-sliding-pill) > button[aria-pressed="true"] {
+/* When a host uses a sliding pill, suppress duplicate static active backgrounds on buttons (including grouped navs like .settings-nav) */
+.ui-sliding-host:has(> .ui-sliding-pill) button.active,
+.ui-sliding-host:has(> .ui-sliding-pill) button[aria-selected="true"],
+.ui-sliding-host:has(> .ui-sliding-pill) button[aria-pressed="true"] {
   background: transparent !important;
   box-shadow: none !important;
-}
-
-/* ── Restrained Tactile Press Feedback ── */
-:is(
-  .btn,
-  .file-btn,
-  .file-btn-outline,
-  .doc-open-btn,
-  .doc-restore-btn
-):active:not(:disabled) {
-  transform: scale(0.98);
-  transition-duration: 90ms;
 }
 
 /* Ensure no legacy gradient text remains anywhere */

@@ -42,13 +42,37 @@ body.minimal-ui #workspace-tab-panel { margin-left: 8px; }
 #workspace-tab-panel:fullscreen { background: var(--bg-surface); margin: 0; border-radius: 0; border: 0; }
 .workspace-document-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg-surface); }
 .workspace-tab-controls { display: flex; align-items: center; min-width: 0; flex: 1; position: relative; height: 100%; gap: 4px; }
-.workspace-tab-list, .workspace-tab-strip { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; height: 100%; padding: 6px 2px; }
+.workspace-tab-list, .workspace-tab-strip { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; height: 100%; padding: 6px 2px; position: relative; }
 .workspace-tab-list::-webkit-scrollbar, .workspace-tab-strip::-webkit-scrollbar { display: none; }
-.workspace-tab { display: flex; align-items: center; flex: 0 0 auto; max-width: 232px; min-width: 116px; height: 30px; border: 1px solid transparent; border-radius: var(--radius-md); padding: 0 6px 0 10px; position: relative; transition: background-color 140ms var(--ease-ui), border-color 140ms var(--ease-ui), color 140ms var(--ease-ui); }
+.workspace-tab { display: flex; align-items: center; flex: 0 0 auto; max-width: 232px; min-width: 116px; height: 30px; border: 1px solid transparent; border-radius: var(--radius-md); padding: 0 6px 0 10px; position: relative; box-shadow: inset 0 1px 0 transparent, 0 1px 2px transparent; transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease; }
 .workspace-tab:hover:not(.active) { background: color-mix(in srgb, var(--bg-hover) 72%, transparent); }
-.workspace-tab.active { background: var(--topbar-selected, var(--bg-surface)); border-color: var(--border); box-shadow: var(--shadow-minimal); }
+.workspace-tab.active { background: var(--bg-surface); border-color: var(--border); box-shadow: var(--shadow-minimal); }
 body[data-ui-style="editorial"] .workspace-tab { border-radius: var(--radius-md); align-self: center; height: 30px; }
 body[data-ui-style="editorial"] .workspace-tab.active { border-color: var(--border-strong); }
+/* External track keeps .workspace-tab-list containing only .workspace-tab elements. */
+.workspace-tab-indicator-track {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+.ui-sliding-tab {
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--control-accent);
+  border: 0;
+  box-shadow: none;
+}
+body[data-ui-style="editorial"] .ui-sliding-tab {
+  border-radius: 0 0 2px 2px;
+}
+.workspace-tab-groups.is-split .workspace-tab-group:not(.focused) .workspace-tab-indicator-track {
+  opacity: 0.45;
+}
+.workspace-tab-groups.is-split .workspace-tab-group:not(.focused) .ui-sliding-tab {
+  background: var(--border-strong);
+}
 .workspace-tab [role=tab] { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; height: 100%; border: 0; background: none; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 12px; font-weight: 500; }
 .workspace-tab.active [role=tab] { color: var(--text-primary); font-weight: 600; }
 .workspace-tab [role=tab] svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--text-muted); transition: color 140ms var(--ease-ui); }
@@ -71,8 +95,10 @@ body[data-ui-style="editorial"] .workspace-tab.active { border-color: var(--bord
 .document-workspace-runtime .panels { position: absolute; inset: 42px 0 0; padding: 0; height: auto; border: 0; border-radius: 0; overflow: hidden; }
 .document-workspace-runtime #outline-sidebar { position: absolute; top: 42px; bottom: 0; left: 0; width: 220px; border: 0; border-right: 1px solid var(--border); border-radius: 0; z-index: 20; background: var(--bg-surface); }
 .document-workspace-runtime #outline-sidebar.hidden { display: none !important; }
+.document-workspace-runtime #outline-sidebar:not(.hidden) { animation: ui-slide-in-left var(--dur-smooth, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)); }
 .document-workspace-runtime #outline-sidebar:not(.hidden) ~ .panels { left: 220px; }
 .document-workspace-runtime #chat-sidebar { width: 360px; min-width: 300px; max-width: 480px; border-left: 1px solid var(--border); background: var(--bg-surface); }
+.document-workspace-runtime #chat-sidebar:not(.hidden) { animation: ui-slide-in-right var(--dur-smooth, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)); }
 .document-workspace-runtime .viewer-scroll-container { min-width: 0; background: var(--viewer-bg, var(--bg-base)); }
 .document-workspace-runtime .page-pair { --page-pair-gap: 20px; --page-pair-padding: 16px; gap: var(--page-pair-gap); padding: 48px var(--page-pair-padding) 10px; }
 .document-panel-tabs, .document-outline-tabs { display: flex; align-items: stretch; gap: 8px; flex-shrink: 0; }
@@ -123,7 +149,19 @@ body.light-theme #tab-workspace .workspace-topnav { background: var(--topbar-bg,
 @media (max-width: 640px) {
   .workspace-history-nav { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .workspace-tab-status.busy { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .workspace-tab {
+    transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease, box-shadow 110ms ease;
+  }
+  .workspace-tab [role=tab] svg {
+    transition-duration: 110ms;
+  }
+  .workspace-tab-status.busy { animation: none; }
+  .document-workspace-runtime #outline-sidebar:not(.hidden),
+  .document-workspace-runtime #chat-sidebar:not(.hidden) {
+    animation: ui-fade-reduced 110ms ease-out;
+  }
+}
 
 .document-workspace-runtime .document-outline-tabs { flex: 1; gap: 2px; }
 /* Three tabs have to fit: a wider sidebar switches a 1440px window to one reading column. */

@@ -1,0 +1,604 @@
+/* ==========================================================================
+   Centralized Motion Layer
+   Loaded immediately after components.css in both shell and document runtime.
+   - Compositor-only @keyframes (opacity / transform only)
+   - Unified tactile press contract across buttons, icons, tabs, and menu rows
+   - Subtle reveals for toggle-hidden tab panels and floating popovers/menus
+   - Consistent modal, dialog, and toast curves
+   - Full prefers-reduced-motion fallback keeping snappy opacity feedback
+   ========================================================================== */
+
+/* ── 1. Global Compositor-Only Keyframes ── */
+@keyframes ui-panel-reveal {
+  from {
+    opacity: 0.9;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-panel-reveal-subtle {
+  from {
+    opacity: 0.9;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-popover-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-drawer-in-right {
+  from {
+    opacity: 0.92;
+    transform: translate3d(calc(100% + 4px), 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-slide-out-right {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+  85% {
+    opacity: 0.96;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes ui-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-pop-spring {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(0.8);
+  }
+  70% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes ui-tab-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-fade-reduced {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-fade-reduced-surface {
+  from {
+    opacity: 0.92;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-fade-out-reduced {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* ── 2. Unified Tactile Press Contract ── */
+/* Keep color/surface transitions crisp while giving transform a spring return. */
+:is(
+  .btn,
+  .ai-action-btn,
+  .file-btn,
+  .file-btn-outline,
+  .doc-open-btn,
+  .doc-restore-btn,
+  .lib-detail-open-btn,
+  .chat-send-btn,
+  .toast-action-btn,
+  .notes-open-viewer-btn,
+  .icon-btn,
+  .sidebar-toggle-btn,
+  .workspace-history-nav button,
+  .workspace-split-pane-btn,
+  .ai-panel-toggle,
+  .ai-panel-icon-btn,
+  .lib-detail-icon-btn,
+  .lib-detail-close-btn,
+  .floating-nav-btn,
+  .workspace-tab-close,
+  .reader-command-close,
+  .chat-input-expand-btn,
+  .doc-card-fav-btn,
+  .notes-fav-btn,
+  .sidebar-nav-item,
+  .workspace-tab [role="tab"],
+  .lib-status-tab,
+  .view-toggle-btn,
+  .lib-detail-tab,
+  .tab-btn,
+  .notes-filter-tab-btn,
+  .notes-tab-btn,
+  .rh-chip,
+  .rh-tab-btn,
+  .ai-panel-list-scope button,
+  .ai-panel-skill-toggle,
+  .document-panel-tabs button,
+  .document-outline-tabs button,
+  .trans-tab-btn,
+  .lib-detail-more-item,
+  .ai-panel-list-open,
+  .ai-panel-command,
+  .document-resource
+) {
+  transition-property: background-color, border-color, color, opacity, box-shadow, filter, transform;
+  transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-normal);
+  transition-timing-function: ease, ease, ease, ease, ease, ease, var(--ease-out-spring);
+}
+
+:is(
+  .btn,
+  .ai-action-btn,
+  .file-btn,
+  .file-btn-outline,
+  .doc-open-btn,
+  .doc-restore-btn,
+  .lib-detail-open-btn,
+  .chat-send-btn,
+  .toast-action-btn,
+  .notes-open-viewer-btn,
+  .icon-btn,
+  .sidebar-toggle-btn,
+  .workspace-history-nav button,
+  .workspace-split-pane-btn,
+  .ai-panel-toggle,
+  .ai-panel-icon-btn,
+  .lib-detail-icon-btn,
+  .lib-detail-close-btn,
+  .floating-nav-btn,
+  .workspace-tab-close,
+  .reader-command-close,
+  .chat-input-expand-btn,
+  .doc-card-fav-btn,
+  .notes-fav-btn,
+  .sidebar-nav-item,
+  .workspace-tab [role="tab"],
+  .lib-status-tab,
+  .view-toggle-btn,
+  .lib-detail-tab,
+  .tab-btn,
+  .notes-filter-tab-btn,
+  .notes-tab-btn,
+  .rh-chip,
+  .rh-tab-btn,
+  .ai-panel-list-scope button,
+  .ai-panel-skill-toggle,
+  .document-panel-tabs button,
+  .document-outline-tabs button,
+  .trans-tab-btn,
+  .lib-detail-more-item,
+  .ai-panel-list-open,
+  .ai-panel-command,
+  .document-resource
+):active:not(:disabled) {
+  transition-duration: var(--dur-press);
+  transition-timing-function: var(--ease-in-quick);
+}
+
+/* Standard buttons / CTAs */
+:is(
+  .btn,
+  .ai-action-btn,
+  .file-btn,
+  .file-btn-outline,
+  .doc-open-btn,
+  .doc-restore-btn,
+  .lib-detail-open-btn,
+  .chat-send-btn,
+  .toast-action-btn,
+  .notes-open-viewer-btn
+):active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Compact icon & toolbar buttons */
+:is(
+  .icon-btn,
+  .sidebar-toggle-btn,
+  .workspace-history-nav button,
+  .workspace-split-pane-btn,
+  .ai-panel-toggle,
+  .ai-panel-icon-btn,
+  .lib-detail-icon-btn,
+  .lib-detail-close-btn,
+  .floating-nav-btn,
+  .workspace-tab-close,
+  .reader-command-close,
+  .chat-input-expand-btn,
+  .doc-card-fav-btn,
+  .notes-fav-btn
+):active:not(:disabled) {
+  transform: scale(0.90);
+}
+
+/* Navigation, tabs & filter chips */
+:is(
+  .sidebar-nav-item,
+  .workspace-tab [role="tab"],
+  .lib-status-tab,
+  .view-toggle-btn,
+  .lib-detail-tab,
+  .tab-btn,
+  .notes-filter-tab-btn,
+  .notes-tab-btn,
+  .rh-chip,
+  .rh-tab-btn,
+  .ai-panel-list-scope button,
+  .ai-panel-skill-toggle,
+  .document-panel-tabs button,
+  .document-outline-tabs button,
+  .trans-tab-btn
+):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Menu & list rows */
+:is(
+  .lib-detail-more-item,
+  .ai-panel-list-open,
+  .ai-panel-command,
+  .document-resource
+):active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* ── 3. Disclosure Chevrons & Switch Transitions ── */
+details > summary svg {
+  transition: transform var(--dur-fast) var(--ease-out-expo);
+}
+
+details[open] > summary:not(.wb-kebab-item) svg {
+  transform: rotate(90deg);
+}
+
+.provider-picker-btn svg,
+.provider-picker-btn .picker-arrow {
+  transition: transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.toggle-switch-track {
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+
+.toggle-switch-thumb {
+  transition: transform var(--dur-normal) var(--ease-out-spring), background-color var(--dur-fast) ease;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out-spring);
+}
+
+/* ── 4. Toggle-Hidden Internal Tab Content Reveals ── */
+.tab-pane.active,
+.lib-detail-panel-section:not(.hidden),
+.document-workspace-runtime #outline-content:not([hidden]),
+.document-workspace-runtime .document-thumbnails:not([hidden]),
+.document-workspace-runtime #related-references-panel:not([hidden]) {
+  animation: ui-panel-reveal-subtle var(--dur-normal) var(--ease-out-expo);
+}
+
+/* ── 5. Floating Menus, Dropdowns, Search Bars & Popovers ── */
+.lib-detail-more-menu:not(.hidden),
+.provider-picker.open .provider-picker-panel,
+.library-context-menu:not(.hidden),
+.rg-settings-popover:not(.hidden),
+.rg-search-dropdown:not(.hidden),
+.p2c-paper-dropdown:not(.hidden),
+.wb-board-dropdown:not(.hidden) {
+  animation: ui-popover-in 190ms var(--ease-out-expo);
+}
+
+/* Override viewer-minimal.css !important animation declaration on .document-search */
+.document-search:not([hidden]) {
+  animation: ui-popover-in 190ms var(--ease-out-expo) !important;
+}
+
+/* Upward popovers & floating reader notices */
+.custom-select-picker.open-upward.open .provider-picker-panel,
+.wb-views-popover:not(.hidden),
+#reader-return:not([hidden]),
+#reader-resume-notice:not([hidden]) {
+  animation: ui-popover-in-up 190ms var(--ease-out-expo);
+}
+
+/* Override style.css !important animation declaration on .chat-input-footer .provider-picker-panel */
+.chat-input-footer .provider-picker.open .provider-picker-panel {
+  animation: ui-popover-in-up 190ms var(--ease-out-expo) !important;
+}
+
+/* Preserve fixed picker measurement before scale transforms skew getBoundingClientRect(). */
+.provider-picker.open .provider-picker-panel.is-fixed-floating,
+.custom-select-picker.open-upward.open .provider-picker-panel.is-fixed-floating {
+  animation: none;
+}
+
+/* ── 6. Modal & Toast Curve Polish ── */
+.modal-overlay {
+  transition: opacity 180ms ease;
+}
+
+.modal-content,
+.primer-content {
+  transform: scale(0.965) translateY(8px);
+  transition: transform 240ms var(--ease-out-expo);
+}
+
+/* Settle at transform: none so open modals do not keep a lingering containing block. */
+.modal-overlay.is-visible .modal-content,
+.modal-overlay.is-visible .primer-content {
+  transform: none;
+}
+
+.toast {
+  pointer-events: none;
+  transform: translateX(-50%) translateY(16px) scale(0.96);
+  transition: transform 240ms var(--ease-out-expo), opacity 180ms ease;
+}
+
+.toast.show {
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+/* ── 7. Reduced Motion Fallback ── */
+@media (prefers-reduced-motion: reduce) {
+  .tab-pane.active,
+  .lib-detail-panel-section:not(.hidden),
+  .document-workspace-runtime #outline-content:not([hidden]),
+  .document-workspace-runtime .document-thumbnails:not([hidden]),
+  .document-workspace-runtime #related-references-panel:not([hidden]) {
+    animation: ui-fade-reduced-surface 110ms ease-out !important;
+  }
+
+  .lib-detail-more-menu:not(.hidden),
+  .provider-picker.open .provider-picker-panel,
+  .library-context-menu:not(.hidden),
+  .document-search:not([hidden]),
+  .rg-settings-popover:not(.hidden),
+  .rg-search-dropdown:not(.hidden),
+  .p2c-paper-dropdown:not(.hidden),
+  .wb-board-dropdown:not(.hidden),
+  .wb-views-popover:not(.hidden),
+  .custom-select-picker.open-upward.open .provider-picker-panel,
+  .chat-input-footer .provider-picker.open .provider-picker-panel,
+  #reader-return:not([hidden]),
+  #reader-resume-notice:not([hidden]),
+  #reader-command-dialog[open],
+  #reader-command-dialog[open]::backdrop {
+    animation: ui-fade-reduced 110ms ease-out !important;
+  }
+
+  .provider-picker.open .provider-picker-panel.is-fixed-floating,
+  .custom-select-picker.open-upward.open .provider-picker-panel.is-fixed-floating {
+    animation: none !important;
+  }
+
+  :is(
+    .btn,
+    .ai-action-btn,
+    .file-btn,
+    .file-btn-outline,
+    .doc-open-btn,
+    .doc-restore-btn,
+    .lib-detail-open-btn,
+    .chat-send-btn,
+    .toast-action-btn,
+    .notes-open-viewer-btn,
+    .icon-btn,
+    .sidebar-toggle-btn,
+    .workspace-history-nav button,
+    .workspace-split-pane-btn,
+    .ai-panel-toggle,
+    .ai-panel-icon-btn,
+    .lib-detail-icon-btn,
+    .lib-detail-close-btn,
+    .floating-nav-btn,
+    .workspace-tab-close,
+    .reader-command-close,
+    .chat-input-expand-btn,
+    .doc-card-fav-btn,
+    .notes-fav-btn,
+    .sidebar-nav-item,
+    .workspace-tab [role="tab"],
+    .lib-status-tab,
+    .view-toggle-btn,
+    .lib-detail-tab,
+    .tab-btn,
+    .notes-filter-tab-btn,
+    .notes-tab-btn,
+    .rh-chip,
+    .rh-tab-btn,
+    .ai-panel-list-scope button,
+    .ai-panel-skill-toggle,
+    .document-panel-tabs button,
+    .document-outline-tabs button,
+    .trans-tab-btn,
+    .lib-detail-more-item,
+    .ai-panel-list-open,
+    .ai-panel-command,
+    .document-resource
+  ) {
+    transition-property: background-color, border-color, color, opacity, box-shadow, filter;
+    transition-duration: 110ms;
+    transition-timing-function: ease;
+  }
+
+  :is(
+    .btn,
+    .ai-action-btn,
+    .file-btn,
+    .file-btn-outline,
+    .doc-open-btn,
+    .doc-restore-btn,
+    .lib-detail-open-btn,
+    .chat-send-btn,
+    .toast-action-btn,
+    .notes-open-viewer-btn,
+    .icon-btn,
+    .sidebar-toggle-btn,
+    .workspace-history-nav button,
+    .workspace-split-pane-btn,
+    .ai-panel-toggle,
+    .ai-panel-icon-btn,
+    .lib-detail-icon-btn,
+    .lib-detail-close-btn,
+    .floating-nav-btn,
+    .workspace-tab-close,
+    .reader-command-close,
+    .chat-input-expand-btn,
+    .doc-card-fav-btn,
+    .notes-fav-btn,
+    .sidebar-nav-item,
+    .workspace-tab [role="tab"],
+    .lib-status-tab,
+    .view-toggle-btn,
+    .lib-detail-tab,
+    .tab-btn,
+    .notes-filter-tab-btn,
+    .notes-tab-btn,
+    .rh-chip,
+    .rh-tab-btn,
+    .ai-panel-list-scope button,
+    .ai-panel-skill-toggle,
+    .document-panel-tabs button,
+    .document-outline-tabs button,
+    .trans-tab-btn,
+    .lib-detail-more-item,
+    .ai-panel-list-open,
+    .ai-panel-command,
+    .document-resource
+  ):active:not(:disabled) {
+    transform: none !important;
+    transition-duration: 110ms;
+    transition-timing-function: ease;
+  }
+
+  .modal-overlay {
+    transition: opacity 110ms ease;
+  }
+
+  .modal-content,
+  .primer-content {
+    transform: none;
+    transition: opacity 110ms ease;
+  }
+
+  .toast {
+    transform: translateX(-50%);
+    transition: opacity 110ms ease;
+  }
+
+  .toast.show {
+    transform: translateX(-50%);
+  }
+
+  details > summary svg,
+  .provider-picker-btn svg,
+  .provider-picker-btn .picker-arrow,
+  .toggle-switch-track,
+  .toggle-switch-thumb,
+  input[type="checkbox"],
+  input[type="radio"] {
+    transition: none;
+  }
+}

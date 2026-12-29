@@ -6,7 +6,7 @@
 :root {
   --sidebar-w: 224px;
   --sidebar-w-collapsed: 58px;
-  --sidebar-transition: width 200ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1));
+  --sidebar-transition: width 260ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .library-container {
@@ -135,6 +135,21 @@
   box-shadow: var(--shadow-minimal);
 }
 .sidebar-nav-item.active .sidebar-nav-icon { color: var(--text-primary); }
+.ui-sliding-sidebar {
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--surface-hairline);
+}
+body[data-theme-id] .ui-sliding-sidebar {
+  background: var(--sidebar-selected, var(--bg-elevated));
+}
+.app-sidebar-nav.ui-sliding-host .sidebar-nav-item.active,
+body[data-theme-id] .app-sidebar-nav.ui-sliding-host .sidebar-nav-item.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
 .sidebar-nav-icon {
   display: flex;
   align-items: center;
@@ -227,6 +242,9 @@
 
 .workspace-page { display: none; }
 .workspace-page.active { display: block; height: 100%; }
+body:not(.has-tab-workspace) .workspace-page.active {
+  animation: ui-panel-reveal var(--dur-normal, 220ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
 
 /* Research Whiteboard and Paper2Code occupy the full bleed of the floating sheet */
 .page-outlet:has(#page-whiteboard.active),
@@ -315,4 +333,17 @@
   .app-sidebar.collapsed .sidebar-nav-label { display: flex; }
   .app-sidebar.collapsed .sidebar-nav-item { justify-content: flex-start; width: 100%; height: 36px; padding: 0 10px; }
   .app-sidebar.collapsed .sidebar-tooltip { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar {
+    transition: none;
+  }
+  .sidebar-nav-icon,
+  .sidebar-nav-item {
+    transition-duration: 110ms;
+  }
+  body:not(.has-tab-workspace) .workspace-page.active {
+    animation: ui-fade-reduced-surface 110ms ease-out;
+  }
 }

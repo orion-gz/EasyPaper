@@ -2,6 +2,15 @@ import { icon } from './icons.js'
 import { formatMarkdownLatexHtml } from './textFormat.js'
 
 export const VALID_EXTERNAL_NOTE_SOURCES = ['zotero', 'bibtex', 'manual']
+export const NOTES_SUBTAB_KEYS = ['summary', 'document-notes', 'memo', 'highlight', 'underline', 'all']
+
+export function notesSubtabDirection(prevKey, nextKey) {
+  if (!prevKey || !nextKey || prevKey === nextKey) return 0
+  const prevIdx = NOTES_SUBTAB_KEYS.indexOf(prevKey)
+  const nextIdx = NOTES_SUBTAB_KEYS.indexOf(nextKey)
+  if (prevIdx === -1 || nextIdx === -1) return 0
+  return nextIdx > prevIdx ? 1 : -1
+}
 const VALID_SOURCE_SET = new Set(VALID_EXTERNAL_NOTE_SOURCES)
 const MAX_NOTE_TITLE_LENGTH = 300
 

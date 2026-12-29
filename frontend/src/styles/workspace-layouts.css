@@ -474,7 +474,8 @@ body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .workspace-tab-co
 }
 
 /* Hide page tabs inside the pill capsule (pages live in the morphing dock) */
-body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab[data-tab-id^="page:"] {
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab[data-tab-id^="page:"],
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-indicator-track {
   display: none;
 }
 
