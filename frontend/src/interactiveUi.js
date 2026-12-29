@@ -1,13 +1,12 @@
 import autoAnimate from '@formkit/auto-animate'
 import { animate } from 'motion'
-import gsap from 'gsap'
-import { Flip } from 'gsap/Flip'
 import { computePosition, offset, flip, shift } from '@floating-ui/dom'
-
-gsap.registerPlugin(Flip)
 
 const autoAnimatedElements = new WeakMap()
 const slidingIndicators = new WeakMap()
+const revealAnimations = new WeakMap()
+const iconPopAnimations = new WeakMap()
+const floatingAnimations = new WeakMap()
 
 export function prefersReducedMotion() {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
@@ -97,6 +96,134 @@ export function flipKeyedRebuild(container, renderFn, {
   return result
 }
 
+/**
+ * Measures target bounds relative to container using offsetParent accumulation so
+ * active CSS transforms (e.g. :active scale or mid-FLIP translate) do not skew sizing.
+ * Falls back to zoom-normalized getBoundingClientRect() when offsetParent misses container.
+ */
+export function measureBoundsInContainer(container, target) {
+  if (!container || !target) return null
+  let node = target
+  let x = 0
+  let y = 0
+  let hops = 0
+  while (node && node !== container && hops < 20) {
+    x += Number(node.offsetLeft) || 0
+    y += Number(node.offsetTop) || 0
+    node = node.offsetParent
+    if (node && node !== container) {
+      x += Number(node.clientLeft) || 0
+      y += Number(node.clientTop) || 0
+    }
+    hops += 1
+  }
+  if (node === container && target.offsetWidth > 0) {
+    return { x, y, w: target.offsetWidth, h: target.offsetHeight }
+  }
+  if (
+    typeof container.getBoundingClientRect !== 'function' ||
+    typeof target.getBoundingClientRect !== 'function'
+  ) {
+    return null
+  }
+  const hostRect = container.getBoundingClientRect()
+  const targetRect = target.getBoundingClientRect()
+  if (!hostRect.width || !targetRect.width) return null
+  const scale = Number(globalThis.document?.documentElement?.style?.zoom) || 1
+  return {
+    x: (targetRect.left - hostRect.left) / scale - (container.clientLeft || 0) + (container.scrollLeft || 0),
+    y: (targetRect.top - hostRect.top) / scale - (container.clientTop || 0) + (container.scrollTop || 0),
+    w: targetRect.width / scale,
+    h: targetRect.height / scale,
+  }
+}
+
+/**
+ * Plays a directional entrance reveal using WAAPI with fill: 'none', cancelling
+ * any prior in-flight reveal on the same element so rapid switches never pile up.
+ */
+export function animateDirectionalReveal(el, {
+  direction = 0,
+  axis = 'x',
+  distance = 16,
+  duration = 240,
+} = {}) {
+  if (!el || typeof el.animate !== 'function') return null
+  const prev = revealAnimations.get(el)
+  if (prev && typeof prev.cancel === 'function') prev.cancel()
+  const anim = prefersReducedMotion()
+    ? el.animate(
+        [{ opacity: 0.92 }, { opacity: 1 }],
+        { duration: 110, easing: 'ease-out', fill: 'none' }
+      )
+    : (() => {
+        const fromTransform = direction === 0
+          ? 'translate3d(0, 8px, 0)'
+          : axis === 'y'
+            ? `translate3d(0, ${direction * distance}px, 0)`
+            : `translate3d(${direction * distance}px, 0, 0)`
+        return el.animate(
+          [
+            { opacity: 0.9, transform: fromTransform },
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'none' }
+        )
+      })()
+  if (anim) revealAnimations.set(el, anim)
+  return anim ?? null
+}
+
+/**
+ * FLIPs horizontally repositioned keyed children across a synchronous renderFn rebuild
+ * and optionally animates newly inserted children after initial mount.
+ */
+export function flipChildrenMove(container, renderFn, {
+  itemSelector = '[data-tab-id]',
+  keyAttr = 'data-tab-id',
+  enterNew = true,
+  duration = 220,
+} = {}) {
+  if (!container || prefersReducedMotion() || typeof container.querySelectorAll !== 'function') {
+    return renderFn()
+  }
+  const prevLefts = new Map()
+  for (const el of container.querySelectorAll(itemSelector)) {
+    const key = el.getAttribute?.(keyAttr)
+    if (key && el.offsetWidth > 0) prevLefts.set(key, el.getBoundingClientRect().left)
+  }
+  const result = renderFn()
+  if (!prevLefts.size) return result
+  const scale = Number(globalThis.document?.documentElement?.style?.zoom) || 1
+  const easing = 'cubic-bezier(0.16, 1, 0.3, 1)'
+  for (const el of container.querySelectorAll(itemSelector)) {
+    if (typeof el.animate !== 'function') continue
+    const key = el.getAttribute?.(keyAttr)
+    if (!key) continue
+    if (prevLefts.has(key)) {
+      const dx = (prevLefts.get(key) - el.getBoundingClientRect().left) / scale
+      if (Math.abs(dx) > 1) {
+        el.animate(
+          [
+            { transform: `translate3d(${dx}px, 0, 0)` },
+            { transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration, easing, fill: 'none' }
+        )
+      }
+    } else if (enterNew) {
+      el.animate(
+        [
+          { opacity: 0, transform: 'translate3d(0, 4px, 0) scale(0.94)' },
+          { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+        ],
+        { duration, easing, fill: 'none' }
+      )
+    }
+  }
+  return result
+}
+
 function findActiveControl(container, itemSelector, activePredicate) {
   const items = [...container.querySelectorAll(itemSelector)].filter(
     el => el instanceof HTMLElement && !el.hidden && !el.classList.contains('hidden') && el.offsetWidth > 0
@@ -105,7 +232,7 @@ function findActiveControl(container, itemSelector, activePredicate) {
 }
 
 /**
- * Binds a shared-element GSAP Flip sliding indicator pill or underline to a tab/segment bar.
+ * Binds a shared-element WAAPI FLIP sliding indicator pill or underline to a tab/segment bar.
  * Resilient to innerHTML re-renders by tracking previous bounds and re-attaching the indicator.
  */
 export function bindSlidingIndicator(container, {
@@ -115,6 +242,9 @@ export function bindSlidingIndicator(container, {
     el.classList.contains('active') ||
     el.getAttribute('aria-selected') === 'true' ||
     el.getAttribute('aria-pressed') === 'true',
+  duration = 0.26,
+  indicatorClass = '',
+  indicatorHost = null,
 } = {}) {
   if (!container || !(container instanceof HTMLElement)) return null
   if (slidingIndicators.has(container)) {
@@ -123,101 +253,196 @@ export function bindSlidingIndicator(container, {
     return existing
   }
 
-  container.classList.add('ui-sliding-host')
+  const isExternalHost = Boolean(indicatorHost && indicatorHost !== container)
+  const mountHost = isExternalHost ? indicatorHost : container
+  if (!isExternalHost) container.classList.add('ui-sliding-host')
   const indicator = document.createElement('span')
-  indicator.className = `ui-sliding-indicator ui-sliding-${variant}`
+  indicator.className = ['ui-sliding-indicator', `ui-sliding-${variant}`, indicatorClass].filter(Boolean).join(' ')
   indicator.setAttribute('aria-hidden', 'true')
-  container.prepend(indicator)
+  mountHost.prepend(indicator)
 
   let initialized = false
-  let lastBounds = null
+  let lastVisualRect = null
+  let activeAnim = null
   let syncing = false
 
-  const applyBounds = (bounds) => {
+  const cancelActiveAnim = () => {
+    if (activeAnim && typeof activeAnim.cancel === 'function') {
+      activeAnim.cancel()
+    }
+    activeAnim = null
+    indicator.style.willChange = ''
+  }
+
+  const alignExternalHost = () => {
+    if (!isExternalHost) return
+    if (container.offsetParent && container.offsetParent === indicatorHost.offsetParent) {
+      indicatorHost.style.left = `${container.offsetLeft + (container.clientLeft || 0)}px`
+      indicatorHost.style.top = `${container.offsetTop + (container.clientTop || 0)}px`
+      indicatorHost.style.right = 'auto'
+      indicatorHost.style.bottom = 'auto'
+      indicatorHost.style.width = `${container.clientWidth}px`
+      indicatorHost.style.height = `${container.clientHeight}px`
+    }
+  }
+
+  const computeVisualRect = (bounds) => {
+    if (variant === 'tab') {
+      const isEditorial = indicator.ownerDocument?.body?.dataset.uiStyle === 'editorial'
+      const inset = Math.min(8, Math.max(0, (bounds.w - 16) / 2))
+      return {
+        x: bounds.x + inset,
+        y: isEditorial ? bounds.y : bounds.y + bounds.h - 2,
+        w: Math.max(0, bounds.w - inset * 2),
+        h: 2,
+      }
+    }
+    if (variant === 'underline') {
+      return { x: bounds.x, y: bounds.y + bounds.h - 2, w: bounds.w, h: 2 }
+    }
+    return { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }
+  }
+
+  const applyVisualRect = (rect) => {
     indicator.style.opacity = '1'
-    indicator.style.width = `${bounds.w}px`
-    indicator.style.height = variant === 'underline' ? '2px' : `${bounds.h}px`
-    indicator.style.transform = variant === 'underline'
-      ? `translate3d(${bounds.x}px, ${bounds.y + bounds.h - 2}px, 0)`
-      : `translate3d(${bounds.x}px, ${bounds.y}px, 0)`
+    indicator.style.width = `${rect.w}px`
+    indicator.style.height = `${rect.h}px`
+    indicator.style.transformOrigin = '0 0'
+    indicator.style.transform = `translate3d(${rect.x}px, ${rect.y}px, 0)`
   }
 
   const sync = (shouldAnimate = true) => {
     if (syncing) return
     syncing = true
     try {
-      if (indicator.parentElement !== container) {
-        container.prepend(indicator)
+      const reattached = indicator.parentElement !== mountHost
+      if (reattached) {
+        mountHost.prepend(indicator)
       }
+      alignExternalHost()
       const target = findActiveControl(container, itemSelector, activePredicate)
       if (!target) {
+        cancelActiveAnim()
         indicator.style.opacity = '0'
-        lastBounds = null
+        lastVisualRect = null
         return
       }
-      const hostRect = container.getBoundingClientRect()
-      const targetRect = target.getBoundingClientRect()
-      if (!hostRect.width || !targetRect.width) {
+      const rawBounds = measureBoundsInContainer(container, target)
+      if (!rawBounds || !rawBounds.w) {
+        cancelActiveAnim()
         indicator.style.opacity = '0'
+        lastVisualRect = null
         return
       }
-      const scale = Number(document.documentElement.style.zoom) || 1
-      const nextBounds = {
-        x: (targetRect.left - hostRect.left + container.scrollLeft) / scale,
-        y: (targetRect.top - hostRect.top + container.scrollTop) / scale,
-        w: targetRect.width / scale,
-        h: targetRect.height / scale,
-      }
+      const nextBounds = isExternalHost
+        ? {
+            x: rawBounds.x - (container.scrollLeft || 0),
+            y: rawBounds.y - (container.scrollTop || 0),
+            w: rawBounds.w,
+            h: rawBounds.h,
+          }
+        : rawBounds
+      const nextRect = computeVisualRect(nextBounds)
 
       const moved = Boolean(
-        lastBounds &&
-        (Math.abs(nextBounds.x - lastBounds.x) > 1 ||
-          Math.abs(nextBounds.y - lastBounds.y) > 1 ||
-          Math.abs(nextBounds.w - lastBounds.w) > 1)
+        lastVisualRect &&
+        (Math.abs(nextRect.x - lastVisualRect.x) > 1 ||
+          Math.abs(nextRect.y - lastVisualRect.y) > 1 ||
+          Math.abs(nextRect.w - lastVisualRect.w) > 1 ||
+          Math.abs(nextRect.h - lastVisualRect.h) > 1)
       )
+      const prevRect = lastVisualRect
       const canAnimate = initialized && shouldAnimate && !prefersReducedMotion() && moved
 
-      if (canAnimate && lastBounds) {
-        applyBounds(lastBounds)
-        const flipState = Flip.getState(indicator)
-        applyBounds(nextBounds)
-        Flip.from(flipState, {
-          duration: 0.22,
-          ease: 'power3.out',
-          overwrite: true,
-        })
-      } else {
-        applyBounds(nextBounds)
+      if (initialized && shouldAnimate && !reattached && lastVisualRect && !moved) {
+        return
+      }
+
+      cancelActiveAnim()
+      applyVisualRect(nextRect)
+
+      if (canAnimate && prevRect && nextRect.w > 0 && nextRect.h > 0 && typeof indicator.animate === 'function') {
+        const sx = prevRect.w / nextRect.w
+        const sy = prevRect.h / nextRect.h
+        const needsScale = Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005
+        const fromTransform = needsScale
+          ? `translate3d(${prevRect.x}px, ${prevRect.y}px, 0) scale(${sx}, ${sy})`
+          : `translate3d(${prevRect.x}px, ${prevRect.y}px, 0)`
+        const toTransform = needsScale
+          ? `translate3d(${nextRect.x}px, ${nextRect.y}px, 0) scale(1, 1)`
+          : `translate3d(${nextRect.x}px, ${nextRect.y}px, 0)`
+        indicator.style.willChange = 'transform'
+        const anim = indicator.animate(
+          [{ transform: fromTransform }, { transform: toTransform }],
+          {
+            duration: Math.max(80, Math.round(duration * 1000)),
+            easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+            fill: 'none',
+          },
+        )
+        if (anim) {
+          activeAnim = anim
+          const clear = () => {
+            if (activeAnim === anim) {
+              activeAnim = null
+              indicator.style.willChange = ''
+            }
+          }
+          anim.onfinish = clear
+          anim.oncancel = clear
+        } else {
+          indicator.style.willChange = ''
+        }
       }
 
       initialized = true
-      lastBounds = nextBounds
+      lastVisualRect = nextRect
     } finally {
       syncing = false
     }
   }
 
-  const mutationObserver = new MutationObserver(mutations => {
-    const relevant = mutations.some(m => m.target !== indicator && !(m.addedNodes.length === 1 && m.addedNodes[0] === indicator))
-    if (relevant) requestAnimationFrame(() => sync(true))
-  })
-  mutationObserver.observe(container, {
+  const mutationObserver = typeof MutationObserver === 'function'
+    ? new MutationObserver(mutations => {
+        const relevant = mutations.some(m => m.target !== indicator && !(m.addedNodes.length === 1 && m.addedNodes[0] === indicator))
+        if (relevant) sync(true)
+      })
+    : null
+  mutationObserver?.observe(container, {
     subtree: true,
     childList: true,
     attributes: true,
     attributeFilter: ['class', 'aria-selected', 'aria-pressed', 'hidden'],
   })
 
-  const resizeObserver = new ResizeObserver(() => sync(false))
-  resizeObserver.observe(container)
+  const resizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => sync(false))
+    : null
+  resizeObserver?.observe(container)
 
-  requestAnimationFrame(() => sync(false))
+  const onScroll = () => {
+    cancelActiveAnim()
+    sync(false)
+  }
+  if (isExternalHost) {
+    container.addEventListener('scroll', onScroll, { passive: true })
+  }
+
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => sync(false))
+  } else {
+    sync(false)
+  }
 
   const handle = {
     sync,
     destroy() {
-      mutationObserver.disconnect()
-      resizeObserver.disconnect()
+      cancelActiveAnim()
+      mutationObserver?.disconnect()
+      resizeObserver?.disconnect()
+      if (isExternalHost) {
+        container.removeEventListener('scroll', onScroll)
+      }
       indicator.remove()
       slidingIndicators.delete(container)
     },
@@ -227,7 +452,7 @@ export function bindSlidingIndicator(container, {
 }
 
 /**
- * Positions a floating menu using @floating-ui/dom and animates its entrance with Motion.
+ * Positions a floating menu using @floating-ui/dom and animates its entrance with WAAPI.
  */
 export async function openFloatingElement(referenceEl, floatingEl, {
   placement = 'bottom-end',
@@ -244,12 +469,17 @@ export async function openFloatingElement(referenceEl, floatingEl, {
     right: 'auto',
     bottom: 'auto',
   })
-  if (!prefersReducedMotion()) {
-    animate(
-      floatingEl,
-      { opacity: [0, 1], transform: ['scale(0.97) translateY(-3px)', 'scale(1) translateY(0)'] },
-      { duration: 0.15, easing: [0.16, 1, 0.3, 1] }
+  if (!prefersReducedMotion() && typeof floatingEl.animate === 'function') {
+    const prev = floatingAnimations.get(floatingEl)
+    if (prev && typeof prev.cancel === 'function') prev.cancel()
+    const anim = floatingEl.animate(
+      [
+        { opacity: 0, transform: 'scale(0.965) translateY(-5px)' },
+        { opacity: 1, transform: 'scale(1) translateY(0)' },
+      ],
+      { duration: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'none' }
     )
+    if (anim) floatingAnimations.set(floatingEl, anim)
   }
 }
 
@@ -265,18 +495,59 @@ export function pulseActionFeedback(buttonEl) {
   )
 }
 
+/**
+ * Plays a 4-step spring pop scale pulse on icon toggles (e.g. bookmark, favorite).
+ */
+export function pulseIconPop(el) {
+  if (!el || prefersReducedMotion() || typeof el.animate !== 'function') return null
+  const prev = iconPopAnimations.get(el)
+  if (prev && typeof prev.cancel === 'function') prev.cancel()
+  const anim = el.animate(
+    [
+      { transform: 'scale(1)' },
+      { transform: 'scale(0.8)' },
+      { transform: 'scale(1.22)' },
+      { transform: 'scale(1)' },
+    ],
+    { duration: 300, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'none' }
+  )
+  if (anim) iconPopAnimations.set(el, anim)
+  return anim ?? null
+}
+
 const spotlightDocs = new WeakSet()
 export function installProximitySpotlight(doc = globalThis.document) {
   if (!doc || spotlightDocs.has(doc)) return
   spotlightDocs.add(doc)
-  doc.addEventListener('pointermove', event => {
-    if (prefersReducedMotion() || doc.body?.dataset.uiStyle === 'editorial') return
-    const card = event.target instanceof Element
-      ? event.target.closest('.doc-card, .dash-stat-card, .aic-card, .notes-paper-row')
+  let pendingEvent = null
+  let rafId = null
+
+  const applySpotlight = () => {
+    rafId = null
+    const event = pendingEvent
+    pendingEvent = null
+    if (!event || prefersReducedMotion() || doc.body?.dataset.uiStyle === 'editorial') return
+    const target = event.target
+    const isElement = typeof Element !== 'undefined'
+      ? target instanceof Element
+      : typeof target?.closest === 'function'
+    const card = isElement
+      ? target.closest('.doc-card, .dash-stat-card, .aic-card, .notes-paper-row')
       : null
     if (!card) return
     const rect = card.getBoundingClientRect()
     card.style.setProperty('--ui-mx', `${event.clientX - rect.left}px`)
     card.style.setProperty('--ui-my', `${event.clientY - rect.top}px`)
+  }
+
+  doc.addEventListener('pointermove', event => {
+    if (prefersReducedMotion() || doc.body?.dataset.uiStyle === 'editorial') return
+    pendingEvent = event
+    if (typeof requestAnimationFrame === 'function') {
+      if (rafId !== null) return
+      rafId = requestAnimationFrame(applySpotlight)
+    } else {
+      applySpotlight()
+    }
   }, { passive: true })
 }

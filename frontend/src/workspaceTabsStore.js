@@ -15,6 +15,16 @@ export function sanitizeSplitRatio(value) {
   return Math.round(Math.max(SPLIT_RATIO_MIN, Math.min(SPLIT_RATIO_MAX, num)) * 10000) / 10000
 }
 
+export function resolveTabSwitchDirection(prevOrder, nextOrder, prevTabId, nextTabId) {
+  if (!prevTabId || !nextTabId || prevTabId === nextTabId || !Array.isArray(prevOrder)) return 0
+  const fromIdx = prevOrder.indexOf(prevTabId)
+  const toIdxInPrev = prevOrder.indexOf(nextTabId)
+  if (fromIdx !== -1 && toIdxInPrev !== -1) {
+    return toIdxInPrev > fromIdx ? 1 : -1
+  }
+  return 0
+}
+
 export function sanitizeReading(value = {}) {
   return {
     page: Math.max(1, Math.floor(Number(value.page) || 1)),
