@@ -72,18 +72,23 @@ export function createPanelVisibilityController({
         return Array.isArray(anims) && anims.some(
           anim =>
             anim &&
-            (anim.animationName === 'ui-slide-out-right' || anim.animationName === 'ui-fade-out-reduced' || anim.effect?.target === root) &&
-            (anim.playState === 'running' || anim.playState === 'paused'),
+            anim.playState === 'running' &&
+            (anim.animationName === 'ui-slide-out-right' ||
+              anim.animationName === 'ui-fade-out-reduced' ||
+              (anim.animationName === undefined && anim.effect?.target === root)),
         )
       }
       onAnimEnd = event => {
         if (event?.target === root) finalize()
       }
       root.addEventListener?.('animationend', onAnimEnd)
+      let fallbackRetries = 0
+      const maxFallbackRetries = 4
       const scheduleFallback = () => {
         closeTimer = setTimer(() => {
           if (gen !== closeGen) return
-          if (hasActiveExitAnimation()) {
+          if (fallbackRetries < maxFallbackRetries && hasActiveExitAnimation()) {
+            fallbackRetries += 1
             scheduleFallback()
             return
           }

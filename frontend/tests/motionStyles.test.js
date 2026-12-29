@@ -299,6 +299,17 @@ test('motion.css defines tactile press, internal tab reveals, popover reveals, m
   assert.match(css, /ui-popover-in\s+190ms\s+var\(--ease-out-expo\)/)
   assert.match(css, /ui-popover-in-up\s+190ms\s+var\(--ease-out-expo\)/)
 
+  // .wb-views-popover opens upward (bottom: calc(100% + 8px)), so it must use ui-popover-in-up
+  const wbViewsRules = extractRuleBodies(css, /\.wb-views-popover:not\(\.hidden\)/)
+  assert.ok(
+    wbViewsRules.some((rule) => /animation\s*:\s*ui-popover-in-up\b/.test(rule.body)),
+    '.wb-views-popover:not(.hidden) must animate upward with ui-popover-in-up',
+  )
+  assert.ok(
+    !wbViewsRules.some((rule) => /animation\s*:\s*ui-popover-in\s/.test(rule.body)),
+    '.wb-views-popover:not(.hidden) must not use downward ui-popover-in',
+  )
+
   // Preserve fixed floating picker measurement (no scale transform before getBoundingClientRect)
   const fixedPickerRules = extractRuleBodies(css, /\.provider-picker\.open\s+\.provider-picker-panel\.is-fixed-floating\b/)
   assert.ok(

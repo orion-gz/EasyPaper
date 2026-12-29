@@ -145,6 +145,18 @@ test('workspaceTabs.js mounts sliding indicators on sibling track, filters drop 
   assert.match(renderBlock, /leftTabIndicator\?\.sync\(enterNew\s*&&\s*!skipFlip\)/)
   assert.match(renderBlock, /rightTabIndicator\?\.sync\(enterNew\s*&&\s*!skipFlip\)/)
 
+  // patchTabsInPlace refreshes localized aria-labels on both close and status elements
+  const patchMatch = renderBlock.match(/const patchTabsInPlace\s*=\s*\([^)]*\)\s*=>\s*\{[\s\S]*?\n\s{4}\}/)
+  assert.ok(patchMatch, 'expected patchTabsInPlace helper in render()')
+  assert.match(
+    patchMatch[0],
+    /closeBtn\.setAttribute\('aria-label',\s*t\('navigation:tabs\.close',\s*\{\s*title:\s*title\(tab\)\s*\}\)\)/,
+  )
+  assert.match(
+    patchMatch[0],
+    /const statusEl = el\.querySelector\('\.workspace-tab-status'\)[\s\S]*if\s*\(statusEl\s*&&\s*tab\.status\)\s*\{[\s\S]*statusEl\.setAttribute\('aria-label',[\s\S]*navigation:tabs\.busy[\s\S]*navigation:tabs\.complete[\s\S]*navigation:tabs\.error/,
+  )
+
   // Alt+Arrow keyboard reorder sets suppressNextTabFlip around store.reorderTabs
   assert.match(
     source,

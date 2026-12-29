@@ -384,8 +384,7 @@ input[type="radio"] {
 .rg-settings-popover:not(.hidden),
 .rg-search-dropdown:not(.hidden),
 .p2c-paper-dropdown:not(.hidden),
-.wb-board-dropdown:not(.hidden),
-.wb-views-popover:not(.hidden) {
+.wb-board-dropdown:not(.hidden) {
   animation: ui-popover-in 190ms var(--ease-out-expo);
 }
 
@@ -396,6 +395,7 @@ input[type="radio"] {
 
 /* Upward popovers & floating reader notices */
 .custom-select-picker.open-upward.open .provider-picker-panel,
+.wb-views-popover:not(.hidden),
 #reader-return:not([hidden]),
 #reader-resume-notice:not([hidden]) {
   animation: ui-popover-in-up 190ms var(--ease-out-expo);

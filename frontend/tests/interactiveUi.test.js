@@ -147,6 +147,37 @@ test('measureBoundsInContainer returns transform-proof offset bounds for direct 
     w: 80,
     h: 28,
   })
+
+  // Intermediate offsetParent clientLeft/clientTop borders are accumulated (excluding container & target borders).
+  const borderedContainer = {
+    clientLeft: 5,
+    clientTop: 5,
+    getBoundingClientRect() {
+      throw new Error('should not call getBoundingClientRect when offsetParent reaches container')
+    },
+  }
+  const borderedGroup = {
+    offsetLeft: 10,
+    offsetTop: 40,
+    clientLeft: 2,
+    clientTop: 1,
+    offsetParent: borderedContainer,
+  }
+  const groupedTarget = {
+    offsetLeft: 6,
+    offsetTop: 8,
+    clientLeft: 3,
+    clientTop: 3,
+    offsetWidth: 120,
+    offsetHeight: 32,
+    offsetParent: borderedGroup,
+  }
+  assert.deepEqual(measureBoundsInContainer(borderedContainer, groupedTarget), {
+    x: 18,
+    y: 49,
+    w: 120,
+    h: 32,
+  })
 })
 
 test('measureBoundsInContainer falls back to zoom-normalized getBoundingClientRect when offsetParent misses container', () => {
@@ -690,12 +721,17 @@ test('bindSlidingIndicator supports external indicatorHost without mutating cont
 
   const rafQueue = []
   let disconnected = false
+  let mutationCallback = null
   withStubbedGlobals({
     HTMLElement: MockHTMLElement,
     window: makeMockWindow({ reducedMotion: false }),
     document: doc,
     requestAnimationFrame: cb => { rafQueue.push(cb); return rafQueue.length },
-    MutationObserver: class { observe() {} disconnect() { disconnected = true } },
+    MutationObserver: class {
+      constructor(cb) { mutationCallback = cb }
+      observe() {}
+      disconnect() { disconnected = true }
+    },
     ResizeObserver: class { observe() {} disconnect() {} },
   }, () => {
     const handle = bindSlidingIndicator(list, {
@@ -714,10 +750,12 @@ test('bindSlidingIndicator supports external indicatorHost without mutating cont
     assert.equal(indicator.className, 'ui-sliding-indicator ui-sliding-tab')
     assert.equal(list._listeners.get('scroll')?.options?.passive, true)
 
-    // Initial sync aligns host to list and places 2px bar along bottom edge with 8px inset
+    // Initial sync aligns host to list (with RTL-safe right/bottom reset) and places 2px bar along bottom edge with 8px inset
     rafQueue.shift()()
     assert.equal(host.style.left, '6px')
     assert.equal(host.style.top, '0px')
+    assert.equal(host.style.right, 'auto')
+    assert.equal(host.style.bottom, 'auto')
     assert.equal(host.style.width, '280px')
     assert.equal(host.style.height, '47px')
     assert.equal(indicator.style.width, '124px')
@@ -750,13 +788,54 @@ test('bindSlidingIndicator supports external indicatorHost without mutating cont
     assert.match(animateCalls[0].keyframes[0].transform, /^translate3d\(108px, 38px, 0\) scale\(/)
     assert.equal(animateCalls[0].keyframes[1].transform, 'translate3d(252px, 38px, 0) scale(1, 1)')
 
+    // Redundant sync(true) and queued MutationObserver callback for the same target must NOT cancel the in-flight WAAPI animation
+    handle.sync(true)
+    assert.equal(animateCalls.length, 1)
+    assert.equal(animateCalls[0].cancelled, false)
+    assert.equal(typeof mutationCallback, 'function')
+    mutationCallback([{ target: tab2, addedNodes: [] }])
+    assert.equal(animateCalls.length, 1)
+    assert.equal(animateCalls[0].cancelled, false)
+
+    // Explicit sync(false) cancels the in-flight WAAPI animation and snaps immediately
+    handle.sync(false)
+    assert.equal(animateCalls[0].cancelled, true)
+    assert.equal(indicator.style.transform, 'translate3d(252px, 38px, 0)')
+
     // Scrolling list cancels any in-flight WAAPI indicator animation and shifts immediately
     tab2.classList.remove('active')
     tab.classList.add('active')
+    handle.sync(true)
+    assert.equal(animateCalls.length, 2)
+    assert.equal(animateCalls[1].cancelled, false)
     list.scrollLeft = 40
     list.dispatch('scroll')
-    assert.equal(animateCalls[0].cancelled, true)
+    assert.equal(animateCalls[1].cancelled, true)
     assert.equal(indicator.style.transform, 'translate3d(68px, 38px, 0)')
+
+    // Hiding active control (removing .active, collapsing offsetWidth, or zero measured bounds) and reappearing restores opacity === '1'
+    tab.classList.remove('active')
+    handle.sync(true)
+    assert.equal(indicator.style.opacity, '0')
+    tab.classList.add('active')
+    handle.sync(true)
+    assert.equal(indicator.style.opacity, '1')
+
+    tab.offsetWidth = 0
+    handle.sync(true)
+    assert.equal(indicator.style.opacity, '0')
+    tab.offsetWidth = 140
+    handle.sync(true)
+    assert.equal(indicator.style.opacity, '1')
+
+    tab.offsetParent = null
+    tab.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 })
+    list.getBoundingClientRect = () => ({ left: 0, top: 0, width: 280, height: 47 })
+    handle.sync(true)
+    assert.equal(indicator.style.opacity, '0')
+    tab.offsetParent = list
+    handle.sync(true)
+    assert.equal(indicator.style.opacity, '1')
 
     // Editorial mode moves the 2px bar to the top edge of the active tab
     doc.body.dataset.uiStyle = 'editorial'

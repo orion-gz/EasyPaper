@@ -349,6 +349,68 @@ test('immediate close, reduced motion, non-browser env, already-hidden, and dest
   assert.equal(root6.classList.contains('is-closing'), false)
 })
 
+test('fallback timer ignores paused or unrelated animations and caps retries on stuck running animations', () => {
+  // Paused exit animation does NOT defer fallback (finalizes on first fallback tick)
+  const pausedRoot = createFakeRoot({ hidden: true })
+  pausedRoot.getAnimations = () => [{ animationName: 'ui-slide-out-right', playState: 'paused' }]
+  const pausedTimers = createFakeTimers()
+  const pausedCtrl = createPanelVisibilityController({
+    root: pausedRoot,
+    reducedMotion: () => false,
+    canAnimate: () => true,
+    setTimer: pausedTimers.setTimer,
+    clearTimer: pausedTimers.clearTimer,
+  })
+  pausedCtrl.setOpen(true)
+  pausedCtrl.setOpen(false)
+  pausedTimers.runAll()
+  assert.equal(pausedRoot.hidden, true)
+  assert.equal(pausedRoot.classList.contains('is-closing'), false)
+  assert.equal(pausedTimers.scheduled.size, 0)
+
+  // Unrelated running animation targeting root does NOT defer fallback
+  const unrelatedRoot = createFakeRoot({ hidden: true })
+  unrelatedRoot.getAnimations = () => [{ animationName: 'other-anim', effect: { target: unrelatedRoot }, playState: 'running' }]
+  const unrelatedTimers = createFakeTimers()
+  const unrelatedCtrl = createPanelVisibilityController({
+    root: unrelatedRoot,
+    reducedMotion: () => false,
+    canAnimate: () => true,
+    setTimer: unrelatedTimers.setTimer,
+    clearTimer: unrelatedTimers.clearTimer,
+  })
+  unrelatedCtrl.setOpen(true)
+  unrelatedCtrl.setOpen(false)
+  unrelatedTimers.runAll()
+  assert.equal(unrelatedRoot.hidden, true)
+  assert.equal(unrelatedRoot.classList.contains('is-closing'), false)
+  assert.equal(unrelatedTimers.scheduled.size, 0)
+
+  // Persistently running exit animation defers up to 4 retries, then deterministically finalizes
+  const stuckRoot = createFakeRoot({ hidden: true })
+  stuckRoot.getAnimations = () => [{ animationName: 'ui-slide-out-right', playState: 'running' }]
+  const stuckTimers = createFakeTimers()
+  const stuckCtrl = createPanelVisibilityController({
+    root: stuckRoot,
+    reducedMotion: () => false,
+    canAnimate: () => true,
+    setTimer: stuckTimers.setTimer,
+    clearTimer: stuckTimers.clearTimer,
+  })
+  stuckCtrl.setOpen(true)
+  stuckCtrl.setOpen(false)
+  for (let i = 0; i < 4; i += 1) {
+    stuckTimers.runAll()
+    assert.equal(stuckRoot.hidden, false, `expected deferral on retry ${i + 1}`)
+    assert.equal(stuckRoot.classList.contains('is-closing'), true)
+    assert.equal(stuckTimers.scheduled.size, 1)
+  }
+  stuckTimers.runAll()
+  assert.equal(stuckRoot.hidden, true)
+  assert.equal(stuckRoot.classList.contains('is-closing'), false)
+  assert.equal(stuckTimers.scheduled.size, 0)
+})
+
 test('ai-panel.css defines compositor-only slide transitions, no margin-right transition, popover/list reveals, and reduced-motion fallbacks', () => {
   const css = readFrontend('src/styles/ai-panel.css')
 

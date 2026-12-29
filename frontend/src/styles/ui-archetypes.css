@@ -148,7 +148,7 @@ kbd {
   box-shadow: var(--surface-hairline);
 }
 
-/* ── Shared GSAP Flip Sliding Indicator ── */
+/* ── Shared WAAPI FLIP Sliding Indicator ── */
 .ui-sliding-host {
   position: relative;
   isolation: isolate;

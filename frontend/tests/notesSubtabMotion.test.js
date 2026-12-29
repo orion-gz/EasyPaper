@@ -107,13 +107,14 @@ test('notesPage.js preserves .notes-tabs across subtab switches, reveals .notes-
   assert.match(favHandler, /svg/)
 })
 
-test('documentWorkspaceRuntime.js checks panel change and triggers directional reveal on list', () => {
+test('documentWorkspaceRuntime.js pauses auto-animate on panel swap and guards directional reveal with !restoring', () => {
   const source = readFileSync(runtimePath, 'utf8')
 
   const interactiveImport = source.match(/import\s*\{([^}]+)\}\s*from\s*'\.\/interactiveUi\.js'/)
   assert.ok(interactiveImport, 'expected interactiveUi.js import in documentWorkspaceRuntime.js')
   assert.match(interactiveImport[1], /\banimateDirectionalReveal\b/)
   assert.match(interactiveImport[1], /\benableAutoAnimate\b/)
+  assert.match(interactiveImport[1], /\bwithoutAutoAnimate\b/)
   assert.match(interactiveImport[1], /\bbindSlidingIndicator\b/)
 
   const setPanelMatch = source.match(/function setPanel\(next\)\s*\{[\s\S]*?\n\s{2}\}/)
@@ -121,14 +122,16 @@ test('documentWorkspaceRuntime.js checks panel change and triggers directional r
   const setPanelBlock = setPanelMatch[0]
   const changedDeclPos = setPanelBlock.search(/const changed\s*=\s*(?:panel\s*!==\s*next|next\s*!==\s*panel)/)
   const assignPos = setPanelBlock.indexOf('panel = next')
-  const showPos = setPanelBlock.indexOf('showResources()')
+  const withoutPos = setPanelBlock.indexOf('withoutAutoAnimate(list, showResources)')
   const revealPos = setPanelBlock.indexOf('animateDirectionalReveal(list')
 
   assert.ok(changedDeclPos !== -1, 'expected changed check before mutating panel')
   assert.ok(changedDeclPos < assignPos, 'changed check must happen before panel = next')
-  assert.ok(showPos < revealPos, 'animateDirectionalReveal must run after showResources()')
+  assert.ok(withoutPos !== -1, 'expected withoutAutoAnimate(list, showResources) on panel change')
+  assert.match(setPanelBlock, /if\s*\(changed\)\s*withoutAutoAnimate\(list,\s*showResources\)\s*\r?\n\s*else\s*showResources\(\)/)
+  assert.ok(withoutPos < revealPos, 'animateDirectionalReveal must run after withoutAutoAnimate(list, showResources)')
   assert.match(
     setPanelBlock,
-    /if\s*\(changed\)\s*\{?[\s\S]*animateDirectionalReveal\(list,\s*\{[\s\S]*direction:\s*next\s*===\s*'annotations'\s*\?\s*1\s*:\s*-1[\s\S]*axis:\s*'x'[\s\S]*distance:\s*10[\s\S]*duration:\s*200[\s\S]*\}\)/,
+    /if\s*\(changed\s*&&\s*!restoring\)\s*\{?[\s\S]*animateDirectionalReveal\(list,\s*\{[\s\S]*direction:\s*next\s*===\s*'annotations'\s*\?\s*1\s*:\s*-1[\s\S]*axis:\s*'x'[\s\S]*distance:\s*10[\s\S]*duration:\s*200[\s\S]*\}\)/,
   )
 })

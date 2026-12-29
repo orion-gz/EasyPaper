@@ -3,7 +3,7 @@ import { createReadingTrail } from './readingTrail.js'
 import { readerFeatureEnabled, onReaderPreferences } from './readerPreferences.js'
 import { applyTheme, THEME_TOKEN_NAMES } from './themes/themeEngine.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
-import { enableAutoAnimate, bindSlidingIndicator, animateDirectionalReveal } from './interactiveUi.js'
+import { enableAutoAnimate, withoutAutoAnimate, bindSlidingIndicator, animateDirectionalReveal } from './interactiveUi.js'
 import { installReaderTools } from './documentReaderTools.js'
 import { sanitizeReading } from './workspaceTabsStore.js'
 import { normalizeMemoColor, renderMemoMarkdownHtml } from './memoMarkdown.js'
@@ -230,8 +230,9 @@ export function installDocumentRuntime(adapter) {
       button.setAttribute('aria-selected', String(button.dataset.panel === panel))
       button.tabIndex = button.dataset.panel === panel ? 0 : -1
     })
-    showResources()
-    if (changed) {
+    if (changed) withoutAutoAnimate(list, showResources)
+    else showResources()
+    if (changed && !restoring) {
       animateDirectionalReveal(list, {
         direction: next === 'annotations' ? 1 : -1,
         axis: 'x',

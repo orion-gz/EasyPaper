@@ -865,8 +865,13 @@ export function createWorkspaceTabs(adapter) {
           btn.setAttribute('aria-selected', String(isActive))
           btn.tabIndex = isActive ? 0 : -1
         }
+        const statusEl = el.querySelector('.workspace-tab-status')
+        if (statusEl && tab.status) {
+          statusEl.setAttribute('aria-label', { busy: t('navigation:tabs.busy'), complete: t('navigation:tabs.complete'), error: t('navigation:tabs.error') }[tab.status])
+        }
         const closeBtn = el.querySelector('.workspace-tab-close')
         if (closeBtn) {
+          closeBtn.setAttribute('aria-label', t('navigation:tabs.close', { title: title(tab) }))
           if (isActive) closeBtn.setAttribute('aria-keyshortcuts', 'Control+W Meta+W')
           else closeBtn.removeAttribute('aria-keyshortcuts')
         }

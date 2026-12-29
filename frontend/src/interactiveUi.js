@@ -111,6 +111,10 @@ export function measureBoundsInContainer(container, target) {
     x += Number(node.offsetLeft) || 0
     y += Number(node.offsetTop) || 0
     node = node.offsetParent
+    if (node && node !== container) {
+      x += Number(node.clientLeft) || 0
+      y += Number(node.clientTop) || 0
+    }
     hops += 1
   }
   if (node === container && target.offsetWidth > 0) {
@@ -228,7 +232,7 @@ function findActiveControl(container, itemSelector, activePredicate) {
 }
 
 /**
- * Binds a shared-element GSAP Flip sliding indicator pill or underline to a tab/segment bar.
+ * Binds a shared-element WAAPI FLIP sliding indicator pill or underline to a tab/segment bar.
  * Resilient to innerHTML re-renders by tracking previous bounds and re-attaching the indicator.
  */
 export function bindSlidingIndicator(container, {
@@ -258,7 +262,6 @@ export function bindSlidingIndicator(container, {
   mountHost.prepend(indicator)
 
   let initialized = false
-  let lastBounds = null
   let lastVisualRect = null
   let activeAnim = null
   let syncing = false
@@ -276,6 +279,8 @@ export function bindSlidingIndicator(container, {
     if (container.offsetParent && container.offsetParent === indicatorHost.offsetParent) {
       indicatorHost.style.left = `${container.offsetLeft + (container.clientLeft || 0)}px`
       indicatorHost.style.top = `${container.offsetTop + (container.clientTop || 0)}px`
+      indicatorHost.style.right = 'auto'
+      indicatorHost.style.bottom = 'auto'
       indicatorHost.style.width = `${container.clientWidth}px`
       indicatorHost.style.height = `${container.clientHeight}px`
     }
@@ -310,7 +315,8 @@ export function bindSlidingIndicator(container, {
     if (syncing) return
     syncing = true
     try {
-      if (indicator.parentElement !== mountHost) {
+      const reattached = indicator.parentElement !== mountHost
+      if (reattached) {
         mountHost.prepend(indicator)
       }
       alignExternalHost()
@@ -318,7 +324,6 @@ export function bindSlidingIndicator(container, {
       if (!target) {
         cancelActiveAnim()
         indicator.style.opacity = '0'
-        lastBounds = null
         lastVisualRect = null
         return
       }
@@ -326,6 +331,7 @@ export function bindSlidingIndicator(container, {
       if (!rawBounds || !rawBounds.w) {
         cancelActiveAnim()
         indicator.style.opacity = '0'
+        lastVisualRect = null
         return
       }
       const nextBounds = isExternalHost
@@ -347,6 +353,10 @@ export function bindSlidingIndicator(container, {
       )
       const prevRect = lastVisualRect
       const canAnimate = initialized && shouldAnimate && !prefersReducedMotion() && moved
+
+      if (initialized && shouldAnimate && !reattached && lastVisualRect && !moved) {
+        return
+      }
 
       cancelActiveAnim()
       applyVisualRect(nextRect)
@@ -386,26 +396,29 @@ export function bindSlidingIndicator(container, {
       }
 
       initialized = true
-      lastBounds = nextBounds
       lastVisualRect = nextRect
     } finally {
       syncing = false
     }
   }
 
-  const mutationObserver = new MutationObserver(mutations => {
-    const relevant = mutations.some(m => m.target !== indicator && !(m.addedNodes.length === 1 && m.addedNodes[0] === indicator))
-    if (relevant) sync(true)
-  })
-  mutationObserver.observe(container, {
+  const mutationObserver = typeof MutationObserver === 'function'
+    ? new MutationObserver(mutations => {
+        const relevant = mutations.some(m => m.target !== indicator && !(m.addedNodes.length === 1 && m.addedNodes[0] === indicator))
+        if (relevant) sync(true)
+      })
+    : null
+  mutationObserver?.observe(container, {
     subtree: true,
     childList: true,
     attributes: true,
     attributeFilter: ['class', 'aria-selected', 'aria-pressed', 'hidden'],
   })
 
-  const resizeObserver = new ResizeObserver(() => sync(false))
-  resizeObserver.observe(container)
+  const resizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => sync(false))
+    : null
+  resizeObserver?.observe(container)
 
   const onScroll = () => {
     cancelActiveAnim()
@@ -415,14 +428,18 @@ export function bindSlidingIndicator(container, {
     container.addEventListener('scroll', onScroll, { passive: true })
   }
 
-  requestAnimationFrame(() => sync(false))
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => sync(false))
+  } else {
+    sync(false)
+  }
 
   const handle = {
     sync,
     destroy() {
       cancelActiveAnim()
-      mutationObserver.disconnect()
-      resizeObserver.disconnect()
+      mutationObserver?.disconnect()
+      resizeObserver?.disconnect()
       if (isExternalHost) {
         container.removeEventListener('scroll', onScroll)
       }
