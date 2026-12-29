@@ -76,7 +76,7 @@ test('workspace-tabs.css defines 2px sliding accent bar, preserves active tab ba
   // Preserve .workspace-tab.active background-color (including themes.css --topbar-selected) with 180ms transition
   assert.match(
     css,
-    /\.workspace-tab\s*\{[\s\S]*transition:\s*background-color 180ms ease,\s*border-color 180ms ease,\s*color 180ms ease;/,
+    /\.workspace-tab\s*\{[\s\S]*transition:\s*background-color 180ms ease,\s*border-color 180ms ease,\s*color 180ms ease,\s*box-shadow 180ms ease;/,
   )
   assert.match(css, /\.workspace-tab\.active\s*\{[^}]*background:\s*var\(--bg-surface\);/)
   assert.doesNotMatch(css, /\.workspace-tab-list\.ui-sliding-host\s+\.workspace-tab\.active/)

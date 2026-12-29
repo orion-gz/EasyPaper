@@ -827,27 +827,84 @@ export function createWorkspaceTabs(adapter) {
     const runTabRebuild = (list, rebuildFn) => (
       skipFlip ? rebuildFn() : flipChildrenMove(list, rebuildFn, tabFlipOptions)
     )
+    const canPatchTabsInPlace = (list, tabs, indexOffset) => {
+      if (list.children.length !== tabs.length) return false
+      for (let i = 0; i < tabs.length; i += 1) {
+        const el = list.children[i]
+        const tab = tabs[i]
+        if (!el?.matches?.('.workspace-tab') || el.dataset.tabId !== tab.id) return false
+        const expectedClose = !isMinimalUi() || tab.id !== 'page:library'
+        if (Boolean(el.querySelector('.workspace-tab-close')) !== expectedClose) return false
+        const statusEl = el.querySelector('.workspace-tab-status')
+        if (statusEl ? !(tab.status && statusEl.classList.contains(tab.status)) : Boolean(tab.status)) return false
+        const titleEl = el.querySelector('.workspace-tab-title')
+        if (titleEl && titleEl.textContent !== title(tab)) return false
+        const expectedShortcut = (indexOffset + i) < 9 ? `Control+${indexOffset + i + 1} Meta+${indexOffset + i + 1}` : null
+        const btn = el.querySelector('[role="tab"]')
+        if (!btn || (btn.getAttribute('aria-keyshortcuts') || null) !== expectedShortcut) return false
+      }
+      return true
+    }
+    const patchTabsInPlace = (list, tabs, currentSplitState) => {
+      for (let i = 0; i < tabs.length; i += 1) {
+        const el = list.children[i]
+        const tab = tabs[i]
+        const groupSide = currentSplitState ? store.getGroupOf(tab.id) : null
+        const paneSide = currentSplitState ? store.getPaneOf(tab.id) : null
+        const isActive = tab.id === store.activeTabId
+        const isPaneActive = Boolean(paneSide)
+        el.classList.toggle('active', isActive)
+        el.classList.toggle('pane-active', isPaneActive)
+        el.classList.toggle('split-companion', isPaneActive && !isActive)
+        if (groupSide) el.dataset.splitGroup = groupSide
+        else delete el.dataset.splitGroup
+        if (paneSide) el.dataset.splitSide = paneSide
+        else delete el.dataset.splitSide
+        const btn = el.querySelector('[role="tab"]')
+        if (btn) {
+          btn.setAttribute('aria-selected', String(isActive))
+          btn.tabIndex = isActive ? 0 : -1
+        }
+        const closeBtn = el.querySelector('.workspace-tab-close')
+        if (closeBtn) {
+          if (isActive) closeBtn.setAttribute('aria-keyshortcuts', 'Control+W Meta+W')
+          else closeBtn.removeAttribute('aria-keyshortcuts')
+        }
+      }
+    }
     if (currentSplit) {
       const leftTabs = store.getGroupTabs('left')
       const rightTabs = store.getGroupTabs('right')
-      runTabRebuild(leftGroup.list, () => {
-        leftGroup.list.replaceChildren()
-        leftTabs.forEach((tab, index) => leftGroup.list.append(createTabItem(tab, index, currentSplit)))
-        if (leftGroup.list.scrollLeft !== leftScroll) leftGroup.list.scrollLeft = leftScroll
-      })
-      runTabRebuild(rightGroup.list, () => {
-        rightGroup.list.replaceChildren()
-        rightTabs.forEach((tab, index) => rightGroup.list.append(createTabItem(tab, leftTabs.length + index, currentSplit)))
-        if (rightGroup.list.scrollLeft !== rightScroll) rightGroup.list.scrollLeft = rightScroll
-      })
+      if (enterNew && canPatchTabsInPlace(leftGroup.list, leftTabs, 0)) {
+        patchTabsInPlace(leftGroup.list, leftTabs, currentSplit)
+      } else {
+        runTabRebuild(leftGroup.list, () => {
+          leftGroup.list.replaceChildren()
+          leftTabs.forEach((tab, index) => leftGroup.list.append(createTabItem(tab, index, currentSplit)))
+          if (leftGroup.list.scrollLeft !== leftScroll) leftGroup.list.scrollLeft = leftScroll
+        })
+      }
+      if (enterNew && canPatchTabsInPlace(rightGroup.list, rightTabs, leftTabs.length)) {
+        patchTabsInPlace(rightGroup.list, rightTabs, currentSplit)
+      } else {
+        runTabRebuild(rightGroup.list, () => {
+          rightGroup.list.replaceChildren()
+          rightTabs.forEach((tab, index) => rightGroup.list.append(createTabItem(tab, leftTabs.length + index, currentSplit)))
+          if (rightGroup.list.scrollLeft !== rightScroll) rightGroup.list.scrollLeft = rightScroll
+        })
+      }
     } else {
-      runTabRebuild(leftGroup.list, () => {
-        leftGroup.list.replaceChildren()
-        for (const [index, tab] of store.visibleTabs.entries()) {
-          leftGroup.list.append(createTabItem(tab, index, null))
-        }
-        if (leftGroup.list.scrollLeft !== leftScroll) leftGroup.list.scrollLeft = leftScroll
-      })
+      if (enterNew && canPatchTabsInPlace(leftGroup.list, store.visibleTabs, 0)) {
+        patchTabsInPlace(leftGroup.list, store.visibleTabs, null)
+      } else {
+        runTabRebuild(leftGroup.list, () => {
+          leftGroup.list.replaceChildren()
+          for (const [index, tab] of store.visibleTabs.entries()) {
+            leftGroup.list.append(createTabItem(tab, index, null))
+          }
+          if (leftGroup.list.scrollLeft !== leftScroll) leftGroup.list.scrollLeft = leftScroll
+        })
+      }
       rightGroup.list.replaceChildren()
       if (rightGroup.list.scrollLeft !== rightScroll) rightGroup.list.scrollLeft = rightScroll
     }

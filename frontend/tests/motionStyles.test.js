@@ -165,7 +165,10 @@ test('motion.css defines all 11 required compositor-only keyframes ending with t
   for (const name of REQUIRED_KEYFRAMES) {
     assert.ok(frames.has(name), `missing @keyframes ${name}`)
   }
+  assert.ok(frames.has('ui-drawer-in-right'), 'missing @keyframes ui-drawer-in-right')
   assert.ok(frames.has('ui-fade-reduced'), 'missing @keyframes ui-fade-reduced')
+  assert.ok(frames.has('ui-fade-reduced-surface'), 'missing @keyframes ui-fade-reduced-surface')
+  assert.ok(frames.has('ui-fade-out-reduced'), 'missing @keyframes ui-fade-out-reduced')
 
   const forbiddenPropRe = /^(width|height|max-width|max-height|min-width|min-height|margin|margin-\w+|padding|padding-\w+|top|left|right|bottom|inset|flex|gap)$/i
   const allowedPropRe = /^(opacity|transform)$/i
@@ -459,10 +462,15 @@ test('shell.css defines sidebar sliding pill, theme override, expo transition, s
     reducedSidebarRules.some((rule) => /transition\s*:\s*none\s*;/.test(rule.body)),
     'shell.css reduced-motion must disable .app-sidebar width transition',
   )
+  const reducedNavRules = extractRuleBodies(reduced, /\.sidebar-nav-icon/)
+  assert.ok(
+    reducedNavRules.some((rule) => /transition-duration\s*:\s*110ms\s*;/.test(rule.body)),
+    'shell.css reduced-motion must shorten .sidebar-nav-icon transition-duration to 110ms',
+  )
   const reducedPageRules = extractRuleBodies(reduced, /^body:not\(\.has-tab-workspace\)\s+\.workspace-page\.active$/)
   assert.ok(
-    reducedPageRules.some((rule) => /animation\s*:\s*ui-fade-reduced\s+110ms\s+ease-out\s*;/.test(rule.body)),
-    'shell.css reduced-motion must degrade body:not(.has-tab-workspace) .workspace-page.active to ui-fade-reduced 110ms ease-out',
+    reducedPageRules.some((rule) => /animation\s*:\s*ui-fade-reduced-surface\s+110ms\s+ease-out\s*;/.test(rule.body)),
+    'shell.css reduced-motion must degrade body:not(.has-tab-workspace) .workspace-page.active to ui-fade-reduced-surface 110ms ease-out',
   )
 })
 

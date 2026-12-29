@@ -254,7 +254,7 @@ test('immediate close, reduced motion, non-browser env, already-hidden, and dest
   assert.equal(root1.classList.contains('is-closing'), false)
   assert.equal(root1.listenerCount('animationend'), 0)
 
-  // reducedMotion: true
+  // reducedMotion: true uses 110ms opacity-only close animation (no translation) and hides via animationend or 140ms fallback
   const root2 = createFakeRoot({ hidden: true })
   const timers2 = createFakeTimers()
   const ctrl2 = createPanelVisibilityController({
@@ -266,9 +266,13 @@ test('immediate close, reduced motion, non-browser env, already-hidden, and dest
   })
   ctrl2.setOpen(true)
   ctrl2.setOpen(false)
+  assert.equal(root2.hidden, false)
+  assert.equal(root2.classList.contains('is-closing'), true)
+  assert.equal(timers2.scheduled.size, 1)
+  assert.equal([...timers2.scheduled.values()][0].ms, 140)
+  timers2.runAll()
   assert.equal(root2.hidden, true)
   assert.equal(root2.classList.contains('is-closing'), false)
-  assert.equal(timers2.scheduled.size, 0)
 
   // canAnimate: false (non-browser / no matchMedia)
   const root3 = createFakeRoot({ hidden: true })
@@ -352,7 +356,7 @@ test('ai-panel.css defines compositor-only slide transitions, no margin-right tr
   assert.ok(enterRules.length > 0, 'missing .ai-panel:not([hidden]):not(.ai-panel--inline) rule')
   assert.match(
     enterRules[0].body,
-    /animation\s*:\s*ui-slide-in-right\s+var\(--dur-smooth,\s*260ms\)\s+var\(--ease-out-expo,\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)\)/,
+    /animation\s*:\s*ui-drawer-in-right\s+var\(--dur-smooth,\s*260ms\)\s+var\(--ease-out-expo,\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)\)/,
   )
 
   const shadowRules = extractRuleBodies(css, /^\.ai-panel:not\(\.ai-panel--inline\)$/)
@@ -393,8 +397,8 @@ test('ai-panel.css defines compositor-only slide transitions, no margin-right tr
   )
   const reducedClosing = extractRuleBodies(reduced, /^\.ai-panel\.is-closing:not\(\.ai-panel--inline\)$/)
   assert.ok(
-    reducedClosing.some((r) => /animation\s*:\s*none\s*;/.test(r.body)),
-    'reduced-motion must disable .ai-panel.is-closing animation',
+    reducedClosing.some((r) => /animation\s*:\s*ui-fade-out-reduced\s+110ms\s+ease-out\s+forwards\s*;/.test(r.body)),
+    'reduced-motion must degrade .ai-panel.is-closing to 110ms opacity-only fade-out',
   )
 })
 

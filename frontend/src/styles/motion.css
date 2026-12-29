@@ -11,7 +11,7 @@
 /* ── 1. Global Compositor-Only Keyframes ── */
 @keyframes ui-panel-reveal {
   from {
-    opacity: 0;
+    opacity: 0.9;
     transform: translateY(10px);
   }
   to {
@@ -22,7 +22,7 @@
 
 @keyframes ui-panel-reveal-subtle {
   from {
-    opacity: 0;
+    opacity: 0.9;
     transform: translateY(4px);
   }
   to {
@@ -84,12 +84,26 @@
   }
 }
 
-@keyframes ui-slide-out-right {
+@keyframes ui-drawer-in-right {
   from {
+    opacity: 0.92;
+    transform: translate3d(calc(100% + 4px), 0, 0);
+  }
+  to {
     opacity: 1;
     transform: none;
   }
-  to {
+}
+
+@keyframes ui-slide-out-right {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+  85% {
+    opacity: 0.96;
+  }
+  100% {
     opacity: 0;
     transform: translate3d(100%, 0, 0);
   }
@@ -138,6 +152,24 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes ui-fade-reduced-surface {
+  from {
+    opacity: 0.92;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-fade-out-reduced {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 
@@ -414,7 +446,10 @@ input[type="radio"] {
   .lib-detail-panel-section:not(.hidden),
   .document-workspace-runtime #outline-content:not([hidden]),
   .document-workspace-runtime .document-thumbnails:not([hidden]),
-  .document-workspace-runtime #related-references-panel:not([hidden]),
+  .document-workspace-runtime #related-references-panel:not([hidden]) {
+    animation: ui-fade-reduced-surface 110ms ease-out !important;
+  }
+
   .lib-detail-more-menu:not(.hidden),
   .provider-picker.open .provider-picker-panel,
   .library-context-menu:not(.hidden),

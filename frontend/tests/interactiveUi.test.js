@@ -208,7 +208,7 @@ test('animateDirectionalReveal animates directionally, cancels prior animation, 
     assert.ok(first)
     assert.equal(first.keyframes[0].transform, 'translate3d(16px, 0, 0)')
     assert.equal(first.keyframes[1].transform, 'translate3d(0, 0, 0)')
-    assert.equal(first.keyframes[0].opacity, 0)
+    assert.equal(first.keyframes[0].opacity, 0.9)
     assert.equal(first.keyframes[1].opacity, 1)
     assert.equal(first.options.duration, 240)
     assert.equal(first.options.fill, 'none')
@@ -232,7 +232,7 @@ test('animateDirectionalReveal animates directionally, cancels prior animation, 
   withStubbedGlobals({ window: makeMockWindow({ reducedMotion: true }) }, () => {
     const el = makeAnimatableElement()
     const anim = animateDirectionalReveal(el, { direction: 1 })
-    assert.deepEqual(anim.keyframes, [{ opacity: 0.35 }, { opacity: 1 }])
+    assert.deepEqual(anim.keyframes, [{ opacity: 0.92 }, { opacity: 1 }])
     assert.equal(anim.options.duration, 110)
     assert.equal(anim.options.fill, 'none')
   })
@@ -722,11 +722,40 @@ test('bindSlidingIndicator supports external indicatorHost without mutating cont
     assert.equal(host.style.height, '47px')
     assert.equal(indicator.style.width, '124px')
     assert.equal(indicator.style.height, '2px')
+    assert.equal(indicator.style.transformOrigin, '0 0')
     assert.equal(indicator.style.transform, 'translate3d(108px, 38px, 0)')
 
-    // Scrolling list shifts indicator left by scrollLeft without animating
+    // Moving to a second tab runs compositor WAAPI FLIP from previous rect to next rect
+    const animateCalls = []
+    indicator.animate = (keyframes, options) => {
+      const anim = { keyframes, options, cancelled: false, cancel() { this.cancelled = true } }
+      animateCalls.push(anim)
+      return anim
+    }
+    const tab2 = new MockHTMLElement('div')
+    tab2.classList.add('workspace-tab', 'active')
+    tab2.offsetParent = list
+    tab2.offsetLeft = 244
+    tab2.offsetTop = 6
+    tab2.offsetWidth = 100
+    tab2.offsetHeight = 34
+    tab.classList.remove('active')
+    list.children.push(tab2)
+    tab2.parentElement = list
+    handle.sync(true)
+    assert.equal(animateCalls.length, 1)
+    assert.equal(animateCalls[0].options.duration, 260)
+    assert.equal(animateCalls[0].options.easing, 'cubic-bezier(0.16, 1, 0.3, 1)')
+    assert.equal(animateCalls[0].options.fill, 'none')
+    assert.match(animateCalls[0].keyframes[0].transform, /^translate3d\(108px, 38px, 0\) scale\(/)
+    assert.equal(animateCalls[0].keyframes[1].transform, 'translate3d(252px, 38px, 0) scale(1, 1)')
+
+    // Scrolling list cancels any in-flight WAAPI indicator animation and shifts immediately
+    tab2.classList.remove('active')
+    tab.classList.add('active')
     list.scrollLeft = 40
     list.dispatch('scroll')
+    assert.equal(animateCalls[0].cancelled, true)
     assert.equal(indicator.style.transform, 'translate3d(68px, 38px, 0)')
 
     // Editorial mode moves the 2px bar to the top edge of the active tab

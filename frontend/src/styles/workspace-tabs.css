@@ -22,7 +22,7 @@ body.has-tab-workspace, body.document-workspace-runtime { --topbar-h: 48px; }
 .workspace-tab-controls { display: flex; align-items: center; min-width: 0; flex: 1; position: relative; height: 100%; gap: 4px; }
 .workspace-tab-list, .workspace-tab-strip { display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; height: 100%; padding: 6px 2px; position: relative; }
 .workspace-tab-list::-webkit-scrollbar, .workspace-tab-strip::-webkit-scrollbar { display: none; }
-.workspace-tab { display: flex; align-items: center; flex: 0 0 auto; max-width: 236px; min-width: 124px; height: 34px; border: 1px solid transparent; border-radius: var(--radius-md); padding: 0 6px 0 10px; position: relative; transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease; }
+.workspace-tab { display: flex; align-items: center; flex: 0 0 auto; max-width: 236px; min-width: 124px; height: 34px; border: 1px solid transparent; border-radius: var(--radius-md); padding: 0 6px 0 10px; position: relative; box-shadow: inset 0 1px 0 transparent, 0 1px 2px transparent; transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease; }
 .workspace-tab:hover:not(.active) { background: color-mix(in srgb, var(--bg-hover) 65%, transparent); }
 .workspace-tab.active { background: var(--bg-surface); border-color: var(--border-strong); box-shadow: var(--surface-hairline), var(--shadow-minimal); }
 body[data-ui-style="editorial"] .workspace-tab { border-radius: var(--radius-md) var(--radius-md) 0 0; align-self: flex-end; height: 38px; }
@@ -118,6 +118,12 @@ body.light-theme #tab-workspace .workspace-topnav { background: var(--topbar-bg,
 }
 @media (max-width: 700px) { #tab-workspace .workspace-topnav { gap: 0; padding-right: 4px; } .document-workspace-runtime #viewer-topbar { gap: 4px; } .document-workspace-runtime #doc-title { max-width: 85px !important; } .document-workspace-runtime #viewer-primer-btn, .document-workspace-runtime #doc-title-edit-btn, .document-workspace-runtime .toolbar-divider { display: none; } }
 @media (prefers-reduced-motion: reduce) {
+  .workspace-tab {
+    transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease, box-shadow 110ms ease;
+  }
+  .workspace-tab [role=tab] svg {
+    transition-duration: 110ms;
+  }
   .workspace-tab-status.busy { animation: none; }
   .document-workspace-runtime #outline-sidebar:not(.hidden),
   .document-workspace-runtime #chat-sidebar:not(.hidden) {

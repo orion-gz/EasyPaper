@@ -274,7 +274,11 @@ body:not(.has-tab-workspace) .workspace-page.active {
   .app-sidebar {
     transition: none;
   }
+  .sidebar-nav-icon,
+  .sidebar-nav-item {
+    transition-duration: 110ms;
+  }
   body:not(.has-tab-workspace) .workspace-page.active {
-    animation: ui-fade-reduced 110ms ease-out;
+    animation: ui-fade-reduced-surface 110ms ease-out;
   }
 }

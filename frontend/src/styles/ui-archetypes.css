@@ -181,10 +181,10 @@ kbd {
   background: var(--control-accent);
 }
 
-/* When a host uses a sliding pill, suppress duplicate static active backgrounds on buttons */
-.ui-sliding-host:has(> .ui-sliding-pill) > button.active,
-.ui-sliding-host:has(> .ui-sliding-pill) > button[aria-selected="true"],
-.ui-sliding-host:has(> .ui-sliding-pill) > button[aria-pressed="true"] {
+/* When a host uses a sliding pill, suppress duplicate static active backgrounds on buttons (including grouped navs like .settings-nav) */
+.ui-sliding-host:has(> .ui-sliding-pill) button.active,
+.ui-sliding-host:has(> .ui-sliding-pill) button[aria-selected="true"],
+.ui-sliding-host:has(> .ui-sliding-pill) button[aria-pressed="true"] {
   background: transparent !important;
   box-shadow: none !important;
 }

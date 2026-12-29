@@ -1,10 +1,6 @@
 import autoAnimate from '@formkit/auto-animate'
 import { animate } from 'motion'
-import gsap from 'gsap'
-import { Flip } from 'gsap/Flip'
 import { computePosition, offset, flip, shift } from '@floating-ui/dom'
-
-gsap.registerPlugin(Flip)
 
 const autoAnimatedElements = new WeakMap()
 const slidingIndicators = new WeakMap()
@@ -153,7 +149,7 @@ export function animateDirectionalReveal(el, {
   if (prev && typeof prev.cancel === 'function') prev.cancel()
   const anim = prefersReducedMotion()
     ? el.animate(
-        [{ opacity: 0.35 }, { opacity: 1 }],
+        [{ opacity: 0.92 }, { opacity: 1 }],
         { duration: 110, easing: 'ease-out', fill: 'none' }
       )
     : (() => {
@@ -164,7 +160,7 @@ export function animateDirectionalReveal(el, {
             : `translate3d(${direction * distance}px, 0, 0)`
         return el.animate(
           [
-            { opacity: 0, transform: fromTransform },
+            { opacity: 0.9, transform: fromTransform },
             { opacity: 1, transform: 'translate3d(0, 0, 0)' },
           ],
           { duration, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'none' }
@@ -263,7 +259,17 @@ export function bindSlidingIndicator(container, {
 
   let initialized = false
   let lastBounds = null
+  let lastVisualRect = null
+  let activeAnim = null
   let syncing = false
+
+  const cancelActiveAnim = () => {
+    if (activeAnim && typeof activeAnim.cancel === 'function') {
+      activeAnim.cancel()
+    }
+    activeAnim = null
+    indicator.style.willChange = ''
+  }
 
   const alignExternalHost = () => {
     if (!isExternalHost) return
@@ -275,24 +281,29 @@ export function bindSlidingIndicator(container, {
     }
   }
 
-  const applyBounds = (bounds) => {
-    indicator.style.opacity = '1'
+  const computeVisualRect = (bounds) => {
     if (variant === 'tab') {
       const isEditorial = indicator.ownerDocument?.body?.dataset.uiStyle === 'editorial'
       const inset = Math.min(8, Math.max(0, (bounds.w - 16) / 2))
-      const barW = Math.max(0, bounds.w - inset * 2)
-      const barX = bounds.x + inset
-      const barY = isEditorial ? bounds.y : bounds.y + bounds.h - 2
-      indicator.style.width = `${barW}px`
-      indicator.style.height = '2px'
-      indicator.style.transform = `translate3d(${barX}px, ${barY}px, 0)`
-      return
+      return {
+        x: bounds.x + inset,
+        y: isEditorial ? bounds.y : bounds.y + bounds.h - 2,
+        w: Math.max(0, bounds.w - inset * 2),
+        h: 2,
+      }
     }
-    indicator.style.width = `${bounds.w}px`
-    indicator.style.height = variant === 'underline' ? '2px' : `${bounds.h}px`
-    indicator.style.transform = variant === 'underline'
-      ? `translate3d(${bounds.x}px, ${bounds.y + bounds.h - 2}px, 0)`
-      : `translate3d(${bounds.x}px, ${bounds.y}px, 0)`
+    if (variant === 'underline') {
+      return { x: bounds.x, y: bounds.y + bounds.h - 2, w: bounds.w, h: 2 }
+    }
+    return { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }
+  }
+
+  const applyVisualRect = (rect) => {
+    indicator.style.opacity = '1'
+    indicator.style.width = `${rect.w}px`
+    indicator.style.height = `${rect.h}px`
+    indicator.style.transformOrigin = '0 0'
+    indicator.style.transform = `translate3d(${rect.x}px, ${rect.y}px, 0)`
   }
 
   const sync = (shouldAnimate = true) => {
@@ -305,12 +316,15 @@ export function bindSlidingIndicator(container, {
       alignExternalHost()
       const target = findActiveControl(container, itemSelector, activePredicate)
       if (!target) {
+        cancelActiveAnim()
         indicator.style.opacity = '0'
         lastBounds = null
+        lastVisualRect = null
         return
       }
       const rawBounds = measureBoundsInContainer(container, target)
       if (!rawBounds || !rawBounds.w) {
+        cancelActiveAnim()
         indicator.style.opacity = '0'
         return
       }
@@ -322,33 +336,58 @@ export function bindSlidingIndicator(container, {
             h: rawBounds.h,
           }
         : rawBounds
+      const nextRect = computeVisualRect(nextBounds)
 
       const moved = Boolean(
-        lastBounds &&
-        (Math.abs(nextBounds.x - lastBounds.x) > 1 ||
-          Math.abs(nextBounds.y - lastBounds.y) > 1 ||
-          Math.abs(nextBounds.w - lastBounds.w) > 1)
+        lastVisualRect &&
+        (Math.abs(nextRect.x - lastVisualRect.x) > 1 ||
+          Math.abs(nextRect.y - lastVisualRect.y) > 1 ||
+          Math.abs(nextRect.w - lastVisualRect.w) > 1 ||
+          Math.abs(nextRect.h - lastVisualRect.h) > 1)
       )
+      const prevRect = lastVisualRect
       const canAnimate = initialized && shouldAnimate && !prefersReducedMotion() && moved
 
-      if (canAnimate && lastBounds) {
-        applyBounds(lastBounds)
-        const flipState = Flip.getState(indicator)
-        applyBounds(nextBounds)
-        Flip.from(flipState, {
-          duration,
-          ease: 'expo.out',
-          overwrite: true,
-          onStart: () => { indicator.style.willChange = 'transform' },
-          onComplete: () => { indicator.style.willChange = '' },
-          onInterrupt: () => { indicator.style.willChange = '' },
-        })
-      } else {
-        applyBounds(nextBounds)
+      cancelActiveAnim()
+      applyVisualRect(nextRect)
+
+      if (canAnimate && prevRect && nextRect.w > 0 && nextRect.h > 0 && typeof indicator.animate === 'function') {
+        const sx = prevRect.w / nextRect.w
+        const sy = prevRect.h / nextRect.h
+        const needsScale = Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005
+        const fromTransform = needsScale
+          ? `translate3d(${prevRect.x}px, ${prevRect.y}px, 0) scale(${sx}, ${sy})`
+          : `translate3d(${prevRect.x}px, ${prevRect.y}px, 0)`
+        const toTransform = needsScale
+          ? `translate3d(${nextRect.x}px, ${nextRect.y}px, 0) scale(1, 1)`
+          : `translate3d(${nextRect.x}px, ${nextRect.y}px, 0)`
+        indicator.style.willChange = 'transform'
+        const anim = indicator.animate(
+          [{ transform: fromTransform }, { transform: toTransform }],
+          {
+            duration: Math.max(80, Math.round(duration * 1000)),
+            easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+            fill: 'none',
+          },
+        )
+        if (anim) {
+          activeAnim = anim
+          const clear = () => {
+            if (activeAnim === anim) {
+              activeAnim = null
+              indicator.style.willChange = ''
+            }
+          }
+          anim.onfinish = clear
+          anim.oncancel = clear
+        } else {
+          indicator.style.willChange = ''
+        }
       }
 
       initialized = true
       lastBounds = nextBounds
+      lastVisualRect = nextRect
     } finally {
       syncing = false
     }
@@ -356,7 +395,7 @@ export function bindSlidingIndicator(container, {
 
   const mutationObserver = new MutationObserver(mutations => {
     const relevant = mutations.some(m => m.target !== indicator && !(m.addedNodes.length === 1 && m.addedNodes[0] === indicator))
-    if (relevant) requestAnimationFrame(() => sync(true))
+    if (relevant) sync(true)
   })
   mutationObserver.observe(container, {
     subtree: true,
@@ -369,8 +408,7 @@ export function bindSlidingIndicator(container, {
   resizeObserver.observe(container)
 
   const onScroll = () => {
-    gsap.killTweensOf(indicator)
-    indicator.style.willChange = ''
+    cancelActiveAnim()
     sync(false)
   }
   if (isExternalHost) {
@@ -382,6 +420,7 @@ export function bindSlidingIndicator(container, {
   const handle = {
     sync,
     destroy() {
+      cancelActiveAnim()
       mutationObserver.disconnect()
       resizeObserver.disconnect()
       if (isExternalHost) {

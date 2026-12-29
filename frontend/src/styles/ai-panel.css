@@ -22,7 +22,7 @@
   box-shadow: var(--shadow-md);
 }
 .ai-panel:not([hidden]):not(.ai-panel--inline) {
-  animation: ui-slide-in-right var(--dur-smooth, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+  animation: ui-drawer-in-right var(--dur-smooth, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
 }
 .ai-panel.is-closing:not(.ai-panel--inline) {
   animation: ui-slide-out-right 180ms var(--ease-in-quick, cubic-bezier(0.4, 0, 1, 1)) forwards;
@@ -228,6 +228,6 @@ body.ai-panel-resizing iframe { pointer-events: none; }
     animation: ui-fade-reduced 110ms ease-out;
   }
   .ai-panel.is-closing:not(.ai-panel--inline) {
-    animation: none;
+    animation: ui-fade-out-reduced 110ms ease-out forwards;
   }
 }

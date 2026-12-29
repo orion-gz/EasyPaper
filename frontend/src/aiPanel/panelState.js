@@ -52,7 +52,7 @@ export function createPanelVisibilityController({
       const alreadyClosing = !open && closeTimer !== null
       open = false
       onOpenStateChange(false)
-      if (!wasVisible || immediate || reducedMotion() || !canAnimate()) {
+      if (!wasVisible || immediate || !canAnimate()) {
         clearPendingClose()
         root.hidden = true
         return
@@ -60,6 +60,7 @@ export function createPanelVisibilityController({
       if (alreadyClosing) return
       clearPendingClose()
       const gen = closeGen
+      const fallbackDelayMs = reducedMotion() ? Math.min(closeFallbackMs, 140) : closeFallbackMs
       root.classList.add('is-closing')
       const finalize = () => {
         if (gen !== closeGen) return
@@ -71,7 +72,7 @@ export function createPanelVisibilityController({
         return Array.isArray(anims) && anims.some(
           anim =>
             anim &&
-            (anim.animationName === 'ui-slide-out-right' || anim.effect?.target === root) &&
+            (anim.animationName === 'ui-slide-out-right' || anim.animationName === 'ui-fade-out-reduced' || anim.effect?.target === root) &&
             (anim.playState === 'running' || anim.playState === 'paused'),
         )
       }
@@ -87,7 +88,7 @@ export function createPanelVisibilityController({
             return
           }
           finalize()
-        }, closeFallbackMs)
+        }, fallbackDelayMs)
       }
       scheduleFallback()
     },
