@@ -4,6 +4,7 @@ import { createMemorySettings } from './memorySettings.js'
 import { renderOutlineTree } from './outlineTree.js'
 import { createAnnotationAnchor, resolveAnnotationAnchor } from './annotationAnchor.js'
 import { enhanceLibraryRow } from './libraryRowMenu.js'
+import { isMac, libraryShortcut, nextItemIndex, uniqueFolderName } from './libraryShortcuts.js'
 import { installCodeCopy, chatMessageText } from './chatCodeBlocks.js'
 import { formatChatHtml as formatChatMarkup, extractSelectionText, sanitizeMarkedHtml } from './aiPanel/chatFormat.js'
 import { installFieldFeedback } from './fieldFeedback.js'
@@ -8524,6 +8525,10 @@ function getVisibleDocIds() {
   return [...new Set(Array.from(libraryGrid.querySelectorAll('.doc-card[data-id], .doc-list-row[data-id]'), el => el.dataset.id))]
 }
 
+function selectAllVisibleDocs() {
+  replaceDocSelection(new Set([...selectedDocIds, ...getVisibleDocIds()]))
+}
+
 function toggleDocSelection(docId) {
   if (isMinimalUi()) return
   if (selectedDocIds.has(docId)) {
@@ -8900,66 +8905,155 @@ initSelectToolbarEvents()
 initLibraryDragSelection()
 
 
-// 라이브러리 전용 키보드 단축키. 텍스트 입력 중에는 브라우저 기본 동작을 보존한다.
+// ── 라이브러리 키보드 단축키 ──
+// 키 배정은 libraryShortcuts.js에 있다. 대상은 포커스된 카드이고, 없으면 하나만 선택된 문서다.
+const LIBRARY_ITEM_SELECTOR = '.library-folder-card, .doc-card[data-id], .doc-list-row[data-id]'
+const LIBRARY_KEY_OWNERS = 'input, textarea, select, [contenteditable="true"], [role="menu"], [role="dialog"], [role="tablist"], [role="listbox"], .ai-panel'
+const LIBRARY_BLOCKING_LAYERS = '.modal-overlay:not(.hidden), .custom-confirm-modal-wrapper, .pending-pdfs-drawer[aria-hidden="false"], dialog[open]'
+const TRASH_SHORTCUTS = new Set(['move', 'open', 'delete', 'back', 'forward', 'undo', 'clear'])
+
+const libraryItemKey = item => item?.dataset.folderId || item?.dataset.id || null
+const libraryItems = () => [...libraryGrid.querySelectorAll(LIBRARY_ITEM_SELECTOR)]
+
+function focusedLibraryItem() {
+  const active = document.activeElement
+  return libraryGrid?.contains(active) ? active.closest(LIBRARY_ITEM_SELECTOR) : null
+}
+
+// False behind a document or another page, and while the other side of a split view is the active one.
+function isLibraryPageActive() {
+  const libraryPage = $('page-library')
+  const pane = libraryPage.closest('.screen.active, .workspace-split-page-host:not([hidden])')
+  return state.currentWorkspacePage === 'library' && libraryPage.classList.contains('active')
+    && Boolean(pane) && (!pane.dataset.splitPane || pane.classList.contains('focused'))
+}
+
+function focusLibraryItem(key, options) {
+  // Focusing a card also activates its side of a split view, so a redraw in the background must not do it.
+  if (!key || !isLibraryPageActive()) return
+  const item = libraryItems().find(element => libraryItemKey(element) === key)
+  const target = item?.querySelector('.minimal-card-open') || item
+  target?.focus(options)
+}
+
+// Redrawing the grid replaces its cards, so the focus moves to the new card of the same item.
+function keepLibraryFocus(render) {
+  const key = libraryItemKey(focusedLibraryItem())
+  const result = render()
+  focusLibraryItem(key, { preventScroll: true })
+  return result
+}
+
+function moveLibraryFocus(key) {
+  const items = libraryItems()
+  if (!items.length) return false
+  const columns = items.filter(item => item.offsetTop === items[0].offsetTop).length
+  focusLibraryItem(libraryItemKey(items[nextItemIndex(key, items.indexOf(focusedLibraryItem()), items.length, columns)]))
+  return true
+}
+
+if (isMac) document.querySelectorAll('#tab-shortcuts kbd[data-mac]').forEach(kbd => { kbd.textContent = kbd.dataset.mac })
+
 document.addEventListener('keydown', async e => {
-  if (state.currentWorkspacePage !== 'library' || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return
-  const mod = e.ctrlKey || e.metaKey
-  const focusedFolder = getFocusedLibraryFolder()
-  if (mod && e.key === '[') {
-    e.preventDefault()
-    history.back()
-  } else if (mod && e.key === ']') {
-    e.preventDefault()
-    history.forward()
-  } else if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-    e.preventDefault()
-    await undoLastLibraryAction()
-  } else if (mod && e.key.toLowerCase() === 'x' && selectedDocIds.size) {
-    e.preventDefault()
-    libraryClipboard = { kind: 'documents', mode: 'cut', ids: Array.from(selectedDocIds) }
-    showToast(`${selectedDocIds.size}개 ${documentUiCopy('논문을', workspaceModeController.getMode())} 잘라냈습니다.`, 'info')
-  } else if (mod && e.key.toLowerCase() === 'c' && selectedDocIds.size) {
-    e.preventDefault()
-    libraryClipboard = null
-    showToast(documentUiCopy('논문은 한 폴더에만 둘 수 있습니다. 이동하려면 Ctrl/Cmd+X를 사용하세요.', workspaceModeController.getMode()), 'info')
-  } else if (mod && e.key.toLowerCase() === 'x' && focusedFolder) {
-    e.preventDefault()
-    libraryClipboard = { kind: 'folder', mode: 'cut', id: focusedFolder.id }
-    showToast(`“${focusedFolder.name}” 폴더를 잘라냈습니다.`, 'info')
-  } else if (mod && e.key.toLowerCase() === 'v' && libraryClipboard) {
-    e.preventDefault()
-    try {
-      if (libraryClipboard.mode === 'copy') throw new Error(documentUiCopy('논문 복사는 지원되지 않습니다. 이동하려면 잘라내기를 사용하세요.', workspaceModeController.getMode()))
-      if (libraryClipboard.kind === 'folder') {
-        const folder = libraryFolders.find(candidate => candidate.id === libraryClipboard.id)
-        if (!folder) throw new Error('잘라낸 폴더를 찾을 수 없습니다.')
-        if (folder.id === activeLibraryFolderId || folderDescendants(folder.id).has(activeLibraryFolderId)) throw new Error('폴더를 자기 자신 또는 하위 폴더에 붙여넣을 수 없습니다.')
-        await moveFolderWithUndo(folder, activeLibraryFolderId)
-      } else if (libraryClipboard.ids?.length) {
-        await moveDocumentsWithUndo(libraryClipboard.ids, activeLibraryFolderId)
-      }
-      showToast('현재 폴더로 이동했습니다.', 'success')
-      if (libraryClipboard.mode === 'cut') libraryClipboard = null
-      await renderLibrary()
-    } catch (err) { showToast(err.message || '붙여넣기 실패', 'error') }
-  } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedDocIds.size) {
-    e.preventDefault()
-    document.querySelector('#lib-select-delete-btn')?.click()
-  } else if ((e.key === 'Delete' || e.key === 'Backspace') && focusedFolder) {
-    e.preventDefault()
-    await requestDeleteFolder(focusedFolder)
-  } else if (e.key === 'F2' && focusedFolder) {
-    e.preventDefault()
-    await requestRenameFolder(focusedFolder)
-  } else if (e.key === 'Enter' && focusedFolder) {
-    e.preventDefault()
-    navigateLibraryFolder(focusedFolder.id)
-  } else if (e.key === 'Escape') {
+  if (e.defaultPrevented || e.isComposing || !isLibraryPageActive()) return
+  const action = libraryShortcut(e)
+  const active = document.activeElement
+  if (!action || active?.closest(LIBRARY_KEY_OWNERS) || document.querySelector(LIBRARY_BLOCKING_LAYERS)) return
+  const item = focusedLibraryItem()
+  // Enter and Space press the focused button; only a focused card gives them to the library.
+  if ((e.key === 'Enter' || e.key === ' ') && !e.altKey && !(item && active.matches(`${LIBRARY_ITEM_SELECTOR}, .minimal-card-open`))) return
+
+  if (!docPreviewOverlay.classList.contains('hidden')) {
+    if (action === 'preview') { e.preventDefault(); hideDocPreview() }
+    return
+  }
+  if (libraryDetailDoc) {
+    const button = { open: 'lib-detail-open-btn', rename: 'lib-detail-edit-btn', delete: 'lib-detail-delete-btn', info: 'lib-detail-close-btn' }[action]
+    if (button) { e.preventDefault(); if (!e.repeat) $(button).click() }
+    return
+  }
+
+  const inTrash = state.currentLibraryTab === 'trash'
+  if (inTrash && !TRASH_SHORTCUTS.has(action)) return
+  if (action === 'move') {
+    if (moveLibraryFocus(e.key)) e.preventDefault()
+    return
+  }
+  const folder = libraryFolders.find(candidate => candidate.id === item?.dataset.folderId) || null
+  const targetDocId = item ? item.dataset.id : selectedDocIds.size === 1 ? [...selectedDocIds][0] : null
+  const doc = currentLibraryDocs.find(candidate => candidate.id === targetDocId) || null
+  if (action === 'clear') {
     clearDocSelection()
     libraryClipboard = null
     setLibraryAddMenuOpen(false)
+    return
   }
+  if (action === 'copy' && !selectedDocIds.size) return // leaves copying of page text alone
+  if (action === 'paste' && !libraryClipboard) return
+  e.preventDefault()
+  if (e.repeat) return
+
+  try {
+    if (action === 'back') history.back()
+    else if (action === 'forward') history.forward()
+    // Backspace only steps through folders; it never leaves the library.
+    else if (action === 'previous-folder') { if (history.state?.libraryFolderStep) history.back() }
+    else if (action === 'parent') { if (activeLibraryFolderId) navigateLibraryFolder(folderPath(activeLibraryFolderId).at(-2)?.id) }
+    else if (action === 'new-folder') await createFolderInline()
+    else if (action === 'select-all') selectAllVisibleDocs()
+    else if (action === 'undo') await undoLastLibraryAction()
+    else if (action === 'open') {
+      if (folder) navigateLibraryFolder(folder.id)
+      else if (inTrash) item?.click() // explains that the document has to be restored first
+      else if (doc) await openFromLibrary(doc)
+    } else if (action === 'rename') {
+      if (folder) startFolderRename(folder)
+      else if (doc) libraryItems().find(element => element.dataset.id === doc.id)?.querySelector('.doc-edit-btn')?.click()
+    } else if (action === 'info') {
+      if (folder) showFolderInfoDialog(folder)
+      else if (doc) openLibraryDetailPanel(doc)
+    } else if (action === 'preview') {
+      if (doc && !isMinimalUi()) showDocPreview(doc)
+    } else if (action === 'delete') {
+      const index = libraryItems().indexOf(item)
+      if (selectedDocIds.size) $('lib-select-delete-btn')?.click()
+      else if (folder) await requestDeleteFolder(folder)
+      else if (doc && inTrash) item.querySelector('.doc-permanent-delete-btn')?.click()
+      else if (doc) await deleteDocFromContextMenu(doc)
+      // The next item takes the place of the deleted one.
+      if (index >= 0 && document.activeElement === document.body) focusLibraryItem(libraryItemKey(libraryItems()[index] || libraryItems().at(-1)))
+    } else if (action === 'cut') {
+      if (selectedDocIds.size || doc) {
+        const ids = selectedDocIds.size ? [...selectedDocIds] : [doc.id]
+        libraryClipboard = { kind: 'documents', mode: 'cut', ids }
+        showToast(`${ids.length}개 ${documentUiCopy('논문을', workspaceModeController.getMode())} 잘라냈습니다.`, 'info')
+      } else if (folder) {
+        libraryClipboard = { kind: 'folder', mode: 'cut', id: folder.id }
+        showToast(`“${folder.name}” 폴더를 잘라냈습니다.`, 'info')
+      }
+    } else if (action === 'copy') {
+      libraryClipboard = null
+      showToast(documentUiCopy('논문은 한 폴더에만 둘 수 있습니다. 이동하려면 Ctrl/Cmd+X를 사용하세요.', workspaceModeController.getMode()), 'info')
+    } else if (action === 'paste') await pasteLibraryClipboard()
+  } catch (err) { showToast(err.message || '작업에 실패했습니다.', 'error') }
 })
+
+async function pasteLibraryClipboard() {
+  try {
+    if (libraryClipboard.mode === 'copy') throw new Error(documentUiCopy('논문 복사는 지원되지 않습니다. 이동하려면 잘라내기를 사용하세요.', workspaceModeController.getMode()))
+    if (libraryClipboard.kind === 'folder') {
+      const folder = libraryFolders.find(candidate => candidate.id === libraryClipboard.id)
+      if (!folder) throw new Error('잘라낸 폴더를 찾을 수 없습니다.')
+      if (folder.id === activeLibraryFolderId || folderDescendants(folder.id).has(activeLibraryFolderId)) throw new Error('폴더를 자기 자신 또는 하위 폴더에 붙여넣을 수 없습니다.')
+      await moveFolderWithUndo(folder, activeLibraryFolderId)
+    } else if (libraryClipboard.ids?.length) {
+      await moveDocumentsWithUndo(libraryClipboard.ids, activeLibraryFolderId)
+    }
+    showToast('현재 폴더로 이동했습니다.', 'success')
+    if (libraryClipboard.mode === 'cut') libraryClipboard = null
+    await renderLibrary()
+  } catch (err) { showToast(err.message || '붙여넣기 실패', 'error') }
+}
 
 // ── Library 재설계: 상태 필터 탭(전체/읽지 않음/읽는 중/완료/즐겨찾기) + 정렬 + 즐겨찾기 ──
 // 즐겨찾기는 documents.metadata에 아직 star/favorite 개념이 없어(백엔드 스키마에
@@ -9189,6 +9283,7 @@ function navigateLibraryFolder(folderId, { pushHistory = true } = {}) {
   const nextFolderId = folderId || null
   if (nextFolderId === activeLibraryFolderId && activeCategoryFilter === 'ALL' && !activeUserTagFilter) return
   clearDocSelection()
+  const leftFolderId = activeLibraryFolderId
   activeLibraryFolderId = nextFolderId
   if (!isMinimalUi()) {
     activeCategoryFilter = 'ALL'
@@ -9196,20 +9291,30 @@ function navigateLibraryFolder(folderId, { pushHistory = true } = {}) {
   }
   if (pushHistory) {
     history.pushState(
-      { ...(history.state || {}), screen: 'library', page: 'library', libraryFolderId: nextFolderId },
+      { ...(history.state || {}), screen: 'library', page: 'library', libraryFolderId: nextFolderId, libraryFolderStep: true },
       '',
       location.href,
     )
   }
   filterLibraryCards(currentLibraryDocs)
   renderFolderNavigation(currentLibraryDocs)
+  focusLeftFolder(leftFolderId)
+}
+
+// Going up or back leaves the focus on the folder the user came from, as file explorers do.
+function focusLeftFolder(folderId) {
+  if (document.activeElement === document.body) focusLibraryItem(folderId)
+}
+
+function libraryRootLabel() {
+  return workspaceModeController.getMode() === 'general' ? '전체 문서' : '전체 논문'
 }
 
 function renderFolderNavigation(docs) {
   const crumb = $('library-breadcrumb')
   if (!crumb) return
   const path = folderPath(activeLibraryFolderId)
-  const rootLabel = workspaceModeController.getMode() === 'general' ? '전체 문서' : '전체 논문'
+  const rootLabel = libraryRootLabel()
   crumb.innerHTML = `<button data-folder-id="" class="library-breadcrumb-root">${icon('home', 14)}<span>${rootLabel}</span></button>${path.map((f, index) => `<span class="library-breadcrumb-separator">›</span><button data-folder-id="${escapeHtml(f.id)}" ${index === path.length - 1 ? 'aria-current="page"' : ''}>${icon('folder', 14)}<span>${escapeHtml(f.name)}</span></button>`).join('')}`
   crumb.querySelectorAll('button').forEach(el => {
     const id = el.dataset.folderId || null
@@ -9217,10 +9322,97 @@ function renderFolderNavigation(docs) {
     setFolderDropTarget(el, id)
   })
 }
-async function openCreateFolderDialog(parentId = activeLibraryFolderId) {
-  const name = await showCustomTextDialog({ title: '새 폴더', label: '폴더 이름', confirmText: '추가' })
-  if (!name) return
-  try { await createLibraryFolder({ name, parent_id: parentId, color: FOLDER_COLORS[0] }); await renderLibrary() } catch (err) { showToast(err.message || '폴더 생성 실패', 'error') }
+// The folder exists right away under a default name, which can then be typed over in place.
+async function createFolderInline() {
+  const parentId = activeLibraryFolderId
+  const siblings = libraryFolders.filter(folder => (folder.parent_id || null) === parentId)
+  const name = uniqueFolderName(t('common:legacy.ui.0382'), siblings.map(folder => folder.name))
+  try {
+    const folder = await createLibraryFolder({ name, parent_id: parentId, color: FOLDER_COLORS[0] })
+    libraryFolders.push(folder)
+    // Search results and filters list documents only, so they would hide the new folder.
+    if (librarySearchInput?.value) librarySearchClearBtn?.click()
+    if (!isMinimalUi()) {
+      activeCategoryFilter = 'ALL'
+      activeUserTagFilter = null
+      activeStatusFilter = 'all'
+    }
+    filterLibraryCards(currentLibraryDocs)
+    renderLibraryStatusTabs(currentLibraryDocs)
+    startFolderRename(folder)
+  } catch (err) { showToast(err.message || '폴더 생성 실패', 'error') }
+}
+
+function startFolderRename(folder) {
+  const card = libraryItems().find(item => item.dataset.folderId === folder.id)
+  const nameEl = card?.querySelector('.folder-card-name')
+  if (!nameEl || nameEl.querySelector('input')) return
+  const input = document.createElement('input')
+  input.className = 'folder-name-input'
+  input.value = folder.name
+  input.maxLength = 120
+  input.setAttribute('aria-label', '폴더 이름')
+  card.draggable = false // a drag inside the input selects text
+  nameEl.replaceChildren(input)
+  input.focus()
+  input.select()
+
+  let finished = false
+  const finish = async save => {
+    if (finished) return
+    finished = true
+    const name = input.value.trim()
+    const renamed = save && name && name !== folder.name
+    if (document.activeElement === input) card.focus()
+    nameEl.textContent = renamed ? name : folder.name
+    card.draggable = true
+    if (!renamed) return
+    try {
+      await updateFolderWithUndo(folder, { name })
+      // Updated in place: a redraw would flash the placeholder and end a rename already started on the next folder.
+      folder.name = name
+      card.setAttribute('aria-label', `${name} 폴더`)
+      if (nameEl.title) nameEl.title = name
+      if (card.isConnected) return
+      const current = libraryFolders.find(candidate => candidate.id === folder.id)
+      if (current) current.name = name
+      if (!isLibrarySearchActive) filterLibraryCards(currentLibraryDocs)
+    } catch (err) {
+      nameEl.textContent = folder.name
+      showToast(err.message || '폴더 이름 변경 실패', 'error')
+    }
+  }
+  input.addEventListener('keydown', event => {
+    event.stopPropagation()
+    if (event.isComposing) return // this Enter only completes a Korean or Japanese syllable
+    if (event.key !== 'Enter' && event.key !== 'Escape') return
+    event.preventDefault()
+    void finish(event.key === 'Enter')
+  })
+  input.addEventListener('blur', () => { void finish(true) })
+}
+
+function showFolderInfoDialog(folder) {
+  const tree = folderDescendants(folder.id)
+  const documentCount = currentLibraryDocs.filter(doc => tree.has(doc.folder_id)).length
+  const location = [`<span>${libraryRootLabel()}</span>`, ...folderPath(folder.parent_id).map(parent => `<span data-i18n-skip>${escapeHtml(parent.name)}</span>`)]
+  const rows = [
+    [t('library:folder.infoLocation'), location.join(' › ')],
+    [t('library:folder.infoContents'), escapeHtml(`${t('library:document.count', { count: documentCount })} · ${t('library:folder.subfolderCount', { count: tree.size - 1 })}`)],
+    [t('library:folder.infoCreated'), escapeHtml(formatDocAddedDate(folder.created_at))],
+    [t('library:folder.infoModified'), escapeHtml(formatDocAddedDate(folder.updated_at))],
+  ]
+  const dialog = document.createElement('dialog')
+  dialog.className = 'custom-confirm-modal folder-info-dialog'
+  dialog.setAttribute('aria-labelledby', 'folder-info-title')
+  dialog.setAttribute('closedby', 'any')
+  dialog.innerHTML = `<div class="custom-confirm-modal-header" style="color:${escapeHtml(folder.color)}">${icon('folder', 20, 'fill="currentColor" stroke="none"')}<span id="folder-info-title" class="custom-confirm-modal-title" data-i18n-skip>${escapeHtml(folder.name)}</span></div>
+    <dl class="lib-detail-quickinfo">${rows.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${value}</dd>`).join('')}</dl>
+    <div class="custom-confirm-modal-footer"><button type="button" class="custom-confirm-btn cancel-btn">닫기</button></div>`
+  dialog.querySelector('button').addEventListener('click', () => dialog.close())
+  dialog.addEventListener('close', () => dialog.remove())
+  document.body.appendChild(dialog)
+  dialog.showModal()
 }
 function showFolderColorDialog(currentColor) {
   return new Promise(resolve => {
@@ -9254,15 +9446,6 @@ function showFolderContentsDeleteDialog(paperCount) {
 }
 
 
-function getFocusedLibraryFolder() {
-  const card = document.activeElement
-  if (!card?.classList?.contains('library-folder-card')) return null
-  return libraryFolders.find(folder => folder.id === card.dataset.folderId) || null
-}
-async function requestRenameFolder(folder) {
-  const name = await showCustomTextDialog({ title: '폴더 이름 변경', label: '폴더 이름', value: folder.name, confirmText: '저장' })
-  if (name && name !== folder.name) { await updateFolderWithUndo(folder, { name }); await renderLibrary() }
-}
 async function requestDeleteFolder(folder) {
   const folderIds = folderDescendants(folder.id)
   const papersInTree = currentLibraryDocs.filter(doc => folderIds.has(doc.folder_id))
@@ -9325,7 +9508,9 @@ function createFolderCard(folder) {
   card.draggable = true
   card.tabIndex = 0
   card.setAttribute('aria-label', `${folder.name} 폴더`)
-  card.title = 'Enter/F2: 이름 변경 · Delete/Backspace: 삭제 · Ctrl/Cmd+X: 잘라내기'
+  card.title = t('library:folder.keyHint', isMac
+    ? { rename: 'Enter', info: 'Cmd+I', remove: 'Cmd+Delete' }
+    : { rename: 'F2', info: 'Alt+Enter', remove: 'Delete' })
   card.dataset.folderId = folder.id
   card.style.setProperty('--folder-color', folder.color)
   const isListView = !isMinimalUi() && libraryViewMode === 'list'
@@ -9335,11 +9520,11 @@ function createFolderCard(folder) {
   const obsidianFolderItem = isGeneralMode
     ? ''
     : `<button data-action="export-obsidian">${escapeHtml(t('library:obsidian.exportFolderMenu'))}</button>`
-  const menuHtml = `<button class="folder-card-menu" title="폴더 관리">${icon('moreVertical', 16)}</button><div class="folder-card-actions hidden"><button data-action="rename">이름 변경</button><button data-action="color">폴더 색상</button>${obsidianFolderItem}<button data-action="delete">폴더 삭제</button></div>`
+  const menuHtml = `<button class="folder-card-menu" title="폴더 관리">${icon('moreVertical', 16)}</button><div class="folder-card-actions hidden"><button data-action="rename">이름 변경</button><button data-action="color">폴더 색상</button><button data-action="info">상세 정보</button>${obsidianFolderItem}<button data-action="delete">폴더 삭제</button></div>`
 
   card.innerHTML = isListView
     ? `<div class="folder-card-icon">${icon('folder', 18, 'fill="currentColor" stroke="none"')}</div>
-      <div class="folder-card-name" title="${escapeHtml(folder.name)}">${escapeHtml(folder.name)}</div>
+      <div class="folder-card-name" title="${escapeHtml(folder.name)}" data-i18n-skip>${escapeHtml(folder.name)}</div>
       <div class="folder-card-meta">
         <span>${icon('fileText', 12)}${t('library:document.count', { count: paperCount })}</span>
         <span class="meta-dot"></span>
@@ -9350,9 +9535,10 @@ function createFolderCard(folder) {
         ${menuHtml}
         <button class="folder-card-open-btn" title="폴더 열기">${icon('externalLink', 14)}</button>
       </div>`
-    : `<div class="folder-card-icon">${icon('folder', 32, 'fill="currentColor" stroke="none"')}</div><div class="folder-card-name">${escapeHtml(folder.name)}</div><div class="folder-card-meta">폴더 열기</div>${menuHtml}`
+    : `<div class="folder-card-icon">${icon('folder', 32, 'fill="currentColor" stroke="none"')}</div><div class="folder-card-name" data-i18n-skip>${escapeHtml(folder.name)}</div><div class="folder-card-meta">폴더 열기</div>${menuHtml}`
   card.addEventListener('click', e => {
-    if (e.target.closest('.folder-card-menu, .folder-card-rename-btn, .folder-card-open-btn')) return
+    if (e.target.closest('.folder-card-menu, .folder-card-rename-btn, .folder-card-open-btn') || card.querySelector('.folder-name-input')) return
+    if (e.ctrlKey || e.metaKey) { card.focus(); return } // selects it for the keyboard without opening it
     navigateLibraryFolder(folder.id)
   })
   card.addEventListener('dragstart', e => { e.dataTransfer.setData('application/x-easypaper-item', JSON.stringify({ kind: 'folder', id: folder.id })); e.dataTransfer.effectAllowed = 'move' })
@@ -9369,9 +9555,9 @@ function createFolderCard(folder) {
     if (isListView) positionFolderCardMenu(menu, menuTrigger)
     else menu.classList.remove('hidden')
   })
-  card.querySelector('.folder-card-rename-btn')?.addEventListener('click', async e => {
+  card.querySelector('.folder-card-rename-btn')?.addEventListener('click', e => {
     e.stopPropagation()
-    try { await requestRenameFolder(folder) } catch (err) { showToast(err.message || '폴더 이름 변경 실패', 'error') }
+    startFolderRename(folder)
   })
   card.querySelector('.folder-card-open-btn')?.addEventListener('click', e => {
     e.stopPropagation()
@@ -9383,7 +9569,8 @@ function createFolderCard(folder) {
     if (!action) return
     closeFolderCardMenus()
     try {
-      if (action === 'rename') await requestRenameFolder(folder)
+      if (action === 'rename') startFolderRename(folder)
+      if (action === 'info') showFolderInfoDialog(folder)
       if (action === 'color') { const color = await showFolderColorDialog(folder.color); if (color && color !== folder.color) { await updateFolderWithUndo(folder, { color }); await renderLibrary() } }
       if (action === 'export-obsidian') {
         researchWorkflowsController.openObsidianExportModal({
@@ -9402,8 +9589,12 @@ function createFolderCard(folder) {
 let libraryContextMenu = null
 
 function closeLibraryContextMenu() {
-  libraryContextMenu?.remove()
+  if (!libraryContextMenu) return
+  const menu = libraryContextMenu
+  const hadFocus = menu.contains(document.activeElement)
   libraryContextMenu = null
+  menu.remove()
+  if (hadFocus) focusLibraryItem(menu.dataset.itemKey, { preventScroll: true })
 }
 
 function libraryContextMenuItem(action, label, iconName, { danger = false } = {}) {
@@ -9438,6 +9629,7 @@ function showLibraryContextMenu(event, { doc = null, folder = null } = {}) {
   closeLibraryContextMenu()
   const menu = document.createElement('div')
   menu.className = 'library-context-menu'
+  menu.dataset.itemKey = doc?.id || folder?.id || ''
   menu.setAttribute('role', 'menu')
 
   if (doc && state.currentLibraryTab === 'trash') {
@@ -9464,6 +9656,7 @@ function showLibraryContextMenu(event, { doc = null, folder = null } = {}) {
       '<div class="library-context-menu-separator" role="separator"></div>',
       libraryContextMenuItem('rename-folder', '이름 변경', 'edit3'),
       libraryContextMenuItem('color-folder', '폴더 색상', 'edit3'),
+      libraryContextMenuItem('info-folder', '상세 정보', 'info'),
       libraryContextMenuItem('delete-folder', '폴더 삭제', 'trash2', { danger: true }),
     ].join('')
   } else if (state.currentLibraryTab === 'trash') {
@@ -9515,7 +9708,8 @@ function showLibraryContextMenu(event, { doc = null, folder = null } = {}) {
           await renderLibrary()
         }
       } else if (action === 'open-folder') navigateLibraryFolder(folder.id)
-      else if (action === 'rename-folder') await requestRenameFolder(folder)
+      else if (action === 'rename-folder') startFolderRename(folder)
+      else if (action === 'info-folder') showFolderInfoDialog(folder)
       else if (action === 'color-folder') {
         const color = await showFolderColorDialog(folder.color)
         if (color && color !== folder.color) {
@@ -9524,13 +9718,9 @@ function showLibraryContextMenu(event, { doc = null, folder = null } = {}) {
         }
       } else if (action === 'delete-folder') await requestDeleteFolder(folder)
       else if (action === 'add-paper') fileInput.click()
-      else if (action === 'add-folder') await openCreateFolderDialog()
-      else if (action === 'select-all') {
-        const visibleIds = getVisibleDocIds()
-        visibleIds.forEach(id => selectedDocIds.add(id))
-        visibleIds.forEach(id => updateDocCardSelectionVisuals(id))
-        updateSelectToolbarUI()
-      } else if (action === 'empty-trash') $('lib-empty-trash-btn')?.click()
+      else if (action === 'add-folder') await createFolderInline()
+      else if (action === 'select-all') selectAllVisibleDocs()
+      else if (action === 'empty-trash') $('lib-empty-trash-btn')?.click()
     } catch (err) {
       showToast(err.message || '작업에 실패했습니다.', 'error')
     }
@@ -9633,6 +9823,7 @@ let renderedLibraryView = null
 async function renderLibrary({ useSnapshot = false } = {}) {
   cancelLibrarySearch()
   const generation = ++libraryRenderGeneration
+  const focusedKey = libraryItemKey(focusedLibraryItem()) // the loading placeholder removes the focused card
   const tab = state.currentLibraryTab
   const mode = workspaceModeController.getMode()
   // Reloading the list after an edit keeps the search and the open detail panel.
@@ -9700,6 +9891,7 @@ async function renderLibrary({ useSnapshot = false } = {}) {
     libraryGrid.replaceChildren(errorState)
   })
   await (onScreen?.catch(() => {}) || loading) // a drawing error is reported by loading
+  if (isCurrent() && document.activeElement === document.body) focusLibraryItem(focusedKey, { preventScroll: true })
 
   function refreshLibraryBadges() {
     // 휴지통 탭 노출 여부/배지도 여기서 함께 최신화한다 - 문서 하나를
@@ -10569,7 +10761,7 @@ function filterLibraryCards(docs, { animateFlip = true } = {}) {
     filteredDocs.forEach(doc => libraryGrid.appendChild(createItem(doc)))
   }
   const run = () => {
-    render()
+    keepLibraryFocus(render)
     document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))  // the panel's "N on screen" chip
   }
   if (!animateFlip || !libraryGrid) return run()
@@ -10624,7 +10816,7 @@ async function runLibrarySearch(query, generation) {
     const res = await searchLibrary(query, mode)
     // 디바운스 중 사용자가 입력을 더 바꿨을 수 있으므로, 지금 입력값과 다르면 버린다
     if (!isCurrent()) return
-    renderLibrarySearchResults(res.documents || [], query)
+    keepLibraryFocus(() => renderLibrarySearchResults(res.documents || [], query))
   } catch (err) {
     if (!isCurrent()) return
     console.error(err)
@@ -10880,9 +11072,19 @@ function wireDocDragEvents(container, doc) {
   })
 }
 
+// Ctrl/Cmd+click selects a document instead of opening it.
+function isSelectionClick(event) {
+  return (event.ctrlKey || event.metaKey) && !isMinimalUi() && state.currentLibraryTab !== 'trash'
+}
+
 // 클래스명(.doc-card-check-btn, .doc-open-btn 등)만 맞으면 어떤 레이아웃이든 동작한다.
 function wireDocItemEvents(container, doc, displayTitle) {
   wireDocDragEvents(container, doc)
+  if (!container.classList.contains('minimal-doc-card')) {
+    container.tabIndex = 0
+    container.setAttribute('role', 'group')
+    container.setAttribute('aria-label', displayTitle)
+  }
   if (selectedDocIds.has(doc.id)) {
     container.classList.add('doc-card-selected')
   }
@@ -11023,13 +11225,14 @@ function wireDocItemEvents(container, doc, displayTitle) {
       openControl.removeAttribute('aria-label')
     }
     function restoreTitle() {
+      const hadFocus = document.activeElement === input
       titleEl.textContent = oldTitle
       if (openControl) {
         openControl.setAttribute('role', 'button')
         openControl.setAttribute('tabindex', '0')
         openControl.setAttribute('aria-label', oldTitle)
         openControl.focus()
-      }
+      } else if (hadFocus) container.focus()
     }
     input.style.width = '100%'
     input.style.padding = '4px 8px'
@@ -11067,6 +11270,7 @@ function wireDocItemEvents(container, doc, displayTitle) {
 
     input.addEventListener('keydown', async (ev) => {
       ev.stopPropagation()
+      if (ev.isComposing) return // this Enter only completes a Korean or Japanese syllable
       if (ev.key === 'Enter') {
         ev.preventDefault()
         await save()
@@ -11090,7 +11294,7 @@ function wireDocItemEvents(container, doc, displayTitle) {
   container.addEventListener('click', (e) => {
     if (e.target.closest('input, .doc-card-kebab-wrapper, .doc-edit-btn, .doc-open-btn, .doc-restore-btn, .doc-permanent-delete-btn, .doc-card-fav-btn, .doc-card-expand-btn')) return
 
-    if (selectedDocIds.size > 0) {
+    if (selectedDocIds.size > 0 || isSelectionClick(e)) {
       toggleDocSelection(doc.id)
       return
     }
@@ -11165,7 +11369,8 @@ function createMinimalDocCard(doc) {
   // Keep inline title editing and destructive actions on the shared code path.
   wireDocItemEvents(card, doc, displayTitle)
   card.querySelector('.minimal-card-open').addEventListener('keydown', event => {
-    if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return
+    // Enter opens or renames, depending on the platform: see the library shortcuts.
+    if (event.target !== event.currentTarget || event.key !== ' ') return
     event.preventDefault()
     if (!trash) openFromLibrary(doc)
   })
@@ -11288,7 +11493,7 @@ function createDocCard(doc) {
   card.addEventListener('click', (e) => {
     if (e.target.closest('input, .doc-card-kebab-wrapper, .doc-edit-btn, .doc-open-btn, .doc-restore-btn, .doc-permanent-delete-btn, .doc-card-fav-btn, .doc-card-expand-btn')) return
 
-    if (selectedDocIds.size > 0) {
+    if (selectedDocIds.size > 0 || isSelectionClick(e)) {
       toggleDocSelection(doc.id)
       e.stopImmediatePropagation()
       return
@@ -13676,7 +13881,7 @@ document.addEventListener('keydown', event => {
   }
 })
 $('lib-add-paper-btn')?.addEventListener('click', () => { setLibraryAddMenuOpen(false); openDocumentSourceModal() })
-$('lib-add-folder-btn')?.addEventListener('click', () => { setLibraryAddMenuOpen(false); openCreateFolderDialog() })
+$('lib-add-folder-btn')?.addEventListener('click', () => { setLibraryAddMenuOpen(false); void createFolderInline() })
 
 // Theme application is shared by settings, mode switches and document frames.
 async function syncDesktopWindowTheme(isLight) {
@@ -21157,6 +21362,7 @@ window.addEventListener('popstate', (e) => {
   if (isLibraryHistory || isLegacyLibraryRoot) {
     const requestedFolderId = e.state?.libraryFolderId || null
     const canValidateFolder = state.currentWorkspacePage === 'library'
+    const leftFolderId = activeLibraryFolderId
     const folderExists = !requestedFolderId || !canValidateFolder || libraryFolders.some(folder => folder.id === requestedFolderId)
     activeLibraryFolderId = folderExists ? requestedFolderId : null
     if (requestedFolderId && !folderExists) {
@@ -21170,6 +21376,7 @@ window.addEventListener('popstate', (e) => {
     if (state.currentWorkspacePage === 'library') {
       filterLibraryCards(currentLibraryDocs)
       renderFolderNavigation(currentLibraryDocs)
+      focusLeftFolder(leftFolderId)
     }
   }
   handleRouting()

@@ -784,7 +784,14 @@ body.light-theme .lib-detail-panel {
 .library-new-folder-btn:hover { border-color:var(--control-accent); background:var(--bg-hover); }
 .library-folder-card { position:relative; min-height:178px; padding:20px; border:1px solid var(--border-strong); border-radius:var(--radius-lg); background:var(--bg-elevated); cursor:pointer; transition:border-color .15s ease, background-color .15s ease; }
 .library-folder-card:hover { border-color:color-mix(in srgb, var(--folder-color, var(--control-accent)) 55%, var(--border-strong)); background:var(--bg-hover); }
-.library-folder-card:focus-visible { outline:2px solid var(--control-accent); outline-offset:2px; border-color:var(--folder-color); }
+/* The focused card is the target of the keyboard shortcuts, so a click marks it too.
+   The ring is drawn inside the card because the scrolling grid cuts off what lies outside. */
+.library-folder-card:focus, .doc-card:focus, .doc-list-row:focus, .minimal-card-open:focus { outline:2px solid var(--control-accent)!important; outline-offset:-2px!important; }
+.library-folder-card:focus { border-color:var(--folder-color); }
+.folder-name-input { width:100%; box-sizing:border-box; padding:2px 6px; border:1px solid var(--control-accent); border-radius:var(--radius-sm); background:var(--bg-elevated); color:var(--text-primary); font:inherit; outline:none; }
+.folder-info-dialog { margin:auto; transform:none; color:var(--text-primary); }
+.folder-info-dialog::backdrop { background:var(--overlay-backdrop); }
+.folder-info-dialog .custom-confirm-modal-title, .folder-info-dialog dd { min-width:0; overflow-wrap:anywhere; }
 .folder-card-icon { color:var(--folder-color); margin-bottom:20px; filter:none; }
 .folder-card-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-primary); font-size:14px; font-weight:650; }
 .folder-card-meta { margin-top:6px; color:var(--text-muted); font-size:12px; font-variant-numeric:tabular-nums; }
@@ -827,7 +834,7 @@ body.light-theme .lib-detail-panel {
   border-color:var(--border-strong);
   background:var(--bg-card-hover);
 }
-.library-grid.list-view .library-folder-card:focus-visible {
+.library-grid.list-view .library-folder-card:focus {
   border-color:var(--control-accent);
   background:var(--bg-card-hover);
 }

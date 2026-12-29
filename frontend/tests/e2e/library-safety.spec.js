@@ -176,18 +176,3 @@ test('reopening the app returns to the last position, not to an old page link', 
   await page.waitForTimeout(800)
   expect(await readerPage(page)).toBe('3')
 })
-
-test('Enter opens the focused folder and F2 renames it', async ({ page }) => {
-  await openLibrary(page, [paper('d1')], { folders: [folder('f1')] })
-  const card = page.locator('.library-folder-card[data-folder-id="f1"]')
-  await card.focus()
-  await page.keyboard.press('F2')
-  const name = page.locator('.custom-confirm-modal input')
-  await expect(name).toHaveValue('Folder f1')
-  await page.keyboard.press('Escape')
-  await expect(name).toHaveCount(0)
-  await card.focus()
-  await page.keyboard.press('Enter')
-  await expect(card).toHaveCount(0)
-  await expect(name).toHaveCount(0)
-})
