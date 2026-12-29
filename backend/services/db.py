@@ -1179,8 +1179,8 @@ def move_user_rows(conn: sqlite3.Connection, old_username: str, new_username: st
     # 다시 만들 수 있으므로 옮기지 않고, 두 아이디로 남은 것을 지운다.
     for name in (old_username, new_username):
         conn.execute(
-            "DELETE FROM app_meta WHERE substr(key, instr(key, ':') + 1, length(?1) + 1) = ?1 || ':'",
-            (name,),
+            "DELETE FROM app_meta WHERE substr(key, instr(key, ':') + 1, length(?) + 1) = ? || ':'",
+            (name, name),
         )
 
 
