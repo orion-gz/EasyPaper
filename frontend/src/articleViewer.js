@@ -244,7 +244,9 @@ export async function mountArticleViewer(options) {
       const lang = data.target_lang || resolveTargetLang()
       applyLanguageAttributes(pane, lang)
       if (lastTranslations.get(index) !== data.translation) {
-        content.innerHTML = formatTranslationHtml(data.translation)
+        // Plain text keeps its newlines as text; markup is only needed to draw code blocks.
+        if (data.translation.includes('```')) content.innerHTML = formatTranslationHtml(data.translation)
+        else content.textContent = data.translation
         lastTranslations.set(index, data.translation)
       }
     } catch (error) {
