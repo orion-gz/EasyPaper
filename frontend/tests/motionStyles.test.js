@@ -391,3 +391,101 @@ test('reader-comfort.css animates #reader-command-dialog[open] and backdrop with
     '.reader-command-item must declare a background-color / color transition',
   )
 })
+
+test('shell.css defines sidebar sliding pill, theme override, expo transition, scoped page reveal, and reduced motion', () => {
+  const css = readFrontend('src/styles/shell.css')
+  const [rootRule] = extractRuleBodies(css, /^:root$/)
+  assert.ok(rootRule, ':root rule must exist in shell.css')
+  assert.match(
+    rootRule.body,
+    /--sidebar-transition\s*:\s*width\s+260ms\s+var\(--ease-out-expo,\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)\)/,
+    'shell.css :root must set --sidebar-transition to width 260ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1))',
+  )
+
+  const slidingSidebarRules = extractRuleBodies(css, /^\.ui-sliding-sidebar$/)
+  assert.ok(slidingSidebarRules.length > 0, '.ui-sliding-sidebar rule must exist in shell.css')
+  assert.match(slidingSidebarRules[0].body, /border-radius\s*:\s*var\(--radius-md\)/)
+  assert.match(slidingSidebarRules[0].body, /background\s*:\s*var\(--bg-elevated\)/)
+  assert.match(slidingSidebarRules[0].body, /border\s*:\s*1px\s+solid\s+var\(--border-strong\)/)
+  assert.match(slidingSidebarRules[0].body, /box-shadow\s*:\s*var\(--surface-hairline\)/)
+
+  const themedSlidingRules = extractRuleBodies(css, /^body\[data-theme-id\]\s+\.ui-sliding-sidebar$/)
+  assert.ok(themedSlidingRules.length > 0, 'body[data-theme-id] .ui-sliding-sidebar rule must exist in shell.css')
+  assert.match(
+    themedSlidingRules[0].body,
+    /background\s*:\s*var\(--sidebar-selected,\s*var\(--bg-elevated\)\)/,
+    'custom theme sliding sidebar pill must use var(--sidebar-selected, var(--bg-elevated))',
+  )
+
+  const activeResetRules = extractRuleBodies(
+    css,
+    /\.app-sidebar-nav\.ui-sliding-host\s+\.sidebar-nav-item\.active/,
+  )
+  assert.ok(
+    activeResetRules.some(
+      (rule) =>
+        rule.header.includes('.app-sidebar-nav.ui-sliding-host .sidebar-nav-item.active') &&
+        rule.header.includes('body[data-theme-id] .app-sidebar-nav.ui-sliding-host .sidebar-nav-item.active') &&
+        /background\s*:\s*transparent\s*;/.test(rule.body) &&
+        /border-color\s*:\s*transparent\s*;/.test(rule.body) &&
+        /box-shadow\s*:\s*none\s*;/.test(rule.body) &&
+        !/(^|[;\s])color\s*:/.test(rule.body),
+    ),
+    'shell.css must suppress static active background/border/shadow for both default and body[data-theme-id] without overriding color',
+  )
+
+  const pageRevealRules = extractRuleBodies(css, /^body:not\(\.has-tab-workspace\)\s+\.workspace-page\.active$/)
+  assert.ok(
+    pageRevealRules.some((rule) =>
+      /animation\s*:\s*ui-panel-reveal\s+var\(--dur-normal,\s*220ms\)\s+var\(--ease-out-expo,\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)\)/.test(
+        rule.body,
+      ),
+    ),
+    'shell.css must scope .workspace-page.active reveal animation to body:not(.has-tab-workspace)',
+  )
+
+  const reduced = extractMediaBlock(css, 'prefers-reduced-motion: reduce')
+  assert.ok(reduced.length > 0, 'shell.css must contain @media (prefers-reduced-motion: reduce)')
+  const reducedSidebarRules = extractRuleBodies(reduced, /^\.app-sidebar$/)
+  assert.ok(
+    reducedSidebarRules.some((rule) => /transition\s*:\s*none\s*;/.test(rule.body)),
+    'shell.css reduced-motion must disable .app-sidebar width transition',
+  )
+  const reducedPageRules = extractRuleBodies(reduced, /^body:not\(\.has-tab-workspace\)\s+\.workspace-page\.active$/)
+  assert.ok(
+    reducedPageRules.some((rule) => /animation\s*:\s*ui-fade-reduced\s+110ms\s+ease-out\s*;/.test(rule.body)),
+    'shell.css reduced-motion must degrade body:not(.has-tab-workspace) .workspace-page.active to ui-fade-reduced 110ms ease-out',
+  )
+})
+
+test('shell.css leaves .sidebar-tooltip untouched', () => {
+  const css = readFrontend('src/styles/shell.css')
+  const [tooltipRule] = extractRuleBodies(css, /^\.sidebar-tooltip$/)
+  assert.ok(tooltipRule, '.sidebar-tooltip rule must exist in shell.css')
+  assert.match(tooltipRule.body, /position\s*:\s*absolute\s*;/)
+  assert.match(tooltipRule.body, /left\s*:\s*calc\(100%\s*\+\s*10px\)\s*;/)
+})
+
+test('main.js binds sidebar sliding indicator and triggers pulseIconPop on favorite activation', () => {
+  const mainJs = readFrontend('src/main.js')
+  assert.match(
+    mainJs,
+    /import\s*\{[^}]*\bpulseIconPop\b[^}]*\}\s*from\s*['"]\.\/interactiveUi\.js['"]/,
+    'main.js must import pulseIconPop from ./interactiveUi.js',
+  )
+  assert.match(
+    mainJs,
+    /bindSlidingIndicator\(\s*sidebarNav\s*,\s*\{\s*itemSelector\s*:\s*['"]\.sidebar-nav-item['"]\s*,\s*variant\s*:\s*['"]sidebar['"]\s*\}\s*\)/,
+    'main.js must bind bindSlidingIndicator on sidebarNav with variant: "sidebar"',
+  )
+  assert.match(
+    mainJs,
+    /if\s*\(\s*nowFav\s*\)\s*pulseIconPop\(\s*favBtn\.querySelector\(['"]svg['"]\)\s*\|\|\s*favBtn\s*\)/,
+    'main.js must trigger pulseIconPop on .doc-card-fav-btn favorite activation',
+  )
+  assert.match(
+    mainJs,
+    /if\s*\(\s*nowFav\s*\)\s*pulseIconPop\(\s*\$\(['"]lib-detail-fav-btn['"]\)\?\.querySelector\(['"]svg['"]\)\s*\|\|\s*\$\(['"]lib-detail-fav-btn['"]\)\s*\)/,
+    'main.js must trigger pulseIconPop on #lib-detail-fav-btn favorite activation',
+  )
+})

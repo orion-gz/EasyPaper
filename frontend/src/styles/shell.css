@@ -8,7 +8,7 @@
 :root {
   --sidebar-w: 236px;
   --sidebar-w-collapsed: 68px;
-  --sidebar-transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  --sidebar-transition: width 260ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 /* .library-container를 사이드바+메인 2열 레이아웃으로 재정의 (기존: 세로 패딩 컨테이너) */
@@ -126,6 +126,21 @@
   box-shadow: var(--surface-hairline);
 }
 .sidebar-nav-item.active .sidebar-nav-icon { color: var(--control-accent); }
+.ui-sliding-sidebar {
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--surface-hairline);
+}
+body[data-theme-id] .ui-sliding-sidebar {
+  background: var(--sidebar-selected, var(--bg-elevated));
+}
+.app-sidebar-nav.ui-sliding-host .sidebar-nav-item.active,
+body[data-theme-id] .app-sidebar-nav.ui-sliding-host .sidebar-nav-item.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
 .sidebar-nav-icon {
   display: flex;
   align-items: center;
@@ -210,6 +225,9 @@
 
 .workspace-page { display: none; }
 .workspace-page.active { display: block; height: 100%; }
+body:not(.has-tab-workspace) .workspace-page.active {
+  animation: ui-panel-reveal var(--dur-normal, 220ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
 
 /* Research Whiteboard and Paper2Code occupy the full bleed of page-outlet without scroll padding */
 .page-outlet:has(#page-whiteboard.active),
@@ -250,4 +268,13 @@
   .app-sidebar:not(.collapsed) .sidebar-nav-item { justify-content: center; padding: 10px; }
   .app-sidebar:not(.collapsed) .sidebar-tooltip { display: block; }
   .app-sidebar:not(.collapsed) .sidebar-nav-item:hover .sidebar-tooltip { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar {
+    transition: none;
+  }
+  body:not(.has-tab-workspace) .workspace-page.active {
+    animation: ui-fade-reduced 110ms ease-out;
+  }
 }

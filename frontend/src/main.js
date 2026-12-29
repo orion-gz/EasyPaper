@@ -67,7 +67,7 @@ import { createPaper2CodeAdapter } from './aiPanel/paper2codeAdapter.js'
 import { getWhiteboardAPI } from './whiteboard/whiteboardApi.js'
 import { initializeDesktopWindow } from './desktopWindow.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
-import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild, prefersReducedMotion } from './interactiveUi.js'
+import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild, prefersReducedMotion, pulseIconPop } from './interactiveUi.js'
 
 initUiStyleSync(document)
 installProximitySpotlight(document)
@@ -8486,6 +8486,7 @@ if (sidebarNav) {
       showWorkspacePage(btn.dataset.page)
     })
   })
+  bindSlidingIndicator(sidebarNav, { itemSelector: '.sidebar-nav-item', variant: 'sidebar' })
 }
 
 // 사이드바 Settings/로그아웃은 기존 로직(비밀번호 변경 모달 / 로그아웃)을 그대로
@@ -11321,6 +11322,7 @@ function createDocCard(doc) {
       e.stopPropagation()
       const nowFav = toggleFavoriteDoc(doc.id)
       favBtn.classList.toggle('active', nowFav)
+      if (nowFav) pulseIconPop(favBtn.querySelector('svg') || favBtn)
       renderLibraryStatusTabs(currentLibraryDocs)
     })
   }
@@ -11577,6 +11579,7 @@ function ensureLibraryDetailPanel() {
     if (!libraryDetailDoc) return
     const nowFav = toggleFavoriteDoc(libraryDetailDoc.id)
     $('lib-detail-fav-btn')?.classList.toggle('active', nowFav)
+    if (nowFav) pulseIconPop($('lib-detail-fav-btn')?.querySelector('svg') || $('lib-detail-fav-btn'))
     const cardFavBtn = libraryGrid.querySelector(`.doc-card-fav-btn[data-id="${CSS.escape(libraryDetailDoc.id)}"]`)
     if (cardFavBtn) cardFavBtn.classList.toggle('active', nowFav)
     renderLibraryStatusTabs(currentLibraryDocs)
