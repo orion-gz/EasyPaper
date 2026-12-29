@@ -92,6 +92,9 @@
   "chat:placeholder": {
     "description": "Ask about this document…"
   },
+  "chat:placeholderWorkspace": {
+    "description": "Placeholder text for the AI panel composer when no single document is active."
+  },
   "chat:readerPrompt.image": {
     "description": "Suggested first question about the image in reader chat."
   },
@@ -6479,6 +6482,27 @@
   "settings:customTheme.editorial": {
     "description": "Custom theme settings: Academic editorial paper craft archetype"
   },
+  "settings:customTheme.layout": {
+    "description": "Label for the workspace layout mode selector (Classic, Floating Dock, Arc Rail)."
+  },
+  "settings:customTheme.layoutClassic": {
+    "description": "Option label for the default sidebar and top tab bar layout."
+  },
+  "settings:customTheme.layoutDock": {
+    "description": "Option label for the no-sidebar morphing floating dock layout."
+  },
+  "settings:customTheme.layoutArc": {
+    "description": "Option label for the Arc-style unified left rail layout."
+  },
+  "settings:customTheme.layoutClassicDesc": {
+    "description": "Short description of the Classic workspace layout option."
+  },
+  "settings:customTheme.layoutDockDesc": {
+    "description": "Short description of the Floating Dock workspace layout option."
+  },
+  "settings:customTheme.layoutArcDesc": {
+    "description": "Short description of the Arc Rail workspace layout option."
+  },
   "settings:customTheme.export": {
     "description": "Custom theme settings: Export JSON"
   },
@@ -10703,6 +10727,33 @@
   },
   "navigation:history.forward": {
     "description": "Tooltip and accessible label for the top bar button that goes forward to the next workspace view."
+  },
+  "navigation:dockStudio": {
+    "description": "Short label for the Studio tools popover button in the floating top dock."
+  },
+  "navigation:arcOpenDocs": {
+    "description": "Section heading for open document tabs inside the Arc sidebar rail."
+  },
+  "navigation:arcSectionRead": {
+    "description": "Section heading for core reading views in the Arc sidebar rail."
+  },
+  "navigation:arcSectionStudio": {
+    "description": "Section heading for research studio tools in the Arc sidebar rail."
+  },
+  "navigation:arcQuickJump": {
+    "description": "Placeholder label for the quick command jump button in the Arc sidebar rail."
+  },
+  "navigation:homeShort": {
+    "description": "Compact Home label used in the floating top navigation dock."
+  },
+  "navigation:notesShort": {
+    "description": "Compact Notes label used in the floating top navigation dock."
+  },
+  "navigation:graphShort": {
+    "description": "Compact Graph label used in the floating top navigation dock."
+  },
+  "navigation:aiAssistant": {
+    "description": "Sidebar footer label for toggling the AI assistant drawer in Arc layout."
   },
   "whiteboard:home.title": {
     "description": "Heading of the whiteboard home, which lists every whiteboard as a card."

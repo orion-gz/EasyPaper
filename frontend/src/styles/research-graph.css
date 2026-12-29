@@ -473,7 +473,7 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
 }
 .rg-refresh-btn:hover { background: var(--bg-hover); border-color: var(--control-accent); color: var(--control-accent-text); }
 
-/* ── 중앙 캔버스 (뷰포트 풀높이) ── */
+/* ── 중앙 캔버스 (리세스드 캔버스 — 시트 내부 정밀 도판) ── */
 .rg-canvas-wrap {
   position: relative;
   flex: 1 1 auto;
@@ -481,15 +481,15 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   min-height: 0;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  background: var(--bg-base);
 }
 .rg-initial-canvas {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
+  background: var(--bg-base);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
 .rg-canvas { width: 100% !important; height: 100% !important; background: none; border: none; border-radius: 0; }
@@ -941,24 +941,24 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   gap: 8px;
   height: 34px;
   padding: 0 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background-color 140ms var(--ease-ui), border-color 140ms var(--ease-ui), color 140ms var(--ease-ui);
 }
 /* Full-width action between the header action row and the reading card; gap matches .rg-detail-actions */
 .rg-detail-wide-btn { width: 100%; margin-bottom: 16px; }
 .rg-detail-wide-btn:last-child { margin-bottom: 0; }
-.rg-detail-open-btn[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+.rg-detail-open-btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .rg-detail-open-btn:hover {
   background: var(--bg-hover);
-  border-color: var(--control-accent);
-  color: var(--control-accent-text);
+  border-color: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  color: var(--text-primary);
 }
 .rg-detail-icon-btn {
   flex-shrink: 0;
@@ -1345,7 +1345,7 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   pointer-events: auto;
 }
 
-/* Floating graph surfaces: opaque panel over the canvas, no glass */
+/* Floating graph surfaces: crisp opaque panel over the canvas */
 .rg-lens-bar,
 .rg-hud-search,
 .rg-hud-pill-btn,
@@ -1356,7 +1356,7 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
 #library-graph-row.rg-obsidian-stage .rg-canvas-banner,
 #library-graph-row.rg-obsidian-stage .rg-zoom-controls,
 #library-graph-row.rg-obsidian-stage .rg-obsidian-inspector {
-  background: linear-gradient(var(--bg-panel), var(--bg-panel)), var(--bg-base);
+  background: var(--bg-panel);
   box-shadow: var(--shadow-floating);
 }
 

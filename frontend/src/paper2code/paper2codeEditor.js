@@ -781,7 +781,7 @@ function getPaper2CodeTheme() {
   if (cachedThemeExtension) return cachedThemeExtension
   const editorTheme = EditorView.theme({
     '&': {
-      backgroundColor: 'var(--bg-secondary, var(--bg-surface, #0d0b16))',
+      backgroundColor: 'var(--bg-secondary, var(--bg-surface, #15171a))',
       color: 'var(--text-primary, #f3f4f6)',
       border: '1px solid var(--border-color, var(--border-strong, rgba(255, 255, 255, 0.1)))',
       borderRadius: 'var(--radius-md, 10px)',
@@ -948,7 +948,7 @@ function getPaper2CodeTheme() {
       padding: '8px 10px',
       borderRadius: '6px',
       border: '1px solid var(--border-color, var(--border-strong, rgba(255, 255, 255, 0.14)))',
-      backgroundColor: 'var(--bg-secondary, var(--bg-base, #06050a))',
+      backgroundColor: 'var(--bg-secondary, var(--bg-base, #0e0f11))',
       color: 'var(--text-primary, #f3f4f6)',
       fontFamily: 'inherit',
       fontSize: '12.5px',

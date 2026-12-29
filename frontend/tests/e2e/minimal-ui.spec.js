@@ -16,8 +16,10 @@ async function setup(page, minimal = true, folders = [], beforeNavigation = asyn
 }
 async function toggle(page, checked) {
   await page.locator(checked ? '#sidebar-settings-btn' : '#minimal-shell-actions button').first().click()
-  await page.locator('label[for="setting-minimal-ui"]').click()
-  await expect(page.locator('#setting-minimal-ui')).toBeChecked({ checked })
+  const targetValue = checked ? 'minimal' : 'classic'
+  await page.locator('#setting-ui-layout-group .provider-picker-btn').click()
+  await page.locator(`#setting-ui-layout-group [role="option"][data-value="${targetValue}"]`).click()
+  await expect(page.locator('#setting-ui-layout')).toHaveValue(targetValue)
   await page.locator('#close-settings-btn').click()
 }
 
@@ -86,15 +88,15 @@ test('reader settings synchronize without replacing the iframe', async ({ page }
   await frame.locator('body').evaluate(() => { window.minimalIdentity = 'keep' })
   await openReaderTools(frame)
   // The reader's settings use the same immediate preference control.
-  await frame.locator('#setting-minimal-ui').evaluate(input => {
-    input.checked = false
-    input.dispatchEvent(new Event('change', { bubbles: true }))
+  await frame.locator('#setting-ui-layout').evaluate(select => {
+    select.value = 'classic'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
   })
   await expect(page.locator('#app-sidebar')).toBeVisible()
   expect(await frame.locator('body').evaluate(() => window.minimalIdentity)).toBe('keep')
-  await frame.locator('#setting-minimal-ui').evaluate(input => {
-    input.checked = true
-    input.dispatchEvent(new Event('change', { bubbles: true }))
+  await frame.locator('#setting-ui-layout').evaluate(select => {
+    select.value = 'minimal'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
   })
   await expect(page.locator('#app-sidebar')).toBeHidden()
   await expect(page.locator('.workspace-tab[data-tab-id="document:minimal-a"] [role=tab]')).toHaveAttribute('aria-selected', 'true')

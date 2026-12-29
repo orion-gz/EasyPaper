@@ -683,7 +683,7 @@ export function openAiAutoBuildModal({
     <div class="wb-ai-build-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('whiteboard:autoBuild.modalTitle'))}">
       <div class="wb-picker-header">
         <div class="wb-ai-build-header-title">
-          <h3>${icon('sparkles', 16)}<span>${escapeHtml(t('whiteboard:autoBuild.modalTitle'))}</span></h3>
+          <h3>${icon('layers', 16)}<span>${escapeHtml(t('whiteboard:autoBuild.modalTitle'))}</span></h3>
           <p class="wb-ai-build-subtitle">${escapeHtml(t('whiteboard:autoBuild.modalSubtitle'))}</p>
         </div>
         <button type="button" class="wb-icon-btn wb-picker-close" aria-label="${escapeHtml(t('whiteboard:common.close'))}">${icon('x', 14)}</button>
@@ -702,7 +702,7 @@ export function openAiAutoBuildModal({
               <span class="wb-ai-build-count-pill" id="wb-ab-total-pill">${escapeHtml(t('whiteboard:autoBuild.libraryCount', { count: papers.length }))}</span>
             </div>
             <div class="wb-ai-scope-tabs" role="tablist">
-              <button type="button" class="wb-ai-scope-tab${activeScope === 'auto' ? ' active' : ''}" data-ab-scope="auto" role="tab">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeAuto'))}</span></button>
+              <button type="button" class="wb-ai-scope-tab${activeScope === 'auto' ? ' active' : ''}" data-ab-scope="auto" role="tab">${icon('compass', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeAuto'))}</span></button>
               <button type="button" class="wb-ai-scope-tab${activeScope === 'seed' ? ' active' : ''}" data-ab-scope="seed" role="tab">${icon('gitBranch', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeSeed'))}</span></button>
               ${hasBoardPapers ? `<button type="button" class="wb-ai-scope-tab${activeScope === 'board' ? ' active' : ''}" data-ab-scope="board" role="tab">${icon('layers', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeBoard', { count: boardSet.size }))}</span></button>` : ''}
               ${folders.length > 0 ? `<button type="button" class="wb-ai-scope-tab${activeScope === 'folder' ? ' active' : ''}" data-ab-scope="folder" role="tab">${icon('folder', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.scopeFolder'))}</span></button>` : ''}
@@ -745,7 +745,7 @@ export function openAiAutoBuildModal({
           <div class="wb-ai-build-section">
             <label class="wb-ai-build-label">${escapeHtml(t('whiteboard:autoBuild.writeModeLabel'))}</label>
             <div class="wb-ai-seg-group" id="wb-ab-write-group">
-              <button type="button" class="wb-ai-seg-btn active" data-ab-write="ai">${icon('sparkles', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.writeModeAi'))}</span></button>
+              <button type="button" class="wb-ai-seg-btn active" data-ab-write="ai">${icon('alignLeft', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.writeModeAi'))}</span></button>
               <button type="button" class="wb-ai-seg-btn" data-ab-write="skeleton">${icon('gitBranch', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.writeModeSkeleton'))}</span></button>
             </div>
             <span class="wb-ai-build-hint" id="wb-ab-write-hint">${escapeHtml(t('whiteboard:autoBuild.writeModeAiHint'))}</span>
@@ -783,7 +783,7 @@ export function openAiAutoBuildModal({
         <span class="wb-ai-build-footer-note">${escapeHtml(t('whiteboard:autoBuild.undoHint'))}</span>
         <div class="wb-picker-footer-btns">
           <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.cancel'))}</button>
-          <button type="button" class="wb-btn-primary wb-ab-run-btn ai-action-btn"${!hasPapers ? ' disabled' : ''}>${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.startBtn'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-ab-run-btn ai-action-btn"${!hasPapers ? ' disabled' : ''}>${icon('layers', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.startBtn'))}</span></button>
         </div>
       </div>
     </div>

@@ -158,7 +158,7 @@ export function renderReferenceCards(container, keys, state, { t, targetLang = n
   runButton.hidden = Boolean(ranked.length) || ['idle', 'no_references'].includes(state.status)
   // Still focusable while it works, so the keyboard position survives.
   runButton.setAttribute('aria-disabled', String(busy))
-  setCitationAction(runButton, 'sparkles', state.status === 'error' ? t('viewer:referenceRanking.retry')
+  setCitationAction(runButton, 'compass', state.status === 'error' ? t('viewer:referenceRanking.retry')
     : t('viewer:citationTooltip.analyzeValue'), t('viewer:referenceRanking.runFromPreview'))
 
   container.replaceChildren()

@@ -1,5 +1,6 @@
 {
   "placeholder": "Ask about this document…",
+  "placeholderWorkspace": "Ask about your workspace or papers…",
   "composer.removeQuote": "Remove quoted context",
   "composer.removeDoc": "Remove from references: {{title}}",
   "composer.send": "Send message",

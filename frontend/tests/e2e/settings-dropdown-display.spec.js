@@ -49,6 +49,12 @@ test('모든 설정 dropdown이 저장값 복원과 모드 전환 후 실제 선
       const other = picker.locator('[role="option"][aria-selected="false"]:not(:disabled)').last()
       await other.click()
       await expectSettingsLabels(page)
+      // Minimal UI hides #app-sidebar; switch to Arc Rail (last unselected) so subsequent sidebar & mode checks stay visible.
+      if (await picker.locator('#setting-ui-layout').count()) {
+        await button.click()
+        await picker.locator('[role="option"][aria-selected="false"]:not(:disabled)').last().click()
+        await expectSettingsLabels(page)
+      }
     }
   }
   await page.locator('#close-settings-btn').click()

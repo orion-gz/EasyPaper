@@ -258,7 +258,7 @@ function mountWhiteboardPage(root, initialHost) {
           </button>
 
           <button type="button" class="wb-action-pill wb-action-pill-ai ai-action-btn" id="wb-ai-build-btn" title="${escapeHtml(t('whiteboard:autoBuild.topbarTitle'))}">
-            ${icon('sparkles', 14)}
+            ${icon('layers', 14)}
             <span>${escapeHtml(t('whiteboard:autoBuild.topbarBtn'))}</span>
           </button>
 
@@ -350,7 +350,7 @@ function mountWhiteboardPage(root, initialHost) {
           <div class="wb-home-head">
             <h2 class="wb-home-title" id="wb-home-title">${escapeHtml(t('whiteboard:home.title'))}</h2>
             <button type="button" class="wb-action-pill wb-action-pill-ai ai-action-btn" id="wb-home-ai-build-btn" title="${escapeHtml(t('whiteboard:autoBuild.topbarTitle'))}">
-              ${icon('sparkles', 14)}
+              ${icon('layers', 14)}
               <span>${escapeHtml(t('whiteboard:autoBuild.topbarBtn'))}</span>
             </button>
           </div>
@@ -1958,7 +1958,7 @@ function mountWhiteboardPage(root, initialHost) {
         if (item.type === 'page' || item.type === 'stack') {
           addItem('crop', 'crop', t('whiteboard:tools.crop'), 'S')
           if (item.docId) {
-            addItem('item-ai-expand', 'sparkles', t('whiteboard:group.findRelatedAi'))
+            addItem('item-ai-expand', 'compass', t('whiteboard:group.findRelatedAi'))
           }
         }
         addSep()
@@ -1977,7 +1977,7 @@ function mountWhiteboardPage(root, initialHost) {
     } else if (kind === 'group') {
       const grp = boardState.groups[id]
       if (!grp) return
-      addItem('group-ai-expand', 'sparkles', t('whiteboard:group.findRelatedAi'))
+      addItem('group-ai-expand', 'compass', t('whiteboard:group.findRelatedAi'))
       addSep()
       addItem('group-filter', 'filter', t('whiteboard:group.filterPages'))
       addItem('group-collapse', grp.collapsed ? 'maximize2' : 'minimize2', grp.collapsed ? t('whiteboard:group.expandCover') : t('whiteboard:group.collapseCover'))
@@ -2272,8 +2272,8 @@ function mountWhiteboardPage(root, initialHost) {
         <button type="button" class="wb-sel-btn" data-front-sel="1" title="${escapeHtml(t('whiteboard:ctx.bringFront'))}">${icon('bringToFront', 13)}</button>
         <button type="button" class="wb-sel-btn" data-back-sel="1" title="${escapeHtml(t('whiteboard:ctx.sendBack'))}">${icon('sendToBack', 13)}</button>
         <div class="wb-subbar-divider"></div>
-        ${(item.type === 'page' || item.type === 'stack') && item.docId ? `<button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-expand="1">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.expandFromPaper'))}</span></button>` : ''}
-        <button type="button" class="wb-sel-btn ai-action-btn is-sm" data-ai-synth="1">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
+        ${(item.type === 'page' || item.type === 'stack') && item.docId ? `<button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-expand="1">${icon('compass', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.expandFromPaper'))}</span></button>` : ''}
+        <button type="button" class="wb-sel-btn ai-action-btn is-sm" data-ai-synth="1">${icon('alignLeft', 14)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
         <div class="wb-subbar-divider"></div>
         <button type="button" class="wb-sel-btn danger" data-idelete="1" title="${escapeHtml(t('whiteboard:common.delete'))}" aria-label="${escapeHtml(t('whiteboard:common.delete'))}">${icon('trash2', 13)}</button>
       `
@@ -2332,7 +2332,7 @@ function mountWhiteboardPage(root, initialHost) {
       <button type="button" class="wb-sel-btn" data-wrap-frame="1">${icon('frame', 13)}<span>${escapeHtml(t('whiteboard:selection.wrapFrame'))}</span></button>
       <div class="wb-subbar-divider"></div>
       ${canCompare ? `<button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-compare="1">${icon('compare', 14)}<span>${escapeHtml(t('whiteboard:ai.comparePapers', { count: uniqueDocIds.length }))}</span></button>` : ''}
-      <button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-synth="1">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
+      <button type="button" class="wb-sel-btn wb-sel-accent ai-action-btn is-sm" data-ai-synth="1">${icon('alignLeft', 14)}<span>${escapeHtml(t('whiteboard:ai.synthesize'))}</span></button>
       <div class="wb-subbar-divider"></div>
       <button type="button" class="wb-sel-btn danger" data-idelete="1">${icon('trash2', 13)}</button>
     `
@@ -2685,7 +2685,7 @@ function mountWhiteboardPage(root, initialHost) {
     overlay.innerHTML = `
       <div class="wb-synth-modal">
         <div class="wb-picker-header">
-          <h3>${icon('sparkles', 16)} ${escapeHtml(t('whiteboard:ai.synthModalTitle'))}</h3>
+          <h3>${icon('alignLeft', 16)} ${escapeHtml(t('whiteboard:ai.synthModalTitle'))}</h3>
           <button type="button" class="wb-icon-btn wb-picker-close">${icon('x', 14)}</button>
         </div>
         <div class="wb-synth-body">
@@ -2696,7 +2696,7 @@ function mountWhiteboardPage(root, initialHost) {
         </div>
         <div class="wb-picker-footer">
           <button type="button" class="wb-btn-outline wb-picker-cancel">${escapeHtml(t('whiteboard:common.cancel'))}</button>
-          <button type="button" class="wb-btn-primary wb-synth-run-btn ai-action-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:ai.generateNote'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-synth-run-btn ai-action-btn">${icon('alignLeft', 14)}<span>${escapeHtml(t('whiteboard:ai.generateNote'))}</span></button>
         </div>
       </div>
     `

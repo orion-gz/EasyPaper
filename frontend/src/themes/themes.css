@@ -38,7 +38,8 @@ body[data-theme-id] :is(.provider-picker-panel, .upload-popup-body) { background
 body[data-theme-id] a:not([class]) { color: var(--link); }
 body[data-theme-id] :focus-visible, .theme-preview :focus-visible { outline-color: var(--focus-ring); }
 body[data-theme-id] ::selection, .theme-preview ::selection { background: var(--selection-bg); color: var(--selection-text); }
-body[data-theme-id] :is(.btn-primary, .lib-add-main-btn) { color: var(--on-accent); }
+body[data-theme-id] :is(.btn-primary, .lib-add-main-btn) { color: var(--ink-btn-fg, var(--on-accent)); }
+body[data-theme-id]:not([data-theme-id="easypaper-light"]):not([data-theme-id="easypaper-dark"]) :is(.btn-primary, .lib-add-main-btn) { color: var(--on-accent); }
 body[data-theme-id].document-workspace-runtime :is(#viewer-screen, .viewer-scroll-container) { background: var(--viewer-bg); }
 body[data-theme-id] :is(.topbar .active, .topbar [aria-selected=true], .workspace-tab.active) { background-color: var(--topbar-selected); }
 body[data-theme-id] .viewer-scroll-container .trans-page-block ::selection { background: var(--translation-selected); }
@@ -202,7 +203,7 @@ body[data-theme-id] :is(#pdf-parser-inline-log, #pdf-parser-install-log) { backg
   border-top: 2px solid var(--control-accent);
 }
 .theme-contrast { font-size: 10px; line-height: 1.6; color: var(--text-secondary); margin: 0; overflow-wrap: anywhere; }
-.theme-footer { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; background: linear-gradient(var(--bg-panel), var(--bg-panel)), var(--bg-base); border-top: 1px solid var(--border-strong); }
+.theme-footer { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; background: var(--bg-surface); border-top: 1px solid var(--border); }
 .theme-status { margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
 .theme-editor .theme-apply { flex-shrink: 0; min-width: 96px; padding: 10px 20px; background: var(--control-accent); color: var(--on-accent); border-color: transparent; font-weight: 600; box-shadow: none; }
 .theme-editor .theme-apply:hover { background: var(--accent-mid); filter: brightness(1.08); }

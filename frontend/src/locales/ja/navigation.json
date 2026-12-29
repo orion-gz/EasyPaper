@@ -81,5 +81,14 @@
   "loadProgress.restoring": "閲覧位置とレイアウトを復元中",
   "graph": "Research Graph",
   "history.back": "戻る",
-  "history.forward": "進む"
+  "history.forward": "進む",
+  "dockStudio": "スタジオ",
+  "arcOpenDocs": "開いている文書",
+  "arcSectionRead": "リーディング",
+  "arcSectionStudio": "スタジオ",
+  "arcQuickJump": "クイック移動…",
+  "homeShort": "ホーム",
+  "notesShort": "ノート",
+  "graphShort": "グラフ",
+  "aiAssistant": "AI アシスタント"
 }

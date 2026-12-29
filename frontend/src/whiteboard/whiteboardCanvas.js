@@ -158,7 +158,7 @@ export function createWhiteboardCanvas({
           <span>${escapeHtml(t('whiteboard:empty.tipFreeMove'))}</span>
         </div>
         <div class="wb-empty-canvas-actions">
-          <button type="button" class="wb-btn-primary wb-empty-ai-build-btn ai-action-btn">${icon('sparkles', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.emptyCta'))}</span></button>
+          <button type="button" class="wb-btn-primary wb-empty-ai-build-btn ai-action-btn">${icon('layers', 14)}<span>${escapeHtml(t('whiteboard:autoBuild.emptyCta'))}</span></button>
           <button type="button" class="wb-btn-outline wb-empty-example-btn">${icon('layoutTemplate', 14)}<span>${escapeHtml(t('whiteboard:guide.loadExampleBtn'))}</span></button>
           <button type="button" class="wb-btn-outline wb-empty-guide-btn">${icon('bookOpen', 14)}<span>${escapeHtml(t('whiteboard:guide.openGuideBtn'))}</span></button>
         </div>
@@ -760,7 +760,7 @@ export function createWhiteboardCanvas({
           </div>
           <button type="button" class="wb-group-mini-btn${hasFilter ? ' active' : ''}" data-group-action="filter" title="${escapeHtml(t('whiteboard:group.filterPages'))}">${icon('filter', 12)}</button>
           <button type="button" class="wb-group-mini-btn${group.collapsed ? ' active' : ''}" data-group-action="collapse" title="${escapeHtml(group.collapsed ? t('whiteboard:group.expandCover') : t('whiteboard:group.collapseCover'))}">${icon(group.collapsed ? 'maximize2' : 'minimize2', 12)}</button>
-          <button type="button" class="wb-group-mini-btn wb-group-ai-btn" data-group-action="ai-expand" title="${escapeHtml(t('whiteboard:group.findRelatedAi'))}">${icon('sparkles', 12)}</button>
+          <button type="button" class="wb-group-mini-btn wb-group-ai-btn" data-group-action="ai-expand" title="${escapeHtml(t('whiteboard:group.findRelatedAi'))}">${icon('compass', 12)}</button>
           <button type="button" class="wb-group-mini-btn" data-group-action="figures" title="${escapeHtml(t('whiteboard:group.importFigures'))}">${icon('image', 12)}</button>
           <button type="button" class="wb-group-mini-btn" data-group-action="memos" title="${escapeHtml(t('whiteboard:group.importMemos'))}">${icon('stickyNote', 12)}</button>
           <button type="button" class="wb-group-mini-btn" data-group-action="open" title="${escapeHtml(t('whiteboard:group.openViewer'))}">${icon('externalLink', 12)}</button>

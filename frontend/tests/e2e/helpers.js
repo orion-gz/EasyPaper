@@ -43,15 +43,19 @@ export async function mockBaseRoutes(page, {
   folders = [],
   workspaceSettings = {},
   languageSettings = { ui_locale: 'ko', default_source_language: 'auto', target_language: 'ko' },
+  uiLayout = 'classic',
 } = {}) {
   // Tests start with the update onboarding (feature tour) already seen unless they seed a value first.
-  await page.addInitScript(() => {
+  await page.addInitScript(defaultLayout => {
     if (localStorage.getItem('easypaper_update_onboarding_version') === null) localStorage.setItem('easypaper_update_onboarding_version', '999')
+    if (defaultLayout !== null && localStorage.getItem('easypaper_ui_layout_v1') === null) {
+      localStorage.setItem('easypaper_ui_layout_v1', defaultLayout)
+    }
     // The settings pane scrolls smoothly, and a click that lands while it is still moving is lost.
     const instantScroll = new CSSStyleSheet()
     instantScroll.replaceSync('.settings-content { scroll-behavior: auto !important }')
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, instantScroll]
-  })
+  }, uiLayout)
   // Desktop window tests use a native bridge stub; the connection bootstrap
   // still needs the local-only control endpoint before any API requests.
   await page.route('**/desktop/connection', route => {
@@ -217,7 +221,13 @@ export async function gotoApp(page, { navigateToLibrary = true } = {}) {
   await page.goto('/index.html')
   if (navigateToLibrary) {
     await page.locator('#page-dashboard.active').waitFor({ state: 'visible' })
-    if (await page.locator('#app-sidebar').evaluate(element => element.classList.contains('collapsed'))) await page.locator('#sidebar-toggle-btn').click()
+    const mobileToggle = page.locator('#mobile-sidebar-toggle')
+    if (await mobileToggle.isVisible()) {
+      const isOpen = await page.locator('#app-sidebar').evaluate(el => el.classList.contains('mobile-open'))
+      if (!isOpen) await mobileToggle.click()
+    } else if (await page.locator('#app-sidebar').evaluate(element => element.classList.contains('collapsed'))) {
+      await page.locator('#sidebar-toggle-btn').click()
+    }
     const libraryNav = page.locator('.sidebar-nav-item[data-page="library"]')
     await libraryNav.waitFor({ state: 'visible' })
     await libraryNav.click()

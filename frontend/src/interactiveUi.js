@@ -265,18 +265,6 @@ export function pulseActionFeedback(buttonEl) {
   )
 }
 
-const spotlightDocs = new WeakSet()
-export function installProximitySpotlight(doc = globalThis.document) {
-  if (!doc || spotlightDocs.has(doc)) return
-  spotlightDocs.add(doc)
-  doc.addEventListener('pointermove', event => {
-    if (prefersReducedMotion() || doc.body?.dataset.uiStyle === 'editorial') return
-    const card = event.target instanceof Element
-      ? event.target.closest('.doc-card, .dash-stat-card, .aic-card, .notes-paper-row')
-      : null
-    if (!card) return
-    const rect = card.getBoundingClientRect()
-    card.style.setProperty('--ui-mx', `${event.clientX - rect.left}px`)
-    card.style.setProperty('--ui-my', `${event.clientY - rect.top}px`)
-  }, { passive: true })
+export function installProximitySpotlight() {
+  // Intentionally disabled: proximity radial card spotlights add decorative visual noise.
 }

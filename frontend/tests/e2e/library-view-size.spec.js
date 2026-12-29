@@ -31,6 +31,8 @@ test('큰 카드, 작은 카드, 리스트 보기를 전환하고 마지막 선�
   const folderCard = grid.locator('.library-folder-card')
   await expect(folderCard).toBeVisible()
   const largeFolderHeight = await folderCard.evaluate(el => el.getBoundingClientRect().height)
+  const largeDocHeight = await grid.locator('.doc-card').evaluate(el => el.getBoundingClientRect().height)
+  expect(largeFolderHeight).toBeLessThan(largeDocHeight)
 
   await page.getByRole('button', { name: '작은 카드 보기' }).click()
   await expect(grid).toHaveClass(/compact-view/)
@@ -41,7 +43,7 @@ test('큰 카드, 작은 카드, 리스트 보기를 전환하고 마지막 선�
   const compactFolderHeight = await folderCard.evaluate(el => el.getBoundingClientRect().height)
   const compactDocHeight = await grid.locator('.doc-card').evaluate(el => el.getBoundingClientRect().height)
   expect(compactFolderHeight).toBeLessThan(largeFolderHeight)
-  expect(Math.abs(compactFolderHeight - compactDocHeight)).toBeLessThanOrEqual(1)
+  expect(compactDocHeight).toBeLessThan(largeDocHeight)
   await expect.poll(() => page.evaluate(() => localStorage.getItem('easypaper_library_view'))).toBe('compact')
 
   await reloadToLibrary(page)

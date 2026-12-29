@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-29T04:16:00Z",
+  "title": "Design System: EasyPaper",
+  "extensions": {
+    "colorMeta": {
+      "shell-stone": {
+        "role": "neutral",
+        "displayName": "Shell Stone",
+        "canonical": "#f1f1ee",
+        "tonalRamp": ["#1f1f1c", "#3a3a35", "#5a5a54", "#7e7e77", "#a5a59e", "#cbcbc4", "#e4e4df", "#f7f7f4"]
+      },
+      "paper-sheet": {
+        "role": "neutral",
+        "displayName": "Pure Paper Sheet",
+        "canonical": "#ffffff",
+        "tonalRamp": ["#202124", "#3d4045", "#5d6168", "#82868f", "#a9adb5", "#cfd2d8", "#eaecf0", "#ffffff"]
+      },
+      "charcoal-shell": {
+        "role": "neutral",
+        "displayName": "Matte Charcoal Shell",
+        "canonical": "#0e0f11",
+        "tonalRamp": ["#09090b", "#0e0f11", "#15171a", "#1d2025", "#2a2e36", "#464c57", "#7d8491", "#cfd4dc"]
+      },
+      "archival-indigo": {
+        "role": "primary",
+        "displayName": "Archival Indigo",
+        "canonical": "#264b8a",
+        "tonalRamp": ["#112344", "#1b3766", "#264b8a", "#3a62a8", "#557ec4", "#7da0dc", "#b2c8ee", "#e6eefb"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Page titles and Spotlight Hero paper headlines." },
+      "headline": { "displayName": "Headline", "purpose": "Login headings, modal titles, and card lead titles." },
+      "title": { "displayName": "Title", "purpose": "Section headers, library card titles, and viewer document titles." },
+      "body": { "displayName": "Body (Precision)", "purpose": "Primary UI and bilingual translation reading prose." },
+      "editorial": { "displayName": "Body (Editorial)", "purpose": "Optional serif reading voice for long-form papers." },
+      "label": { "displayName": "Tabular Mono", "purpose": "KPI figures, percentages, dates, and viewer page/zoom counters." }
+    },
+    "shadows": [
+      { "name": "minimal", "value": "0 1px 2px rgba(23, 24, 26, 0.04)", "purpose": "Subtle active tab and thumb lift." },
+      { "name": "dock-pill", "value": "0 6px 20px -6px rgba(16, 17, 20, 0.11), 0 1px 3px rgba(16, 17, 20, 0.06)", "purpose": "Frosted floating navigation dock and right pill tab capsule." },
+      { "name": "dock-btn", "value": "0 6px 18px -5px rgba(16, 17, 20, 0.15), 0 1px 3px rgba(16, 17, 20, 0.07)", "purpose": "Individual circular floating icon buttons after morphing." },
+      { "name": "floating", "value": "0 12px 30px -8px rgba(23, 24, 26, 0.14), 0 2px 6px rgba(23, 24, 26, 0.06)", "purpose": "Popovers, menus, and floating reader HUD." }
+    ],
+    "motion": [
+      { "name": "ease-ui", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Unified smooth deceleration curve for state and dock morph transitions." },
+      { "name": "dur-fast", "value": "140ms", "purpose": "Hover, focus, and button press micro-feedback." },
+      { "name": "dur-morph", "value": "480ms", "purpose": "Center text dock to left floating icon cluster morph with 28ms per-item stagger." }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "640px" },
+      { "name": "compact", "value": "780px" },
+      { "name": "tablet", "value": "1100px" },
+      { "name": "desktop", "value": "1440px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Monochrome Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary-light",
+      "description": "High-contrast ink primary CTA that preserves archival indigo strictly for reading sync.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">이어 읽기</button>",
+      "css": ".ds-btn-primary { background: var(--ink-btn-bg, #17181a); color: var(--ink-btn-fg, #ffffff); border: 0; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 90ms ease; } .ds-btn-primary:hover { background: var(--ink-btn-hover, #000000); } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:focus-visible { outline: 2px solid var(--control-accent, #264b8a); outline-offset: 2px; }"
+    },
+    {
+      "name": "Morphing Floating Dock (Text Pill)",
+      "kind": "nav",
+      "refersTo": "dock-pill-light",
+      "description": "Centered frosted text pill navigation that morphs left into floating circular icon buttons when documents open.",
+      "html": "<nav class=\"ds-dock-pill\"><button class=\"ds-dock-item is-active\">홈</button><button class=\"ds-dock-item\">라이브러리</button><button class=\"ds-dock-item\">노트</button><button class=\"ds-dock-item\">그래프</button></nav>",
+      "css": ".ds-dock-pill { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,0.92); border: 1px solid rgba(23,24,26,0.14); box-shadow: 0 6px 20px -6px rgba(16,17,20,0.11), 0 1px 3px rgba(16,17,20,0.06); } .ds-dock-item { height: 32px; padding: 0 13px; border: 0; border-radius: 999px; background: transparent; color: #52565e; font-size: 12.5px; font-weight: 550; cursor: pointer; transition: background-color 160ms ease, color 160ms ease; } .ds-dock-item:hover { color: #17181a; } .ds-dock-item.is-active { background: #f3f4f6; color: #17181a; font-weight: 650; }"
+    },
+    {
+      "name": "Morphed Floating Icon Button",
+      "kind": "button",
+      "refersTo": "dock-pill-light",
+      "description": "Individual 34px circular floating button produced after the top dock morphs left upon opening a paper.",
+      "html": "<button type=\"button\" class=\"ds-float-icon\" aria-label=\"Library\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/></svg></button>",
+      "css": ".ds-float-icon { width: 34px; height: 34px; border-radius: 999px; border: 1px solid rgba(23,24,26,0.14); background: rgba(255,255,255,0.92); color: #52565e; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px -5px rgba(16,17,20,0.15), 0 1px 3px rgba(16,17,20,0.07); cursor: pointer; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease, border-color 150ms ease; } .ds-float-icon:hover { transform: translateY(-2px) scale(1.04); color: #17181a; border-color: #17181a; }"
+    },
+    {
+      "name": "Pill Document Tab Capsule",
+      "kind": "nav",
+      "refersTo": "dock-pill-light",
+      "description": "Frosted pill capsule anchored immediately right of the morphed floating navigation buttons, housing active and background document tabs.",
+      "html": "<div class=\"ds-tab-capsule\"><button class=\"ds-pill-tab is-active\">FlashAttention-2 <span>×</span></button><button class=\"ds-pill-tab\">Mamba: SSM <span>×</span></button></div>",
+      "css": ".ds-tab-capsule { display: inline-flex; align-items: center; gap: 3px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,0.92); border: 1px solid rgba(23,24,26,0.14); box-shadow: 0 6px 20px -6px rgba(16,17,20,0.11); } .ds-pill-tab { height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: #52565e; font-size: 12px; font-weight: 550; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; } .ds-pill-tab.is-active { background: #17181a; color: #ffffff; font-weight: 600; }"
+    },
+    {
+      "name": "Floating Reader HUD",
+      "kind": "custom",
+      "refersTo": "dock-pill-light",
+      "description": "Low-profile borderless translucent pill reading bar with monospace page and zoom readouts.",
+      "html": "<div class=\"ds-hud\"><span>1 / 16</span><span>68%</span></div>",
+      "css": ".ds-hud { display: inline-flex; align-items: center; gap: 14px; height: 40px; padding: 0 18px; border-radius: 999px; background: rgba(255,255,255,0.88); color: #17181a; font-family: 'JetBrains Mono Variable', ui-monospace, monospace; font-size: 11.5px; font-variant-numeric: tabular-nums; box-shadow: 0 10px 28px -6px rgba(23,24,26,0.16), 0 2px 6px rgba(23,24,26,0.08); }"
+    },
+    {
+      "name": "Search Input Field",
+      "kind": "input",
+      "refersTo": "work-sheet-light",
+      "description": "Calm recessed search control with archival indigo focus halo.",
+      "html": "<input class=\"ds-search\" type=\"search\" placeholder=\"논문 제목, 파일명, 번역된 내용 검색…\" />",
+      "css": ".ds-search { width: 280px; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(23,24,26,0.14); background: #f6f6f3; color: #17181a; font-size: 13px; outline: none; transition: border-color 150ms ease, box-shadow 150ms ease; } .ds-search:focus { border-color: #264b8a; box-shadow: 0 0 0 2px rgba(38,75,138,0.22); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Study Desk",
+    "overview": "EasyPaper is a long-session academic reading, aligned translation, and document-grounded AI workspace. Its visual system treats the reading surface as calm architectural paper rather than a promotional dashboard: low-chroma stone and matte charcoal outer shells frame crisp work sheets, keeping chrome quiet so dense technical prose, mathematical notation, figures, and bilingual sentence alignment carry the entire visual weight.\n\nThe workspace defaults to the Morphing Floating Dock (dock) layout and supports live switching across dock, classic, arc, and minimal from Settings -> General, with layout-matched Settings modal variants, 32 custom theme presets, dual precision (sans) and editorial (serif) reading archetypes, and 4 localized scripts (ko, en, ja, zh-Hans). Purple-indigo glassmorphism, AI sparkle feature icons, cursor spotlights, synthetic paper grain, and bounce easing are explicitly refused, while the original EasyPaper document-and-sparkle logo is preserved on brand marks.",
+    "keyCharacteristics": [
+      "Neutral architectural shells paired with crisp paper/charcoal work sheets and hairline dividers",
+      "Single restrained archival indigo signal reserved strictly for active reading sync, progress, and focus states",
+      "High-contrast monochrome ink primary buttons across light and dark modes",
+      "Four switchable chrome topologies in Settings -> General: Morphing Floating Dock (default), Classic Sheet, Arc Spatial Rail, and Minimal UI, each with matching Settings modal chrome",
+      "Unified 1.65px Lucide line icon discipline for product/AI chrome paired with EasyPaper's original sparkle document brand emblem"
+    ],
+    "rules": [
+      {
+        "name": "The One-Signal Rule",
+        "body": "Archival Indigo stays under 10% of any screen and never floods primary CTA buttons on default EasyPaper themes; primary actions use solid monochrome ink (#17181a on light, #eceef0 on dark) so active sentence highlights remain unmistakably legible.",
+        "section": "colors"
+      },
+      {
+        "name": "The Preset Integrity Rule",
+        "body": "All layout and component styles resolve through CSS custom properties (--bg-base, --bg-surface, --control-accent, --ink-btn-bg) so all 32 built-in and user-imported custom theme presets remain faithful.",
+        "section": "colors"
+      },
+      {
+        "name": "The Zero-CJK-Italic Rule",
+        "body": "Korean, Japanese, and Chinese empty states, placeholders, and helper captions never use font-style: italic; de-emphasis comes from muted ink and size alone.",
+        "section": "typography"
+      },
+      {
+        "name": "The Single-Elevation Rule",
+        "body": "Declare elevation once per surface: hairline border on grounded sheets/cards, or soft ambient shadow on floating overlays—never a thick border stacked over a wide soft shadow (ghost card).",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use cubic-bezier(0.22, 1, 0.36, 1) on explicit CSS properties (transform, opacity, background-color, border-color, left) and respect prefers-reduced-motion: reduce.",
+      "Do render tabular counts, percentages, page indices, and zoom readouts in JetBrains Mono with font-variant-numeric: tabular-nums.",
+      "Do theme browser-native surfaces (accent-color: var(--control-accent), caret-color, scrollbar-color, ::selection).",
+      "Do keep all inline and library icons on a consistent 1.65px stroke weight."
+    ],
+    "donts": [
+      "Don't introduce AI sparkle icons, purple-indigo neon glows, gradient text, SVG noise grain overlays, or cursor-following card spotlights.",
+      "Don't use transition: all or overshoot bounce curves (cubic-bezier(..., 1.56, ...)).",
+      "Don't nest bordered rounded sub-cards inside already-bordered cards without deliberate Bento surface separation.",
+      "Don't hard-code theme colors that bypass CSS custom properties and break the 32 built-in/custom theme presets."
+    ]
+  }
+}

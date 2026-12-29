@@ -1,17 +1,14 @@
 /* ============================================================
-   Workspace Shell — Collapsible Sidebar + Top Navigation + Page Outlet
-   (Dashboard / Library / Reading History / AI Chats / Notes / Research Graph)
-   기존 디자인 토큰(--bg-*, --accent-*, --border-*, --radius-*, --shadow-*, --text-*)을
-   그대로 재사용하며, 셸 전용 토큰만 여기서 추가로 정의한다.
+   Workspace Shell — Floating Sheet & Canvas
+   Recessed architectural rail + top strip framing one crisp elevated work sheet
    ============================================================ */
 
 :root {
-  --sidebar-w: 236px;
-  --sidebar-w-collapsed: 68px;
-  --sidebar-transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  --sidebar-w: 224px;
+  --sidebar-w-collapsed: 58px;
+  --sidebar-transition: width 200ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-/* .library-container를 사이드바+메인 2열 레이아웃으로 재정의 (기존: 세로 패딩 컨테이너) */
 .library-container {
   display: flex;
   flex-direction: row;
@@ -23,16 +20,16 @@
   min-height: 0;
 }
 
-/* ── 좌측 Collapsible Navigation Sidebar ── */
+/* ── Left Recessed Navigation Rail ── */
 .app-sidebar {
   flex: 0 0 var(--sidebar-w);
   width: var(--sidebar-w);
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--bg-surface);
-  border-right: 1px solid var(--border);
-  padding: 16px 12px;
+  background: var(--sidebar-bg, var(--bg-base));
+  border-right: 0;
+  padding: 12px 10px 12px 10px;
   gap: 4px;
   transition: var(--sidebar-transition);
   overflow: hidden;
@@ -40,14 +37,19 @@
 .app-sidebar.collapsed {
   flex-basis: var(--sidebar-w-collapsed);
   width: var(--sidebar-w-collapsed);
+  padding: 12px 8px;
 }
 
 .app-sidebar-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 6px 16px;
+  gap: 8px;
+  padding: 2px 4px 12px;
   flex-shrink: 0;
+}
+.app-sidebar.collapsed .app-sidebar-header {
+  justify-content: center;
+  padding: 2px 0 12px;
 }
 .sidebar-toggle-btn {
   display: flex;
@@ -56,12 +58,12 @@
   width: 32px;
   height: 32px;
   flex-shrink: 0;
-  border-radius: var(--radius-sm);
-  border: none;
+  border-radius: var(--radius-md);
+  border: 0;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background-color 140ms var(--ease-ui), color 140ms var(--ease-ui);
 }
 .sidebar-toggle-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
 
@@ -72,13 +74,15 @@
   min-width: 0;
   overflow: hidden;
 }
-.sidebar-brand .logo-icon { color: var(--control-accent); flex-shrink: 0; display: flex; }
+.sidebar-brand .logo-icon { color: var(--text-primary); flex-shrink: 0; display: flex; }
 .sidebar-brand-text {
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--text-primary);
   white-space: nowrap;
 }
+.app-sidebar.collapsed .sidebar-brand { display: none; }
 .app-sidebar.collapsed .sidebar-brand-text { display: none; }
 
 .app-sidebar-nav {
@@ -88,6 +92,7 @@
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
+  padding: 4px 0;
 }
 .app-sidebar-footer {
   display: flex;
@@ -102,9 +107,10 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  height: 34px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
@@ -115,17 +121,20 @@
   cursor: pointer;
   text-align: left;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms var(--ease-ui), color 140ms var(--ease-ui), border-color 140ms var(--ease-ui);
 }
-.sidebar-nav-item:hover { background: color-mix(in srgb, var(--bg-hover) 70%, transparent); color: var(--text-primary); }
+.sidebar-nav-item:hover {
+  background: color-mix(in srgb, var(--bg-hover) 75%, transparent);
+  color: var(--text-primary);
+}
 .sidebar-nav-item.active {
-  background: var(--bg-elevated);
-  border-color: var(--border-strong);
+  background: var(--sidebar-selected, var(--bg-surface));
+  border-color: var(--border);
   color: var(--text-primary);
   font-weight: 600;
-  box-shadow: var(--surface-hairline);
+  box-shadow: var(--shadow-minimal);
 }
-.sidebar-nav-item.active .sidebar-nav-icon { color: var(--control-accent); }
+.sidebar-nav-item.active .sidebar-nav-icon { color: var(--text-primary); }
 .sidebar-nav-icon {
   display: flex;
   align-items: center;
@@ -134,17 +143,23 @@
   height: 18px;
   flex-shrink: 0;
   color: var(--text-muted);
-  transition: color 140ms ease;
+  transition: color 140ms var(--ease-ui);
 }
 .sidebar-nav-item:hover .sidebar-nav-icon { color: var(--text-primary); }
 .sidebar-nav-label {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.app-sidebar.collapsed .sidebar-nav-item { justify-content: center; padding: 10px; }
+.app-sidebar.collapsed .sidebar-nav-item {
+  justify-content: center;
+  width: 38px;
+  height: 36px;
+  margin-inline: auto;
+  padding: 0;
+}
 .app-sidebar.collapsed .sidebar-nav-label { display: none; }
 
-/* Hover 시 Tooltip - 접힌 상태에서만 노출 (진입 딜레이로 스침 플리커 방지) */
+/* Hover tooltip when rail is collapsed */
 .sidebar-tooltip {
   position: absolute;
   left: calc(100% + 10px);
@@ -161,7 +176,7 @@
   box-shadow: var(--shadow-floating);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 110ms ease 0ms;
+  transition: opacity 120ms var(--ease-ui) 0ms;
   z-index: 40;
 }
 .app-sidebar.collapsed .sidebar-nav-item:hover .sidebar-tooltip {
@@ -170,7 +185,7 @@
 }
 .app-sidebar:not(.collapsed) .sidebar-tooltip { display: none; }
 
-/* ── 우측 Top Navigation + Page Outlet ── */
+/* ── Main Content Surface inside the Floating Work Sheet ── */
 .workspace-main {
   flex: 1 1 auto;
   min-width: 0;
@@ -178,6 +193,7 @@
   flex-direction: column;
   height: 100%;
   overflow: hidden;
+  background: var(--bg-surface);
 }
 
 .workspace-topnav {
@@ -186,32 +202,33 @@
   align-items: center;
   justify-content: space-between;
   height: var(--topbar-h);
-  padding: 0 28px;
+  padding: 0 24px;
   border-bottom: 1px solid var(--border);
 }
 .workspace-page-title {
-  font-size: 18px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
   color: var(--text-primary);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
 }
 .workspace-topnav-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .page-outlet {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 24px clamp(16px, 3vw, 32px) 32px;
+  padding: 24px clamp(20px, 3vw, 36px) 40px;
+  background: var(--bg-surface);
 }
 
 .workspace-page { display: none; }
 .workspace-page.active { display: block; height: 100%; }
 
-/* Research Whiteboard and Paper2Code occupy the full bleed of page-outlet without scroll padding */
+/* Research Whiteboard and Paper2Code occupy the full bleed of the floating sheet */
 .page-outlet:has(#page-whiteboard.active),
 .page-outlet:has(#page-paper2code.active) {
   padding: 0;
@@ -226,14 +243,13 @@
   overflow: hidden;
 }
 
-/* Library 페이지는 자체적으로 세로 flex 레이아웃(헤더/검색/그리드)을 유지한다 */
+/* Library keeps vertical flex flow inside the sheet */
 #page-library.active {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-/* The page gap owns spacing between library sections. */
 #page-library > .library-toolbar-row,
 #page-library > .library-folder-header,
 #page-library > #library-search-box,
@@ -242,12 +258,61 @@
 #page-library > :not(.library-grid) { flex-shrink: 0; }
 #page-library > .library-grid { flex: 1 1 auto; }
 
-/* Tablet 대응 - 사이드바를 기본 축소 폭으로 */
-@media (max-width: 1100px) {
-  .app-sidebar:not(.collapsed) { flex-basis: var(--sidebar-w-collapsed); width: var(--sidebar-w-collapsed); }
+/* Tablet breakpoint — automatically collapse sidebar to sleek icon rail */
+@media (max-width: 1100px) and (min-width: 541px) {
+  .app-sidebar:not(.collapsed) { flex-basis: var(--sidebar-w-collapsed); width: var(--sidebar-w-collapsed); padding: 12px 8px; }
+  .app-sidebar:not(.collapsed) .app-sidebar-header { justify-content: center; padding: 2px 0 12px; }
+  .app-sidebar:not(.collapsed) .sidebar-brand,
   .app-sidebar:not(.collapsed) .sidebar-brand-text,
   .app-sidebar:not(.collapsed) .sidebar-nav-label { display: none; }
-  .app-sidebar:not(.collapsed) .sidebar-nav-item { justify-content: center; padding: 10px; }
+  .app-sidebar:not(.collapsed) .sidebar-nav-item { justify-content: center; width: 38px; height: 36px; margin-inline: auto; padding: 0; }
   .app-sidebar:not(.collapsed) .sidebar-tooltip { display: block; }
   .app-sidebar:not(.collapsed) .sidebar-nav-item:hover .sidebar-tooltip { opacity: 1; }
+}
+
+/* Mobile breakpoint — slide-over drawer so the work sheet spans full 390px width cleanly */
+.mobile-sidebar-toggle {
+  display: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.mobile-sidebar-toggle:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+@media (max-width: 540px) {
+  .mobile-sidebar-toggle { display: inline-flex; }
+  .page-outlet { padding: 16px 16px 32px; }
+  .app-sidebar,
+  .app-sidebar.collapsed {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 60;
+    flex: 0 0 0;
+    width: 240px;
+    padding: 12px 10px;
+    background: var(--bg-base);
+    border-right: 1px solid var(--border-strong);
+    transform: translateX(-104%);
+    transition: transform 200ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1));
+    box-shadow: none;
+  }
+  body.mobile-nav-open .app-sidebar,
+  body.mobile-nav-open .app-sidebar.collapsed {
+    transform: translateX(0);
+    box-shadow: var(--shadow-floating);
+  }
+  .app-sidebar.collapsed .app-sidebar-header { justify-content: flex-start; padding: 2px 4px 12px; }
+  .app-sidebar.collapsed .sidebar-brand,
+  .app-sidebar.collapsed .sidebar-brand-text,
+  .app-sidebar.collapsed .sidebar-nav-label { display: flex; }
+  .app-sidebar.collapsed .sidebar-nav-item { justify-content: flex-start; width: 100%; height: 36px; padding: 0 10px; }
+  .app-sidebar.collapsed .sidebar-tooltip { display: none; }
 }

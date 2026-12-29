@@ -81,5 +81,14 @@
   "loadProgress.restoring": "正在恢复阅读位置和布局",
   "graph": "Research Graph",
   "history.back": "后退",
-  "history.forward": "前进"
+  "history.forward": "前进",
+  "dockStudio": "工作室",
+  "arcOpenDocs": "已打开文档",
+  "arcSectionRead": "阅读",
+  "arcSectionStudio": "工作室",
+  "arcQuickJump": "快速跳转…",
+  "homeShort": "主页",
+  "notesShort": "笔记",
+  "graphShort": "图谱",
+  "aiAssistant": "AI 助手"
 }

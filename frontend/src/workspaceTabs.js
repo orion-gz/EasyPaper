@@ -16,6 +16,8 @@ import './styles/workspace-tabs.css'
 import { attachDesktopWindow } from './desktopWindow.js'
 import { handlePaper2CodeRoute } from './paper2code/paper2codeNav.js'
 import { initUiStyleSync, syncDocumentUiStyle } from './themes/uiStyleEngine.js'
+import { initUiLayoutSync, syncDocumentUiLayout } from './themes/workspaceLayoutEngine.js'
+import { installWorkspaceLayoutChrome } from './workspaceLayoutChrome.js'
 import { bindSlidingIndicator } from './interactiveUi.js'
 
 // The legacy reader's DOM IDs and module globals are scoped to one same-origin
@@ -159,7 +161,17 @@ export function createWorkspaceTabs(adapter) {
 
   tabGroupsEl.append(leftGroup.group, tabSplitDivider, rightGroup.group)
   controls.append(tabGroupsEl)
-  topnav.prepend(controls)
+  const mobileNavBtn = document.createElement('button')
+  mobileNavBtn.type = 'button'
+  mobileNavBtn.id = 'mobile-sidebar-toggle'
+  mobileNavBtn.className = 'mobile-sidebar-toggle'
+  mobileNavBtn.setAttribute('aria-label', sidebar.querySelector('#sidebar-toggle-btn')?.getAttribute('title') || t('navigation:tabs.label'))
+  mobileNavBtn.innerHTML = icon('panelLeft', 16, 'aria-hidden="true"')
+  mobileNavBtn.addEventListener('click', () => document.body.classList.toggle('mobile-nav-open'))
+  sidebar.addEventListener('click', event => {
+    if (event.target.closest('.sidebar-nav-item, #sidebar-toggle-btn')) document.body.classList.remove('mobile-nav-open')
+  })
+  topnav.prepend(mobileNavBtn, controls)
 
   // Draggable & keyboard-accessible vertical resizer between split panes.
   const resizer = document.createElement('div')
@@ -364,6 +376,7 @@ export function createWorkspaceTabs(adapter) {
     const scale = Number(document.documentElement.style.zoom) || 1
     shell.style.setProperty('--workspace-ui-scale', scale)
     syncDocumentUiStyle(undefined, document)
+    syncDocumentUiLayout(undefined, document)
     const light = document.body.classList.contains('light-theme')
     const locale = adapter.locale()
     for (const [, record] of allFrames()) {
@@ -376,7 +389,21 @@ export function createWorkspaceTabs(adapter) {
   const scaleObserver = new MutationObserver(syncScale)
   scaleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   scaleObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme-id'] })
+  initUiLayoutSync(document)
   syncScale()
+
+  const layoutChrome = installWorkspaceLayoutChrome({
+    shell,
+    topnav,
+    sidebar,
+    controls,
+    mode: adapter.mode,
+    pageLabel: adapter.pageLabel,
+    openPage: page => api.openPage(page),
+    activateTab: id => enqueue(() => activate(id)),
+    closeTab: id => enqueue(() => closeTab(id)),
+    openCommandSearch: () => commandSearch.open(),
+  })
 
   const icons = { dashboard: 'home', library: 'bookOpen', chats: 'messageCircle', notes: 'fileText', history: 'clock', graph: 'network', whiteboard: 'whiteboard', paper2code: 'code2', writing: 'edit3' }
   function tabIconName(tab) { return tab.kind === 'document' ? 'fileText' : icons[tab.target] }
@@ -815,10 +842,11 @@ export function createWorkspaceTabs(adapter) {
     if (focusedTabElId) tabGroupsEl.querySelector(`[data-tab-id="${CSS.escape(focusedTabElId)}"] [role="tab"]`)?.focus({ preventScroll: true })
     if (revealedTabId !== store.activeTabId) active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     revealedTabId = store.activeTabId
-    const activePage = store.active?.kind === 'document' ? 'library' : store.active?.target
+    const activePage = store.active?.kind === 'document' ? null : store.active?.target
     sidebar.querySelectorAll('[data-page]').forEach(button => {
       button.classList.toggle('active', button.dataset.page === activePage)
     })
+    layoutChrome.syncTabs({ tabs: store.visibleTabs, activeTabId: store.activeTabId, split: store.split })
     renderSplitChrome()
   }
   function writeHistory(tab, push) {
@@ -1146,7 +1174,7 @@ export function createWorkspaceTabs(adapter) {
   const appearance = new MutationObserver(() => {
     for (const [, record] of allFrames()) record.frame.contentWindow?.__easypaperDocument?.syncAppearance?.(document.body.classList.contains('light-theme'), adapter.locale())
   })
-  appearance.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] })
+  appearance.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-ui-layout', 'data-ui-style'] })
   document.addEventListener('easypaper:locale-changed', () => {
     for (const [, record] of allFrames()) record.frame.contentWindow?.__easypaperDocument?.syncAppearance?.(document.body.classList.contains('light-theme'), adapter.locale())
   })
@@ -1405,7 +1433,8 @@ export function createWorkspaceTabs(adapter) {
       }
       scopes.clear()
       frames.clear()
-      shell.classList.remove('is-split')
+      shell.classList.remove('is-split', 'dock-has-doc-tabs')
+      document.body.classList.remove('dock-has-doc-tabs')
       shell.style.removeProperty('--split-ratio')
       tabGroupsEl.classList.remove('is-split')
       tabSplitDivider.hidden = true

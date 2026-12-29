@@ -1,5 +1,6 @@
 {
   "placeholder": "この文書について質問する…",
+  "placeholderWorkspace": "ワークスペースや論文について質問する…",
   "composer.removeQuote": "引用コンテキストを削除",
   "composer.removeDoc": "参照文書から除外: {{title}}",
   "composer.send": "メッセージを送信",
