@@ -76,7 +76,7 @@
 @keyframes ui-slide-in-right {
   from {
     opacity: 0;
-    transform: translateX(18px);
+    transform: translate3d(24px, 0, 0);
   }
   to {
     opacity: 1;
@@ -91,7 +91,7 @@
   }
   to {
     opacity: 0;
-    transform: translateX(18px);
+    transform: translate3d(100%, 0, 0);
   }
 }
 
@@ -108,15 +108,15 @@
 
 @keyframes ui-pop-spring {
   0% {
-    opacity: 0;
-    transform: scale(0.92);
+    transform: scale(1);
   }
-  65% {
-    opacity: 1;
-    transform: scale(1.02);
+  35% {
+    transform: scale(0.8);
+  }
+  70% {
+    transform: scale(1.18);
   }
   100% {
-    opacity: 1;
     transform: none;
   }
 }
@@ -188,9 +188,9 @@
   .ai-panel-command,
   .document-resource
 ) {
-  transition-property: background-color, border-color, color, opacity, box-shadow, transform;
-  transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-normal);
-  transition-timing-function: ease, ease, ease, ease, ease, var(--ease-out-spring);
+  transition-property: background-color, border-color, color, opacity, box-shadow, filter, transform;
+  transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-normal);
+  transition-timing-function: ease, ease, ease, ease, ease, ease, var(--ease-out-spring);
 }
 
 :is(
@@ -480,8 +480,60 @@ input[type="radio"] {
     .ai-panel-list-open,
     .ai-panel-command,
     .document-resource
+  ) {
+    transition-property: background-color, border-color, color, opacity, box-shadow, filter;
+    transition-duration: 110ms;
+    transition-timing-function: ease;
+  }
+
+  :is(
+    .btn,
+    .ai-action-btn,
+    .file-btn,
+    .file-btn-outline,
+    .doc-open-btn,
+    .doc-restore-btn,
+    .lib-detail-open-btn,
+    .chat-send-btn,
+    .toast-action-btn,
+    .notes-open-viewer-btn,
+    .icon-btn,
+    .sidebar-toggle-btn,
+    .workspace-history-nav button,
+    .workspace-split-pane-btn,
+    .ai-panel-toggle,
+    .ai-panel-icon-btn,
+    .lib-detail-icon-btn,
+    .lib-detail-close-btn,
+    .floating-nav-btn,
+    .workspace-tab-close,
+    .reader-command-close,
+    .chat-input-expand-btn,
+    .doc-card-fav-btn,
+    .notes-fav-btn,
+    .sidebar-nav-item,
+    .workspace-tab [role="tab"],
+    .lib-status-tab,
+    .view-toggle-btn,
+    .lib-detail-tab,
+    .tab-btn,
+    .notes-filter-tab-btn,
+    .notes-tab-btn,
+    .rh-chip,
+    .rh-tab-btn,
+    .ai-panel-list-scope button,
+    .ai-panel-skill-toggle,
+    .document-panel-tabs button,
+    .document-outline-tabs button,
+    .trans-tab-btn,
+    .lib-detail-more-item,
+    .ai-panel-list-open,
+    .ai-panel-command,
+    .document-resource
   ):active:not(:disabled) {
     transform: none !important;
+    transition-duration: 110ms;
+    transition-timing-function: ease;
   }
 
   .modal-overlay {

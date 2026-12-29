@@ -200,6 +200,40 @@ test('motion.css defines all 11 required compositor-only keyframes ending with t
       )
     }
   }
+
+  // Spec 6.1 alignment for docked AI panel slide and spring pop
+  const slideOutStops = parseKeyframeStops(frames.get('ui-slide-out-right'))
+  const slideOutEnd = slideOutStops.find((s) => s.label === 'to' || s.label === '100%')
+  assert.match(
+    slideOutEnd.body,
+    /opacity\s*:\s*0\b/,
+    'ui-slide-out-right must end at opacity: 0',
+  )
+  assert.match(
+    slideOutEnd.body,
+    /transform\s*:\s*translate3d\(100%,\s*0,\s*0\)/,
+    'ui-slide-out-right must end at transform: translate3d(100%, 0, 0)',
+  )
+
+  const slideInStops = parseKeyframeStops(frames.get('ui-slide-in-right'))
+  const slideInStart = slideInStops.find((s) => s.label === 'from' || s.label === '0%')
+  assert.match(
+    slideInStart.body,
+    /transform\s*:\s*translate3d\(24px,\s*0,\s*0\)/,
+    'ui-slide-in-right must start from transform: translate3d(24px, 0, 0)',
+  )
+
+  const popStops = parseKeyframeStops(frames.get('ui-pop-spring'))
+  assert.deepEqual(
+    popStops.map((s) => [s.label, s.body.replace(/\s+/g, ' ').trim()]),
+    [
+      ['0%', 'transform: scale(1);'],
+      ['35%', 'transform: scale(0.8);'],
+      ['70%', 'transform: scale(1.18);'],
+      ['100%', 'transform: none;'],
+    ],
+    'ui-pop-spring must match Spec 6.1 keyframes',
+  )
 })
 
 test('motion.css defines tactile press, internal tab reveals, popover reveals, modal/toast curves', () => {
@@ -223,6 +257,13 @@ test('motion.css defines tactile press, internal tab reveals, popover reveals, m
   assert.match(css, /scale\(0\.985\)/)
   assert.match(css, /var\(--ease-out-spring\)/)
   assert.match(css, /var\(--dur-press\)/)
+
+  // Preserve filter hover transitions on primary CTAs (.file-btn, .lib-detail-open-btn, etc.)
+  const baseTactileRules = extractRuleBodies(css, /^:is\([\s\S]*\.file-btn[\s\S]*\.lib-detail-open-btn[\s\S]*\)$/)
+  assert.ok(
+    baseTactileRules.some((rule) => /transition-property\s*:[^;]*\bfilter\b/.test(rule.body)),
+    'tactile press base transition-property must preserve filter transitions for .file-btn / .lib-detail-open-btn',
+  )
 
   for (const selector of [
     '.tab-pane.active',
@@ -302,6 +343,32 @@ test('motion.css reduced-motion block neutralizes spatial motion, active scale, 
     'reduced motion block must include #reader-command-dialog[open]::backdrop',
   )
   assert.match(reduced, /110ms\s+ease/, 'reduced motion must keep opacity transitions snappy at 110ms ease')
+
+  // Tactile-press selectors under reduced motion must drop transform and --ease-out-spring
+  const reducedTactileRules = extractRuleBodies(
+    reduced,
+    /^:is\([\s\S]*\.btn[\s\S]*\.workspace-tab \[role="tab"\][\s\S]*\)$/,
+  ).filter((rule) => !rule.header.includes(':active:not(:disabled)'))
+  assert.ok(
+    reducedTactileRules.length > 0,
+    'reduced motion block must reset transitions on the tactile-press :is(...) list',
+  )
+  for (const rule of reducedTactileRules) {
+    assert.match(rule.body, /transition-property\s*:/, 'reduced motion tactile rule must reset transition-property')
+    const propMatch = rule.body.match(/transition-property\s*:\s*([^;]+);/)
+    assert.ok(propMatch, 'reduced motion tactile rule must declare transition-property')
+    assert.doesNotMatch(propMatch[1], /\btransform\b/, 'reduced motion tactile transition-property must drop transform')
+    assert.match(propMatch[1], /\bfilter\b/, 'reduced motion tactile transition-property must keep filter')
+    assert.match(rule.body, /transition-duration\s*:\s*110ms\s*;/, 'reduced motion tactile rule must use 110ms duration')
+    assert.match(rule.body, /transition-timing-function\s*:\s*ease\s*;/, 'reduced motion tactile rule must use ease timing')
+    assert.doesNotMatch(rule.body, /--ease-out-spring/, 'reduced motion tactile rule must not use --ease-out-spring')
+  }
+
+  const reducedTactileActiveRules = extractRuleBodies(reduced, /^:is\([\s\S]*\.btn[\s\S]*\.workspace-tab \[role="tab"\][\s\S]*\):active:not\(:disabled\)$/)
+  assert.ok(
+    reducedTactileActiveRules.some((rule) => /transition-duration\s*:\s*110ms\s*;/.test(rule.body) && /transition-timing-function\s*:\s*ease\s*;/.test(rule.body)),
+    'reduced motion tactile :active rule must override --dur-press / --ease-in-quick with 110ms ease',
+  )
 })
 
 test('reader-comfort.css animates #reader-command-dialog[open] and backdrop with ui-dialog-in / ui-backdrop-in', () => {
