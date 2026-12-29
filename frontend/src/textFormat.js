@@ -89,8 +89,12 @@ export function formatMarkdownLatexHtml(text, options = {}) {
 export function formatTranslationHtml(text) {
   if (!text) return ''
 
+  // 웹 문서의 코드 블록(```)은 수식·볼드·태그 처리 전에 빼 두었다가 줄바꿈 그대로 되돌린다.
+  const codeBlocks = []
+  let t = text.replace(/```[^\n]*\n?([\s\S]*?)\n?```/g, (_, code) => `::CODE_BLOCK_PLACEHOLDER_${codeBlocks.push(code) - 1}::`)
+
   // 문장 정렬용 태그([S0], [S1], [S0:I] 등)가 렌더링에 노출되지 않도록 제거
-  let t = text.replace(/\[[sS]\d+(?::[A-Za-z]+)?\]/g, '')
+  t = t.replace(/\[[sS]\d+(?::[A-Za-z]+)?\]/g, '')
 
   const mathBlocks = []
 
@@ -164,6 +168,9 @@ export function formatTranslationHtml(text) {
     const delim = item.display ? '$$' : '$'
     return `<code class="math-pending" data-formula="${encodeURIComponent(item.formula)}" data-display="${item.display}">${escapeHtml(delim + item.formula + delim)}</code>`
   })
+
+  // 8. 코드 블록 복원 (블록 요소라 앞뒤 <br>은 버린다)
+  html = html.replace(/(?:<br>)*::CODE_BLOCK_PLACEHOLDER_(\d+)::(?:<br>)*/g, (_, id) => `<pre class="trans-code"><code>${escapeHtml(codeBlocks[Number(id)])}</code></pre>`)
 
   return html
 }

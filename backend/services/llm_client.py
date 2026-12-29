@@ -176,6 +176,7 @@ def build_translation_prompt(
         "Preserve paragraph breaks, URLs, DOIs, author names, email addresses, numbers, dates, units, code, commands, paths, and identifiers.",
         "Return the result immediately, without a preface, commentary, notes, or a translation label.",
         "Preserve every sentence marker such as [S0] or [S3:I] exactly once and in order. Never merge two source markers or invent a marker.",
+        "Copy fenced code blocks (```...```) unchanged in place: never translate, reformat, or add markers inside them.",
         "Preserve **bold spans** using the same Markdown delimiters. Do not add bold elsewhere.",
     ]
     rules.append(

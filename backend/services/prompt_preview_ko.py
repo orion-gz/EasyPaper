@@ -52,6 +52,7 @@ RULES = {
     "Preserve paragraph breaks, URLs, DOIs, author names, email addresses, numbers, dates, units, code, commands, paths, and identifiers.": "문단 구분, URL, DOI, 저자명, 이메일 주소, 숫자, 날짜, 단위, 코드, 명령어, 경로와 식별자를 유지하세요.",
     "Return the result immediately, without a preface, commentary, notes, or a translation label.": "서문, 해설, 주석, 번역 표제 없이 결과만 출력하세요.",
     "Preserve every sentence marker such as [S0] or [S3:I] exactly once and in order. Never merge two source markers or invent a marker.": "[S0], [S3:I] 같은 문장 표시를 원래 순서대로 한 번씩만 사용하세요. 표시를 합치거나 새로 만들지 마세요.",
+    "Copy fenced code blocks (```...```) unchanged in place: never translate, reformat, or add markers inside them.": "코드 블록(```...```)은 번역하거나 형식을 바꾸거나 표시를 넣지 말고 제자리에 그대로 옮기세요.",
     "Preserve **bold spans** using the same Markdown delimiters. Do not add bold elsewhere.": "**굵은 글씨**는 같은 마크다운 구분자로 유지하세요. 다른 곳에는 강조를 추가하지 마세요.",
     "Omit mathematical expressions.": "수식을 생략하세요.",
     "Preserve mathematical meaning, variables, labels, and equation numbers; use valid LaTeX delimiters where needed.": "수학적 의미, 변수, 레이블과 수식 번호를 유지하고 필요한 곳에는 올바른 LaTeX 구분자를 사용하세요.",

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { formatMarkdownLatexHtml, linkPageCitations } from '../src/textFormat.js'
+import { formatMarkdownLatexHtml, formatTranslationHtml, linkPageCitations } from '../src/textFormat.js'
 import { normalizeMemoColor, prepareMemoMarkdown, renderMemoMarkdownHtml } from '../src/memoMarkdown.js'
 
 const passthrough = html => html
@@ -135,4 +135,9 @@ test('알 수 없는 메모 색상은 default로 정규화한다', () => {
   assert.equal(normalizeMemoColor('default'), 'default')
   assert.equal(normalizeMemoColor(undefined), 'default')
   assert.equal(normalizeMemoColor('purple" onclick="alert(1)'), 'default')
+})
+
+test('번역문의 코드 블록은 줄바꿈·들여쓰기·특수문자를 그대로 둔 pre로 그린다', () => {
+  const html = formatTranslationHtml('[S0] 호출한다.\n\n```\nif a < b {\n    echo "$HOME **x**"\n}\n```\n\n[S1] 끝.')
+  assert.equal(html, ' 호출한다.<pre class="trans-code"><code>if a &lt; b {\n    echo &quot;$HOME **x**&quot;\n}</code></pre> 끝.')
 })

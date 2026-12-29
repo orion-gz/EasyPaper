@@ -1,5 +1,6 @@
 import { t } from './i18n.js'
 import { bindSlidingIndicator } from './interactiveUi.js'
+import { formatTranslationHtml } from './textFormat.js'
 
 export function buildTextAnchor(text, start, end, metadata = {}) {
   return { ...metadata, start, end, exact: text.slice(start, end), prefix: text.slice(Math.max(0, start - 32), start), suffix: text.slice(end, end + 32) }
@@ -209,7 +210,7 @@ export async function mountArticleViewer(options) {
       const data = await getTranslation(index, request.signal)
       if (request.signal.aborted || !data?.translation || content.firstChild !== previousChild) return
       if (lastTranslations.get(index) !== data.translation) {
-        content.textContent = data.translation
+        content.innerHTML = formatTranslationHtml(data.translation)
         lastTranslations.set(index, data.translation)
       }
     } catch (error) {

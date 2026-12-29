@@ -6,6 +6,17 @@ from services.pdf_parser import _INDENT_SENTINEL
 # 청크 크기: 너무 작으면 문장/수식이 잘림. 3000자로 설정.
 MAX_CHUNK_CHARS = 3000
 
+# Fenced code from web documents travels verbatim: never split, sentence-tagged, or whitespace-folded.
+CODE_FENCE = re.compile(r"```[\s\S]*?```")
+
+
+def _paragraphs(text: str) -> List[str]:
+    """Blank-line paragraphs, keeping each fenced code block whole even if it contains blank lines."""
+    out: List[str] = []
+    for i, part in enumerate(re.split(f"({CODE_FENCE.pattern})", text)):
+        out.extend([part] if i % 2 else [p.strip() for p in part.split("\n\n") if p.strip()])
+    return out
+
 
 def split_into_chunks(text: str, max_chars: int = MAX_CHUNK_CHARS) -> List[str]:
     """
@@ -23,7 +34,8 @@ def split_into_chunks(text: str, max_chars: int = MAX_CHUNK_CHARS) -> List[str]:
         math_blocks.append(m.group(0))
         return f"___MATHBLOCK_{idx}___"
 
-    protected = re.sub(r'\$\$[\s\S]*?\$\$', protect_math, text)
+    protected = CODE_FENCE.sub(protect_math, text)
+    protected = re.sub(r'\$\$[\s\S]*?\$\$', protect_math, protected)
     protected = re.sub(r'\\\[[\s\S]*?\\\]', protect_math, protected)
 
     paragraphs = [p.strip() for p in protected.split("\n\n") if p.strip()]
@@ -226,12 +238,15 @@ def tag_source_text(text: str) -> tuple[str, List[str]]:
     """
     if not text.strip():
         return "", []
-    paras = [p.strip() for p in text.split("\n\n") if p.strip()]
+    paras = _paragraphs(text)
     tagged_paras = []
     src_sentences = []
 
     idx = 0
     for para in paras:
+        if CODE_FENCE.fullmatch(para):
+            tagged_paras.append(para)
+            continue
         is_indented = para.startswith(_INDENT_SENTINEL)
         if is_indented:
             para = para[len(_INDENT_SENTINEL):].strip()
@@ -282,7 +297,7 @@ def parse_tagged_translation(tagged_translation: str, src_sentences: List[str]) 
         flags = matches[i].group(2) or ""
         if "I" in flags:
             indented_idx.add(idx)
-        content = tagged_translation[start:end].strip()
+        content = CODE_FENCE.sub("", tagged_translation[start:end]).strip()
         if idx in tag_to_text:
             tag_to_text[idx] = (tag_to_text[idx] + " " + content).strip()
         else:
@@ -298,8 +313,11 @@ def parse_tagged_translation(tagged_translation: str, src_sentences: List[str]) 
         replacement = _INDENT_SENTINEL if idx in indented_idx else ""
         cleaned_translation = cleaned_translation[:start] + replacement + cleaned_translation[end:]
 
-    cleaned_translation = re.sub(r' +', ' ', cleaned_translation).strip()
-    cleaned_translation = re.sub(r'\n\n+', '\n\n', cleaned_translation)
+    parts = re.split(f"({CODE_FENCE.pattern})", cleaned_translation)
+    cleaned_translation = "".join(
+        part if i % 2 else re.sub(r'\n\n+', '\n\n', re.sub(r' +', ' ', part))
+        for i, part in enumerate(parts)
+    ).strip()
 
     # 원문 문장 리스트(0..N-1) 기준으로 1대1 쌍을 구성한다. LLM이 두 개 이상의 원문
     # 문장을 하나의 태그 아래로 합쳐버리면 그 사이 인덱스들은 태그 자체가 통째로
