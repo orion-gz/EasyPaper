@@ -4,6 +4,7 @@ import {
   measureBoundsInContainer,
   animateDirectionalReveal,
   flipChildrenMove,
+  openFloatingElement,
   pulseIconPop,
   installProximitySpotlight,
 } from '../src/interactiveUi.js'
@@ -18,9 +19,7 @@ function withStubbedGlobals(stubs, fn) {
       value,
     })
   }
-  try {
-    return fn()
-  } finally {
+  const restore = () => {
     for (const [key, desc] of previous.entries()) {
       if (desc) {
         Object.defineProperty(globalThis, key, desc)
@@ -28,6 +27,17 @@ function withStubbedGlobals(stubs, fn) {
         delete globalThis[key]
       }
     }
+  }
+  try {
+    const result = fn()
+    if (result && typeof result.then === 'function') {
+      return result.finally(restore)
+    }
+    restore()
+    return result
+  } catch (err) {
+    restore()
+    throw err
   }
 }
 
@@ -396,5 +406,197 @@ test('installProximitySpotlight rAF-throttles pointermove and skips reduced moti
     editorialDoc.dispatch('pointermove', { target, clientX: 50, clientY: 30 })
     assert.equal(rafQueue.length, 0)
     assert.equal(rectReads, 0)
+  })
+})
+
+function makeFloatingUiGlobals({ reducedMotion = false } = {}) {
+  const Node = class {}
+  const Element = class extends Node {}
+  const HTMLElement = class extends Element {}
+  const ShadowRoot = class extends Node {}
+  const docEl = Object.assign(new HTMLElement(), {
+    nodeType: 1,
+    nodeName: 'HTML',
+    localName: 'html',
+    clientWidth: 1024,
+    clientHeight: 768,
+    scrollLeft: 0,
+    scrollTop: 0,
+    getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, left: 0, right: 1024, bottom: 768, width: 1024, height: 768 }),
+    ownerDocument: null,
+    parentNode: null,
+  })
+  const doc = Object.assign(new Node(), { nodeType: 9, documentElement: docEl, body: docEl })
+  docEl.ownerDocument = doc
+  const win = {
+    Node,
+    Element,
+    HTMLElement,
+    ShadowRoot,
+    document: doc,
+    innerWidth: 1024,
+    innerHeight: 768,
+    scrollX: 0,
+    scrollY: 0,
+    devicePixelRatio: 1,
+    getComputedStyle: () => ({
+      display: 'block',
+      position: 'static',
+      transform: 'none',
+      scale: 'none',
+      translate: 'none',
+      rotate: 'none',
+      overflow: 'visible',
+      overflowX: 'visible',
+      overflowY: 'visible',
+      borderLeftWidth: '0px',
+      borderTopWidth: '0px',
+    }),
+    matchMedia: query => ({
+      matches: reducedMotion && query === '(prefers-reduced-motion: reduce)',
+    }),
+    visualViewport: null,
+  }
+  doc.defaultView = win
+  return {
+    window: win,
+    document: doc,
+    Node,
+    Element,
+    HTMLElement,
+    ShadowRoot,
+    getComputedStyle: win.getComputedStyle,
+  }
+}
+
+test('openFloatingElement uses native WAAPI with fill:none, cancels prior open, and respects guards', async () => {
+  const normalGlobals = makeFloatingUiGlobals({ reducedMotion: false })
+  await withStubbedGlobals(normalGlobals, async () => {
+    const { HTMLElement, document: doc } = normalGlobals
+    const ref = Object.assign(new HTMLElement(), {
+      nodeType: 1,
+      nodeName: 'BUTTON',
+      localName: 'button',
+      ownerDocument: doc,
+      parentNode: doc.documentElement,
+      offsetWidth: 80,
+      offsetHeight: 30,
+      offsetLeft: 100,
+      offsetTop: 40,
+      offsetParent: null,
+      getBoundingClientRect: () => ({ x: 100, y: 40, top: 40, left: 100, right: 180, bottom: 70, width: 80, height: 30 }),
+    })
+
+    const calls = []
+    const floating = Object.assign(new HTMLElement(), {
+      nodeType: 1,
+      nodeName: 'DIV',
+      localName: 'div',
+      style: {},
+      ownerDocument: doc,
+      parentNode: doc.documentElement,
+      offsetWidth: 160,
+      offsetHeight: 120,
+      offsetLeft: 0,
+      offsetTop: 0,
+      offsetParent: null,
+      getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, left: 0, right: 160, bottom: 120, width: 160, height: 120 }),
+      animate(keyframes, options) {
+        const anim = {
+          keyframes,
+          options,
+          cancelled: false,
+          cancel() {
+            this.cancelled = true
+          },
+        }
+        calls.push(anim)
+        return anim
+      },
+    })
+
+    await openFloatingElement(ref, floating)
+    assert.equal(floating.style.left, '20px')
+    assert.equal(floating.style.top, '76px')
+    assert.equal(floating.style.right, 'auto')
+    assert.equal(floating.style.bottom, 'auto')
+    assert.equal(floating.style.transform, undefined)
+    assert.equal(calls.length, 1)
+    assert.deepEqual(calls[0].keyframes, [
+      { opacity: 0, transform: 'scale(0.965) translateY(-5px)' },
+      { opacity: 1, transform: 'scale(1) translateY(0)' },
+    ])
+    assert.deepEqual(calls[0].options, {
+      duration: 180,
+      easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+      fill: 'none',
+    })
+
+    // Rapid reopen cancels prior animation.
+    await openFloatingElement(ref, floating)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0].cancelled, true)
+
+    // Missing animate() positions cleanly without throwing.
+    const noAnimateFloating = Object.assign(new HTMLElement(), {
+      nodeType: 1,
+      nodeName: 'DIV',
+      localName: 'div',
+      style: {},
+      ownerDocument: doc,
+      parentNode: doc.documentElement,
+      offsetWidth: 160,
+      offsetHeight: 120,
+      offsetLeft: 0,
+      offsetTop: 0,
+      offsetParent: null,
+      getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, left: 0, right: 160, bottom: 120, width: 160, height: 120 }),
+    })
+    await openFloatingElement(ref, noAnimateFloating)
+    assert.equal(noAnimateFloating.style.left, '20px')
+    assert.equal(noAnimateFloating.style.top, '76px')
+  })
+
+  // Reduced motion positions without calling animate().
+  const reducedGlobals = makeFloatingUiGlobals({ reducedMotion: true })
+  await withStubbedGlobals(reducedGlobals, async () => {
+    const { HTMLElement, document: doc } = reducedGlobals
+    const ref = Object.assign(new HTMLElement(), {
+      nodeType: 1,
+      nodeName: 'BUTTON',
+      localName: 'button',
+      ownerDocument: doc,
+      parentNode: doc.documentElement,
+      offsetWidth: 80,
+      offsetHeight: 30,
+      offsetLeft: 100,
+      offsetTop: 40,
+      offsetParent: null,
+      getBoundingClientRect: () => ({ x: 100, y: 40, top: 40, left: 100, right: 180, bottom: 70, width: 80, height: 30 }),
+    })
+    let animateCalled = false
+    const floating = Object.assign(new HTMLElement(), {
+      nodeType: 1,
+      nodeName: 'DIV',
+      localName: 'div',
+      style: {},
+      ownerDocument: doc,
+      parentNode: doc.documentElement,
+      offsetWidth: 160,
+      offsetHeight: 120,
+      offsetLeft: 0,
+      offsetTop: 0,
+      offsetParent: null,
+      getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, left: 0, right: 160, bottom: 120, width: 160, height: 120 }),
+      animate() {
+        animateCalled = true
+        return { cancel() {} }
+      },
+    })
+
+    await openFloatingElement(ref, floating)
+    assert.equal(floating.style.left, '20px')
+    assert.equal(floating.style.top, '76px')
+    assert.equal(animateCalled, false)
   })
 })

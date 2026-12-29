@@ -10,6 +10,7 @@ const autoAnimatedElements = new WeakMap()
 const slidingIndicators = new WeakMap()
 const revealAnimations = new WeakMap()
 const iconPopAnimations = new WeakMap()
+const floatingAnimations = new WeakMap()
 
 export function prefersReducedMotion() {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
@@ -350,7 +351,7 @@ export function bindSlidingIndicator(container, {
 }
 
 /**
- * Positions a floating menu using @floating-ui/dom and animates its entrance with Motion.
+ * Positions a floating menu using @floating-ui/dom and animates its entrance with WAAPI.
  */
 export async function openFloatingElement(referenceEl, floatingEl, {
   placement = 'bottom-end',
@@ -367,12 +368,17 @@ export async function openFloatingElement(referenceEl, floatingEl, {
     right: 'auto',
     bottom: 'auto',
   })
-  if (!prefersReducedMotion()) {
-    animate(
-      floatingEl,
-      { opacity: [0, 1], transform: ['scale(0.965) translateY(-5px)', 'scale(1) translateY(0)'] },
-      { duration: 0.18, easing: [0.16, 1, 0.3, 1] }
+  if (!prefersReducedMotion() && typeof floatingEl.animate === 'function') {
+    const prev = floatingAnimations.get(floatingEl)
+    if (prev && typeof prev.cancel === 'function') prev.cancel()
+    const anim = floatingEl.animate(
+      [
+        { opacity: 0, transform: 'scale(0.965) translateY(-5px)' },
+        { opacity: 1, transform: 'scale(1) translateY(0)' },
+      ],
+      { duration: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'none' }
     )
+    if (anim) floatingAnimations.set(floatingEl, anim)
   }
 }
 
