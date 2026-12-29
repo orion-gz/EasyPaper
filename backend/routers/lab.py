@@ -85,11 +85,13 @@ def set_aside(conn, username):
     """Take what is stored under a name away from it, for the next person who gets the name.
 
     Documents, chats and boards belong to a username, not to an account id. They stay in the
-    database under a name that no account can have. The Zotero connection and its key go."""
+    database under a name that no account can have. The Zotero connection, its key and the notes
+    of the AI chats about the person go."""
     from routers.data_transfer import _desktop_devices
     from routers.upload import sessions
     from services.ssh_connections import secrets as credentials
     conn.execute('DELETE FROM zotero_connections WHERE username=?', (username,))
+    conn.execute('DELETE FROM memory_notes WHERE username=?', (username,))
     db.move_user_rows(conn, username, f'deleted:{uuid.uuid4().hex}:{username}')
     credentials.delete(f'zotero:{username}')
     for document, session in list(sessions.items()):
