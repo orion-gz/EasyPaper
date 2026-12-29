@@ -72,6 +72,18 @@ def test_citation_context_and_relation_classification():
     assert classify_citation_relation(ctx_author_year) == "background"
 
 
+def test_citation_edge_keeps_the_sentence_of_a_superscript_citation(isolated_dirs):
+    from services.knowledge_graph import _sync_bidirectional_citations
+    db = isolated_dirs["db"]
+    db.db_save_document("cited", "testuser", "cited.pdf", "/x/cited.pdf", 1, {"title": "External noise distinguishes attention mechanisms"})
+    db.db_save_document("citing", "testuser", "citing.pdf", "/x/citing.pdf", 2, {"title": "Perceptual learning in noise"})
+    pages = [{"page_num": 1, "text": "We build upon external noise paradigms1 to measure attention."},
+             {"page_num": 2, "text": "References 1. Lu, Z. L. External noise distinguishes attention mechanisms. Vis. Res. (1998)."}]
+    _sync_bidirectional_citations("citing", pages, db.db_get_document("citing"), "testuser")
+    edge = next(edge for edge in db.db_get_paper_edges_for_docs(["citing", "cited"]) if edge["doc_id_a"] == "citing")
+    assert "build upon" in edge["detail"]["context"] and edge["detail"]["relation"] == "extends"
+
+
 def test_concept_extraction_input_includes_later_method_and_experiment_sections():
     pages = [
         {"page_num": 1, "text": "Abstract\nWe study protein folding stability."},

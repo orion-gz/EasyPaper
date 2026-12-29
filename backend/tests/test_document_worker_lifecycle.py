@@ -23,7 +23,6 @@ async def test_delete_awaits_translation_and_prevents_late_writes(isolated_dirs,
     from routers.library import delete_library_document_permanently
     from services import translation_job as jobs, library
     session = seed(isolated_dirs, 'delete-active', document_mode='general', document_type='manual')
-    isolated_dirs['db'].db_soft_delete_document('delete-active')
     started = asyncio.Event()
     async def translate(*args, **kwargs):
         started.set()
@@ -33,6 +32,7 @@ async def test_delete_awaits_translation_and_prevents_late_writes(isolated_dirs,
     jobs.start_job('delete-active', session['pages'], source_lang='en')
     worker = jobs._running_tasks['delete-active']
     await started.wait()
+    isolated_dirs['db'].db_soft_delete_document('delete-active')
     await delete_library_document_permanently('delete-active', 'testuser')
     assert worker.done()
     db = isolated_dirs['db']

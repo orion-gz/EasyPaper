@@ -184,6 +184,8 @@ export function createEasyEnglishController(adapter) {
     target.classList.add('easy-sentence-highlight')
     const boxes = rects(page, index)
     const bounds = visibleSourceBounds(sourceRoot(page))
+    // Rectangles use viewport pixels; cancel the application's root CSS zoom.
+    overlay.style.zoom = String(1 / (Number.parseFloat(getComputedStyle(document.documentElement).zoom) || 1))
     for (const rawRect of boxes) {
       const rect = clipSourceRect(rawRect, bounds)
       if (!rect) continue

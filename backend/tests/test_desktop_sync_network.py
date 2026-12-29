@@ -105,8 +105,10 @@ def test_real_http_cookie_isolation_restart_and_two_way_edits(dataset, tmp_path,
             with dataset['db'].get_db() as conn:
                 conn.execute("UPDATE documents SET filename='server-edit.pdf' WHERE id='paper-a'")
                 conn.execute("UPDATE documents SET filename='local-edit.pdf' WHERE id='private-b'")
+            dataset['db'].db_set_glossary('alice', 'ko', [{'source': 'token', 'target': '토큰'}])
             run_sync(client, manager)
             assert manager.job['status'] == 'completed', manager.job
+            assert dataset['db'].db_get_glossary('bob') == {'ko': [{'source': 'token', 'target': '토큰'}]}
             for username in ('alice', 'bob'):
                 names = {row['filename'] for row in dataset['db'].db_list_documents(username, include_deleted=True)}
                 assert {'server-edit.pdf', 'local-edit.pdf'} <= names

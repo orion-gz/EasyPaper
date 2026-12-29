@@ -9,12 +9,14 @@ import { documentUiCopy } from '../documentUiCopy.js'
 // fetchReadingTimeStats()로 가져온 것이다.
 import './../styles/dashboard.css'
 import '../styles/reading-history.css'
-import { fetchLibraryDashboard, fetchLibraryTimeline, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibrary, fetchLibraryGraph, fetchReadingTimeStats, fetchReadingAnalyticsSummary } from '../library.js'
+import { fetchLibraryDashboard, fetchDashboardInsights, fetchLibraryTimeline, fetchReadingRecommendations, fetchCachedReadingRecommendations, fetchLibrary, fetchLibraryGraph, fetchReadingTimeStats, fetchReadingAnalyticsSummary, loadView } from '../library.js'
 import { icon } from '../icons.js'
+import { partialLoadNotice, setStatusState, skel, skeletonLabel, skeletonLines } from '../statusState.js'
 import { readPageCount, lastActivityIso, hasReadActivity, computeStreakDays, todayKey, addDaysKey, isWithinDaysLocal, isoToLocalDateKey, keyToLocalDate } from '../readPages.js'
-import { periodStats, sumSecondsByDayRange, formatDuration, deltaDurationHtml, CATEGORY_LABEL, CATEGORY_COLOR_VAR, CATEGORY_ORDER } from './readingHistoryPage.js'
+import { periodStats, sumSecondsByDayRange, formatDuration, deltaDurationHtml, getCategoryLabel, CATEGORY_COLOR_VAR, CATEGORY_ORDER } from './readingHistoryPage.js'
 import { formatTranslationHtml, applyKatexToElement } from '../textFormat.js'
-import { t, formatNumber as intlFormatNumber, formatDate, formatRelativeTime } from '../i18n.js'
+import { applyLanguageAttributes, getLocale, t, formatNumber as intlFormatNumber, formatDate, formatRelativeTime } from '../i18n.js'
+import { getModeSetting } from '../modeSettings.js'
 import { enableAutoAnimateAll } from '../interactiveUi.js'
 
 let renderGeneration = 0
@@ -32,6 +34,34 @@ function formatNumber(n) {
   return intlFormatNumber(n || 0)
 }
 
+function resolveDashboardContentLang(documentMode = 'research') {
+  try {
+    return getModeSetting('targetLang', documentMode) || getLocale()
+  } catch {
+    return getLocale()
+  }
+}
+
+function applyDashboardRecommendationLanguage(container, langCode) {
+  if (!container) return
+  container.querySelectorAll('.dash-rec-reason').forEach(node => {
+    applyLanguageAttributes(node, langCode)
+  })
+}
+
+function applyDashboardInsightsLanguage(root, insights, langCode) {
+  const insightList = root?.querySelector('.dash-insight-list')
+  if (!insightList) return
+  const items = (insights || []).slice(0, 4)
+  applyLanguageAttributes(insightList, langCode)
+  insightList.querySelectorAll('.dash-insight-item').forEach((li, idx) => {
+    const textEl = li.querySelector('span:last-child')
+    const item = items[idx]
+    const itemLang = item?.target_lang || (item?.message_code ? getLocale() : langCode)
+    applyLanguageAttributes(textEl, itemLang)
+  })
+}
+
 function relativeTimeKo(iso) {
   return iso ? formatRelativeTime(iso) : ''
 
@@ -45,7 +75,7 @@ function truncateLabel(s, n) {
 // ── 통계 카드 ──────────────────────────────────────────────────────────
 const STAT_DEFS = [
   { key: 'total_papers', label: '논문', iconName: 'bookOpen', weekly: (c7) => c7?.uploadedPapers || 0 },
-  { key: 'read_papers', label: '읽은 논문', iconName: 'checkCircle', weekly: (c7) => c7?.papersRead || 0 },
+  { key: 'read_papers', get label() { return t('dashboard:readPapers') }, iconName: 'checkCircle', weekly: (c7) => c7?.papersRead || 0 },
   { key: 'read_pages', label: '읽은 페이지', iconName: 'fileText', weekly: (c7, wp) => wp || 0 },
   // 개념은 생성 시각이 저장되지 않아 "이번 주 신규 개념 수"를 계산할 근거가
   // 없다 - 지어내지 않고 주간 델타 자체를 생략한다.
@@ -56,7 +86,7 @@ const STAT_DEFS = [
 
 const GENERAL_STAT_DEFS = [
   { key: 'total_papers', label: '문서', iconName: 'bookOpen', weekly: (c7) => c7?.uploadedPapers || 0 },
-  { key: 'read_papers', label: '읽은 문서', iconName: 'checkCircle', weekly: (c7) => c7?.papersRead || 0 },
+  { key: 'read_papers', get label() { return t('dashboard:readDocuments') }, iconName: 'checkCircle', weekly: (c7) => c7?.papersRead || 0 },
   { key: 'read_pages', label: '읽은 페이지', iconName: 'fileText', weekly: (c7, wp) => wp || 0 },
   { key: 'total_questions', label: '질문', iconName: 'messageCircle', weekly: (c7) => c7?.questions || 0 },
   { key: 'total_notes', label: '메모', iconName: 'edit3', weekly: (c7) => c7?.notes || 0 },
@@ -107,21 +137,50 @@ const INSIGHT_TYPE_ICON = {
   no_notes_paper: 'edit3',
 }
 
-function renderInsightsCard(insights) {
-  const items = (insights || []).slice(0, 4)
+// 카드 틀만 먼저 그리고 내용은 loadInsights가 채운다 - 캐시가 없는 날에는 LLM
+// 응답까지 수십 초가 걸릴 수 있어 대시보드 전체가 기다리게 하지 않는다.
+function renderInsightsCard() {
   return `
     <div class="dash-card dash-card-insights">
       <div class="dash-card-head"><h3>${icon('lightbulb', 15)}AI 인사이트</h3></div>
-      ${items.length === 0
-        ? emptyNote('아직 표시할 인사이트가 없습니다. 논문을 더 읽고 질문/메모를 남기면 여기에 제안이 쌓입니다.')
-        : `<ul class="dash-insight-list">${items.map(g => `
-            <li class="dash-insight-item">
-              <span class="dash-insight-icon">${icon(INSIGHT_TYPE_ICON[g.type] || 'lightbulb', 14)}</span>
-              <span>${formatTranslationHtml(g.message)}</span>
-            </li>`).join('')}</ul>`
-      }
+      <div data-insights-body></div>
     </div>
   `
+}
+
+function renderInsightItemsHtml(insights) {
+  const items = (insights || []).slice(0, 4)
+  return items.length === 0
+    ? emptyNote('아직 표시할 인사이트가 없습니다. 논문을 더 읽고 질문/메모를 남기면 여기에 제안이 쌓입니다.')
+    : `<ul class="dash-insight-list">${items.map(g => `
+        <li class="dash-insight-item">
+          <span class="dash-insight-icon">${icon(INSIGHT_TYPE_ICON[g.type] || 'lightbulb', 14)}</span>
+          <span>${formatTranslationHtml(g.message)}</span>
+        </li>`).join('')}</ul>`
+}
+
+async function loadInsights(body, contentLang) {
+  try {
+    await loadView(`insights:${contentLang}`, {
+      load: async () => ({ data: (await fetchDashboardInsights()).insights || [] }),
+      showPlaceholder: () => {
+        body.innerHTML = skeletonLines(t('dashboard:insightsLoading'), ['100%', '86%', '94%', '72%', '90%', '58%'])
+      },
+      show: insights => {
+        body.innerHTML = renderInsightItemsHtml(insights)
+        applyKatexToElement(body.querySelector('.dash-insight-list'))
+        applyDashboardInsightsLanguage(body, insights, contentLang)
+      },
+      showStale: err => console.error('Dashboard: insights could not be refreshed:', err),
+    })
+  } catch (err) {
+    console.error('Dashboard: insights failed:', err)
+    const note = document.createElement('div')
+    // A TypeError is a lost connection; its browser text means nothing to the reader.
+    setStatusState(note, err instanceof TypeError ? t('dashboard:insightsLoadFailed') : err.message, 'error',
+      { action: { label: t('common:briefing.retry'), run: () => loadInsights(body, contentLang) } })
+    body.replaceChildren(note)
+  }
 }
 
 // ── 이번 주 활동 ── Reading History 통계 엔진과 동일한 주간 집계 데이터를 공유하여 시각화한다.
@@ -130,7 +189,7 @@ function renderWeeklyActivityCard(curr7, weeklyPagesRead, weeklySeconds, stats, 
   const totalCompletedCount = stats?.read_papers ?? safeDocs.filter(d => d?.metadata?.read === true).length
   const totalSeconds = readingStats?.total_seconds || 0
   const rows = [
-    { iconName: 'bookOpen', label: isGeneralDocumentMode ? '읽은 문서' : '읽은 논문', value: curr7?.papersRead || 0, total: totalCompletedCount, kind: 'count' },
+    { iconName: 'bookOpen', label: isGeneralDocumentMode ? t('dashboard:readDocuments') : t('dashboard:readPapers'), value: curr7?.papersRead || 0, total: totalCompletedCount, kind: 'count' },
     { iconName: 'fileText', label: '읽은 페이지', value: weeklyPagesRead || 0, total: stats?.total_pages || 0, kind: 'count' },
     { iconName: 'messageCircle', label: '질문', value: curr7?.questions || 0, total: stats?.total_questions || 0, kind: 'count' },
     { iconName: 'clock', label: '읽은 시간', value: weeklySeconds || 0, total: totalSeconds, kind: 'duration' },
@@ -308,14 +367,14 @@ function renderProgressSummaryCard(events, heatmap, weeklySeconds, prevWeeklySec
             const seconds = weeklyCategoryStats[c] || 0
             const pct = catTotal ? (seconds / catTotal) * 100 : 0
             if (pct <= 0) return ''
-            return `<div class="rh-mix-seg" style="width:${pct}%;background:var(${CATEGORY_COLOR_VAR[c]})" title="${escapeHtml(documentUiCopy(CATEGORY_LABEL[c], isGeneralDocumentMode ? 'general' : 'research'))}: ${formatDuration(seconds)}"></div>`
+            return `<div class="rh-mix-seg" style="width:${pct}%;background:var(${CATEGORY_COLOR_VAR[c]})" title="${escapeHtml(getCategoryLabel(c, isGeneralDocumentMode))}: ${formatDuration(seconds)}"></div>`
           }).join('')}
         </div>
         <div class="dash-category-mix-legend">
           ${CATEGORY_ORDER.map(c => {
             const seconds = weeklyCategoryStats[c] || 0
             const pct = catTotal ? Math.round((seconds / catTotal) * 100) : 0
-            return `<span class="dash-category-mix-item"><i class="dash-mix-dot" style="background:var(${CATEGORY_COLOR_VAR[c]})"></i>${escapeHtml(documentUiCopy(CATEGORY_LABEL[c], isGeneralDocumentMode ? 'general' : 'research'))} ${pct}%</span>`
+            return `<span class="dash-category-mix-item"><i class="dash-mix-dot" style="background:var(${CATEGORY_COLOR_VAR[c]})"></i>${escapeHtml(getCategoryLabel(c, isGeneralDocumentMode))} ${pct}%</span>`
           }).join('')}
         </div>
       </div>
@@ -342,7 +401,7 @@ function renderProgressSummaryCard(events, heatmap, weeklySeconds, prevWeeklySec
       <div class="dash-summary-grid">
         <div class="dash-summary-box">
           <div class="dash-summary-value">${formatNumber(streak)}<span class="dash-summary-unit">일</span></div>
-          <div class="dash-summary-label">${isGeneralDocumentMode ? '문서 읽기 연속일' : '연구 연속일'}</div>
+          <div class="dash-summary-label">${escapeHtml(isGeneralDocumentMode ? t('dashboard:documentReadingStreak') : t('dashboard:researchStreak'))}</div>
         </div>
         <div class="dash-summary-box">
           <div class="dash-summary-value dash-summary-value-text">${formatDuration(weeklySeconds)}</div>
@@ -353,7 +412,7 @@ function renderProgressSummaryCard(events, heatmap, weeklySeconds, prevWeeklySec
           <div class="dash-summary-value dash-summary-value-text">${isGeneralDocumentMode
             ? escapeHtml(truncateLabel(recentDocument?.metadata?.title || recentDocument?.filename || '—', 12))
             : (focusTopic ? escapeHtml(truncateLabel(focusTopic.name, 12)) : '—')}</div>
-          <div class="dash-summary-label">${isGeneralDocumentMode ? '최근 읽은 문서' : '집중 주제'}</div>
+          <div class="dash-summary-label">${escapeHtml(isGeneralDocumentMode ? t('dashboard:recentDocuments') : t('dashboard:focusTopic'))}</div>
         </div>
       </div>
       ${categoryMixHtml}
@@ -409,10 +468,10 @@ function renderRecentPapersCard(docs, isGeneralDocumentMode = false) {
   return `
     <div class="dash-card dash-card-list">
       <div class="dash-card-head">
-        <h3>${icon('bookOpen', 15)}${isGeneralDocumentMode ? '최근 읽은 문서' : '최근 읽은 논문'}</h3>
+        <h3>${icon('bookOpen', 15)}${escapeHtml(isGeneralDocumentMode ? t('dashboard:recentDocuments') : t('dashboard:recentPapers'))}</h3>
         <a href="#" class="dash-link" data-nav="library">${t('dashboard:viewAll')}${icon('chevronRight', 14)}</a>
       </div>
-      ${read.length === 0 ? emptyNote(isGeneralDocumentMode ? '아직 읽음으로 표시한 문서가 없습니다.' : '아직 읽음으로 표시한 논문이 없습니다.') : `
+      ${read.length === 0 ? emptyNote(isGeneralDocumentMode ? t('dashboard:noReadDocuments') : t('dashboard:noReadPapers')) : `
       <ul class="dash-paper-list">
         ${read.map(d => {
           const title = (d.metadata && d.metadata.title) || d.filename
@@ -559,7 +618,7 @@ function renderTimelineCard(events, isGeneralDocumentMode = false) {
   return `
     <div class="dash-card">
       <div class="dash-card-head">
-        <h3>${icon('clock', 15)}${isGeneralDocumentMode ? '문서 활동 타임라인' : '연구 타임라인'}</h3>
+        <h3>${icon('clock', 15)}${escapeHtml(isGeneralDocumentMode ? t('dashboard:documentActivityTimeline') : t('dashboard:researchTimeline'))}</h3>
         <a href="#" class="dash-link" data-nav="history">${t('dashboard:viewAll')}${icon('chevronRight', 14)}</a>
       </div>
       <div class="dash-card-tag dash-card-tag-inline">최근 7일</div>
@@ -686,7 +745,7 @@ function goToGraphNode(nodeId) {
 }
 
 // ── 이벤트 바인딩 ──────────────────────────────────────────────────────
-function attachHandlers(root) {
+function attachHandlers(root, documentMode = 'research') {
   const notice = root.querySelector('[data-resume-notice]')
   if (notice) {
     const preference = notice.querySelector('[data-show-resume]')
@@ -844,7 +903,8 @@ function attachHandlers(root) {
       if (triggerBtn) triggerBtn.disabled = true
       if (refreshBtn) refreshBtn.disabled = true
 
-      recsBody.innerHTML = emptyNote('추천 논문을 찾는 중입니다… (다소 시간이 걸릴 수 있어요)')
+      recsBody.innerHTML = `${skeletonLabel(t('dashboard:recommendationsLoading'))}<ul class="dash-rec-list">${
+        `<li class="dash-rec-item skel-stack">${skel('78%', 13)}${skel('94%', 11)}</li>`.repeat(3)}</ul>`
       try {
         const { recommendations } = await fetchReadingRecommendations({ force })
         if (!recommendations || recommendations.length === 0) {
@@ -853,6 +913,7 @@ function attachHandlers(root) {
           return
         }
         recsBody.innerHTML = renderRecItemsHtml(recommendations)
+        applyDashboardRecommendationLanguage(recsBody, resolveDashboardContentLang(documentMode))
         if (refreshBtn) refreshBtn.classList.remove('is-hidden')
       } catch (err) {
         console.error('추천 논문 조회 실패:', err)
@@ -869,6 +930,20 @@ function attachHandlers(root) {
   }
 }
 
+// Same grid as the loaded dashboard (stat ledger + card rows), so nothing jumps when data lands.
+function dashboardSkeletonHtml(isGeneral) {
+  const statCard = `<div class="dash-stat-card">${skel('52%', 12)}${skel('38%', 24)}${skel('64%', 11)}</div>`
+  const card = `<div class="dash-card skel-card"><div class="dash-card-head">${skel('42%', 16)}</div>
+    <div class="skel-stack">${skel('100%')}${skel('86%')}${skel('94%')}${skel('72%')}${skel('90%')}${skel('58%')}</div></div>`
+  return `
+    <div class="dash-root ${isGeneral ? 'is-general' : ''}">
+      ${skeletonLabel('대시보드를 불러오는 중…')}
+      <div class="dash-stat-grid">${statCard.repeat(isGeneral ? 5 : 6)}</div>
+      <div class="dash-row dash-row-3">${card.repeat(isGeneral ? 2 : 3)}</div>
+      <div class="dash-row dash-row-recent">${card.repeat(isGeneral ? 2 : 3)}</div>
+    </div>`
+}
+
 // ── 진입점 ──────────────────────────────────────────────────────────
 export async function renderDashboardPage(documentMode = 'research') {
   const el = document.getElementById('page-dashboard')
@@ -878,38 +953,46 @@ export async function renderDashboardPage(documentMode = 'research') {
   const isCurrent = () => generation === renderGeneration && el.classList.contains('active')
     && document.body.dataset.workspaceMode === documentMode
 
-  el.innerHTML = `<div class="dash-loading">${icon('refreshCw', 20)}<span>대시보드를 불러오는 중…</span></div>`
-
-  let dashboard, timelineData, libraryData, graphData, readingStats, cachedRecs, analyticsSummary, weeklyReadingStats
-  try {
-    const results = await Promise.all([
-      isGeneralDocumentMode ? Promise.resolve(null) : fetchLibraryDashboard().catch(() => null),
-      fetchLibraryTimeline().catch(() => ({ events: [] })),
-      fetchLibrary({ documentMode }).catch(() => null),
-      isGeneralDocumentMode ? Promise.resolve(null) : fetchLibraryGraph().catch(() => null),
-      fetchReadingTimeStats(null, documentMode).catch(() => null),
+  const retry = () => renderDashboardPage(documentMode)
+  const load = async () => {
+    let partial = false
+    const optional = promise => promise.catch(err => { console.error('Dashboard: request failed:', err); partial = true; return null })
+    const data = await Promise.all([
+      isGeneralDocumentMode ? Promise.resolve(null) : optional(fetchLibraryDashboard()),
+      optional(fetchLibraryTimeline()),
+      fetchLibrary({ documentMode }),
+      isGeneralDocumentMode ? Promise.resolve(null) : optional(fetchLibraryGraph()),
+      optional(fetchReadingTimeStats(null, documentMode)),
       isGeneralDocumentMode ? Promise.resolve({ recommendations: null }) : fetchCachedReadingRecommendations().catch(() => ({ recommendations: null })),
-      fetchReadingAnalyticsSummary(null, documentMode).catch(() => null),
-      fetchReadingTimeStats(7, documentMode).catch(() => null),
+      optional(fetchReadingAnalyticsSummary(null, documentMode)),
+      optional(fetchReadingTimeStats(7, documentMode)),
     ])
-    dashboard = results[0]
-    timelineData = results[1]
-    libraryData = results[2]
-    graphData = results[3]
-    readingStats = results[4]
-    cachedRecs = results[5]
-    analyticsSummary = results[6]
-    weeklyReadingStats = results[7]
-  } catch (err) {
-    console.error('대시보드 데이터 로드 실패:', err)
-    if (isCurrent()) {
-      el.innerHTML = `<div class="dash-error">${icon('alertTriangle', 20)}<p>대시보드를 불러오지 못했습니다.</p></div>`
-    }
-    return
+    return { data, partial }
   }
+  try {
+    await loadView(`dashboard:${documentMode}`, {
+      load,
+      showPlaceholder: () => { el.innerHTML = dashboardSkeletonHtml(isGeneralDocumentMode) },
+      show: (data, state) => { if (isCurrent()) drawDashboard(el, documentMode, data, { ...state, retry }) },
+      showStale: () => {
+        if (isCurrent()) el.querySelector('.dash-root')?.prepend(partialLoadNotice(retry, t('common:status.stale')))
+      },
+    })
+  } catch (err) {
+    console.error('Failed to load dashboard data:', err)
+    if (isCurrent()) {
+      el.innerHTML = '<div class="dash-error"></div>'
+      setStatusState(el.querySelector('.dash-error'), '대시보드를 불러오지 못했습니다.', 'error', { action: { label: t('common:briefing.retry'), run: retry } })
+    }
+  }
+}
 
-  if (!isCurrent()) return
-
+function drawDashboard(el, documentMode, data, { partial, refreshed, retry }) {
+  const isGeneralDocumentMode = documentMode === 'general'
+  const [dashboard, timelineData, libraryData, graphData, readingStats, cachedRecs, analyticsSummary, weeklyReadingStats] = data
+  // Cards that load by themselves are carried over, so a redraw neither restarts nor loses their request.
+  const insightsBefore = refreshed ? el.querySelector('[data-insights-body]') : null
+  const recsBefore = el.querySelector('.dash-card-recs:has(.skel)')
   try {
     const docs = (libraryData && Array.isArray(libraryData.documents)) ? libraryData.documents : []
     if (!isGeneralDocumentMode && Array.isArray(libraryData?.documents) && docs.length === 0) {
@@ -929,7 +1012,6 @@ export async function renderDashboardPage(documentMode = 'research') {
       total_notes: events.filter(event => event?.type === 'note').length,
     } : ((dashboard && dashboard.stats) ? dashboard.stats : {})
     const heatmap = (dashboard && Array.isArray(dashboard.heatmap)) ? dashboard.heatmap : []
-    const insights = (dashboard && Array.isArray(dashboard.insights)) ? dashboard.insights : []
     const recentQuestions = isGeneralDocumentMode
       ? events.filter(event => event?.type === 'question')
         .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
@@ -952,7 +1034,7 @@ export async function renderDashboardPage(documentMode = 'research') {
         ${!isGeneralDocumentMode && docs.length ? renderResearchEntry(docs) : ''}
         ${renderStatGrid(stats, curr7, weeklyPagesRead, isGeneralDocumentMode)}
         <div class="dash-row dash-row-3">
-          ${isGeneralDocumentMode ? '' : renderInsightsCard(insights)}
+          ${isGeneralDocumentMode ? '' : renderInsightsCard()}
           ${renderWeeklyActivityCard(curr7, weeklyPagesRead, weeklySeconds, stats, readingStats, docs, isGeneralDocumentMode)}
           ${renderProgressSummaryCard(events, heatmap, weeklySeconds, prevWeeklySeconds, analyticsSummary, weeklyReadingStats?.total_seconds_by_category, docs, isGeneralDocumentMode, readingStats?.total_seconds_by_day)}
         </div>
@@ -969,13 +1051,17 @@ export async function renderDashboardPage(documentMode = 'research') {
       </div>
     `
 
-    applyKatexToElement(el.querySelector('.dash-insight-list'))
-    enableAutoAnimateAll(['.dash-insight-list', '.dash-activity-list', '.dash-paper-list', '.dash-question-list', '.dash-timeline-list', '[data-recs-body]'], el)
-    attachHandlers(el)
+    if (partial) el.querySelector('.dash-root').prepend(partialLoadNotice(retry))
+    const contentLang = resolveDashboardContentLang(documentMode)
+    applyDashboardRecommendationLanguage(el.querySelector('[data-recs-body]'), contentLang)
+    enableAutoAnimateAll(['.dash-activity-list', '.dash-paper-list', '.dash-question-list', '.dash-timeline-list', '[data-recs-body]'], el)
+    attachHandlers(el, documentMode)
+    if (recsBefore) el.querySelector('.dash-card-recs')?.replaceWith(recsBefore)
+    const insightsBody = el.querySelector('[data-insights-body]')
+    if (insightsBody && insightsBefore) insightsBody.replaceWith(insightsBefore)
+    else if (insightsBody) loadInsights(insightsBody, contentLang)
   } catch (renderErr) {
-    console.error('대시보드 렌더링 예외 발생:', renderErr)
-    if (isCurrent()) {
-      el.innerHTML = `<div class="dash-error">${icon('alertTriangle', 20)}<p>대시보드를 불러오지 못했습니다.</p></div>`
-    }
+    console.error('Failed to render dashboard:', renderErr)
+    el.innerHTML = `<div class="dash-error">${icon('alertTriangle', 20)}<p>대시보드를 불러오지 못했습니다.</p></div>`
   }
 }

@@ -1,7 +1,10 @@
 import { icon } from './icons.js'
+import { skeletonLines } from './statusState.js'
 import { formatTranslationHtml } from './textFormat.js'
 import { renderMemoMarkdownHtml } from './memoMarkdown.js'
-import { getLocale, t } from './i18n.js'
+import { applyLanguageAttributes, getLocale, t } from './i18n.js'
+import { buildScholarSearchUrl } from './citationSearch.js'
+import { rankingError, relationLabel, relevanceLabel } from './referenceRanking.js'
 import {
   NODE_TYPE_ORDER,
   NODE_TYPE_SPECS,
@@ -17,12 +20,14 @@ import {
   computeCitationLineage,
   nodeShapeSvg,
   edgeSampleSvg,
+  paperEdgeStrength,
   enrichGraphElements,
   computeGraphSummary,
   extractStructuredTagGroups,
   computeTagFilteredSubgraphIds,
   categorizePaperRelations,
   buildRecommendationGhostElements,
+  buildRelatedReferenceGhostElements,
   collectGapNodeIds,
   collectGraphChatContext,
   computeSearchSubgraph,
@@ -119,6 +124,7 @@ function getAllRelationLabelsMap() {
     extends: getUserLinkRelationLabel('extends'),
     contrasts: getUserLinkRelationLabel('contrasts'),
     baseline: getUserLinkRelationLabel('baseline'),
+    citation: Object.fromEntries(['uses', 'extends', 'baseline', 'contrasts'].map(relation => [relation, relationLabel(relation, t)])),
     same_domain: getGraphEdgeTypeLabel('same_domain'),
     same_method: getGraphEdgeTypeLabel('same_method'),
     bib_coupling: getGraphEdgeTypeLabel('bib_coupling'),
@@ -172,7 +178,7 @@ function computeGraphDataSignature(data) {
   const edges = Array.isArray(data?.edges) ? data.edges : []
   const nodeIds = nodes.map(n => String(n?.id ?? '')).sort()
   const edgeKeys = edges
-    .map(e => `${e?.source ?? ''}|${e?.target ?? ''}|${e?.type ?? ''}|${e?.ref_num ?? ''}|${e?.category ?? ''}|${e?.shared_domain ?? ''}|${e?.shared_method ?? ''}|${e?.shared_ref_count ?? ''}|${e?.verified ? 'v' : ''}|${e?.relation ?? ''}`)
+    .map(e => `${e?.source ?? ''}|${e?.target ?? ''}|${e?.type ?? ''}|${e?.ref_num ?? ''}|${e?.category ?? ''}|${e?.shared_domain ?? ''}|${e?.shared_method ?? ''}|${e?.shared_ref_count ?? ''}|${e?.verified ? 'v' : ''}|${e?.relation ?? ''}|${e?.relevance ?? e?.score ?? ''}`)
     .sort()
   const syncKey = data?.sync_status
     ? `${data.sync_status.synced_papers ?? 0}/${data.sync_status.total_papers ?? 0}/${data.sync_status.pending_papers ?? 0}/${data.sync_status.pending_tags ?? 0}/${data.sync_status.pending_relations ?? 0}/${data.sync_status.domain_edges ?? 0}/${data.sync_status.method_edges ?? 0}/${data.sync_status.bib_coupling_edges ?? 0}/${data.sync_status.verified_edges ?? 0}/${data.sync_status.suggested_edges ?? 0}`
@@ -222,6 +228,9 @@ export function createResearchGraphController(deps) {
     fetchPrimer,
     fetchReadingRecommendations,
     fetchCachedReadingRecommendations,
+    fetchReferenceRanking,
+    runReferenceRanking,
+    resolveLibraryReference,
     importURL,
     invalidateLibraryGetCache,
     // DOM elements
@@ -275,6 +284,8 @@ export function createResearchGraphController(deps) {
   let gapsOverlayActive = false
   let cachedGaps = null
   let ghostRecsVisible = false
+  // Related work of the selected paper that is not in the library: { paperId, loading, message, nodes, edges }
+  let relatedWork = null
   let cachedRecommendations = null
   let isRecommendationsExpanded = false
   let navHistory = []
@@ -312,21 +323,28 @@ export function createResearchGraphController(deps) {
     return inspectorDetailsPane || libraryGraphDetailPanel
   }
 
-  /** What the AI panel sends for the graph: the selected node and its papers, or null. */
-  function getAiContext() {
+  /** What the AI panel sends for the graph: the selected node and its papers, or null. `excluded`: doc ids taken out. */
+  function getAiContext({ excluded = null } = {}) {
     if (!selectedNodeId || !lastGraphData) return null
     const activeNode = graphEngine?.getNodeData?.(selectedNodeId) || lastGraphData.nodes?.find(n => n.id === selectedNodeId) || null
     if (!activeNode) return null
-    const ctx = collectGraphChatContext(lastGraphData, selectedNodeId, { maxRelatedPapers: 5, activeNode })
-    const relatedDocIds = (ctx.relatedPapers || []).map(p => p.docId).filter(id => id && id !== ctx.primaryDocId)
+    const ctx = collectGraphChatContext(lastGraphData, selectedNodeId, { maxRelatedPapers: 5, activeNode, excluded })
+    const related = (ctx.relatedPapers || []).filter(p => p.docId && p.docId !== ctx.primaryDocId)
+    const relatedDocIds = related.map(p => p.docId)
+    // The papers the question reads, for the panel's document chips.
+    const papers = [
+      ...(ctx.primaryDocId ? [{ id: ctx.primaryDocId, title: ctx.primaryPaper?.label || ctx.primaryDocId }] : []),
+      ...related.map(p => ({ id: p.docId, title: p.label })),
+    ]
     return {
       nodeId: ctx.focusNode?.id || selectedNodeId,
       nodeType: ctx.focusNode?.type || ctx.scope,
       nodeLabel: ctx.focusNode?.label || '',
       primaryDocId: ctx.primaryDocId || null,
       relatedDocIds,
+      papers,
       graphContext: ctx.graphContextText || null,
-      paperCount: (ctx.primaryDocId ? 1 : 0) + relatedDocIds.length,
+      paperCount: papers.length,
     }
   }
 
@@ -516,13 +534,6 @@ export function createResearchGraphController(deps) {
     }
   }
 
-  function formatCitationRelationLabel(rel) {
-    if (rel === 'extends') return getUserLinkRelationLabel('extends')
-    if (rel === 'contrasts') return getUserLinkRelationLabel('contrasts')
-    if (rel === 'baseline') return getUserLinkRelationLabel('baseline')
-    return t('common:researchGraph.citationRel.background')
-  }
-
   function formatCitationMatchMethod(method) {
     if (method === 'doi') return 'DOI'
     if (method === 'arxiv') return 'arXiv'
@@ -690,11 +701,23 @@ export function createResearchGraphController(deps) {
     } else {
       card.innerHTML = `
         <div class="rg-preview-head">
-          <span class="rg-preview-pill">${nodeShapeSvg(meta.shape, meta.color, 10)}${escapeHtml(meta.label)}</span>
+          <span class="rg-preview-pill">${nodeShapeSvg(meta.shape, meta.color, 10)}${escapeHtml(nodeData.refKey ? t('viewer:referenceRanking.rank', { rank: nodeData.rank }) : meta.label)}</span>
+          ${nodeData.refKey ? `<span class="rg-preview-meta-txt">${escapeHtml(relevanceLabel({ score: nodeData.relevance }, t))}</span>` : ''}
         </div>
         <div class="rg-preview-title">${escapeHtml(nodeData.label || '')}</div>
         ${nodeData.caption || nodeData.reason ? `<div class="rg-preview-summary">${formatTranslationHtml(nodeData.caption || nodeData.reason || '')}</div>` : ''}
       `
+    }
+    const previewSummary = card.querySelector('.rg-preview-summary')
+    if (previewSummary) {
+      if (nodeData.type === 'note') {
+        applyLanguageAttributes(previewSummary, null, { autoDir: true })
+      } else {
+        applyLanguageAttributes(
+          previewSummary,
+          nodeData.target_lang || nodeData.language || getTranslationOptions().targetLang,
+        )
+      }
     }
     card.classList.remove('hidden')
   }
@@ -1270,20 +1293,99 @@ export function createResearchGraphController(deps) {
   }
 
   // ── Recommendations ────────────────────────────────────────────────────────
-  function syncRecommendationGhostNodes() {
+  // The temporary nodes: AI recommendations and the related work of one paper.
+  function syncRecommendationGhostNodes({ fitIds } = {}) {
     if (!graphEngine || graphEngine.destroyed()) return
     const onSelectedRemoved = () => {
       selectedNodeId = null
       localGraphActive = false
+      dropRelatedWork()
       updateCanvasBanner()
       setInspectorCollapsed(true)
     }
-    if (ghostRecsVisible && Array.isArray(cachedRecommendations) && cachedRecommendations.length > 0 && lastGraphData) {
-      const ghost = buildRecommendationGhostElements(cachedRecommendations, lastGraphData)
-      graphEngine.setGhostRecommendations(ghost, { onSelectedRemoved })
-    } else {
-      graphEngine.setGhostRecommendations({ nodes: [], edges: [] }, { onSelectedRemoved })
+    const recommended = buildRecommendationGhostElements(ghostRecsVisible ? cachedRecommendations : [], lastGraphData)
+    const { nodes = [], edges = [] } = relatedWork || {}
+    const canvasBox = libraryGraphCanvas.getBoundingClientRect()
+    const hidden = (canvasBox.right - libraryGraphDetailPanel.getBoundingClientRect().left) / canvasBox.width
+    // On a narrow window the panel covers the graph, and no part is left to fit to.
+    const covered = hidden > 0 && hidden < 0.6 ? hidden : 0
+    graphEngine.setGhostRecommendations(
+      { nodes: [...recommended.nodes, ...nodes], edges: [...recommended.edges, ...edges] }, { onSelectedRemoved, fitIds, covered })
+  }
+
+  // Related work stays while its paper, a link of that paper or a temporary node is selected.
+  function dropRelatedWork() {
+    if (!relatedWork) return
+    const { paperId } = relatedWork
+    if (selectedNodeId === paperId || graphEngine?.getNodeData(selectedNodeId)?.isGhost
+      || selectedEdge?.sourceData?.id === paperId || selectedEdge?.targetData?.id === paperId) return
+    relatedWork = null
+    syncRecommendationGhostNodes()
+  }
+
+  async function toggleRelatedWork(paper) {
+    if (relatedWork?.loading) return
+    if (relatedWork?.nodes.length) {
+      relatedWork = null
+      syncRecommendationGhostNodes()
+      renderRelatedWork(paper)
+      return
     }
+    const ranked = paper.has_reference_ranking
+    const request = { paperId: paper.id, loading: true, nodes: [], edges: [],
+      message: ranked ? t('viewer:referenceRanking.checking') : t('viewer:referenceRanking.loading') }
+    relatedWork = request
+    renderRelatedWork(paper)
+    let result
+    try {
+      const ranking = await (ranked ? fetchReferenceRanking : runReferenceRanking)({
+        docId: paper.doc_id, targetLang: paper.target_lang || getTranslationOptions().targetLang,
+      })
+      // A ranking in another output language does not count: the button then offers to rank, which costs tokens.
+      paper.has_reference_ranking = ranking.status === 'complete'
+      if (ranking.status === 'not_analyzed') result = { message: t('viewer:referenceRanking.empty') }
+      else if (ranking.status === 'no_references') result = { message: t('viewer:referenceRanking.noReferences') }
+      else {
+        result = buildRelatedReferenceGhostElements(paper.id, ranking)
+        if (!result.nodes.length) result.message = t('common:researchGraph.relatedWork.allInLibrary', { count: ranking.top.length })
+        if (!ranked) void refreshCitationLinks(paper.id)
+      }
+    } catch (error) {
+      // Without a PDF, as for a saved web page, there is nothing to rank.
+      result = { message: error.status === 404 ? t('viewer:referenceRanking.noReferences') : rankingError(error.code, t) }
+    }
+    // The user went on to another paper. The ranking is stored and shows when they come back.
+    if (relatedWork !== request) return
+    relatedWork = { paperId: paper.id, nodes: [], edges: [], ...result }
+    syncRecommendationGhostNodes({ fitIds: [paper.id, ...relatedWork.nodes.map(node => node.id)] })
+    renderRelatedWork(paper)
+  }
+
+  // The links from a newly ranked paper to library papers carry the same evaluation.
+  // ponytail: links the ranking added appear when the graph is opened again.
+  async function refreshCitationLinks(paperId) {
+    invalidateLibraryGetCache()
+    const { edges } = await fetchLibraryGraph({ fresh: true }).catch(() => ({ edges: [] }))
+    for (const link of [...(lastGraphData?.edges || []), ...(graphEngine?.getNeighborsAndEdges(paperId).edges || [])]) {
+      if (link.type !== 'citation' || link.isGhost) continue
+      Object.assign(link, edges.find(edge => edge.type === 'citation' && edge.source === link.source && edge.target === link.target))
+    }
+  }
+
+  function renderRelatedWork(paper) {
+    const section = $('rg-related-work')
+    if (!section || selectedNodeId !== paper.id) return
+    const { loading = false, message = '', nodes = [] } = relatedWork || {}
+    const hadFocus = section.contains(document.activeElement)
+    const label = nodes.length ? t('common:researchGraph.relatedWork.hide')
+      : paper.has_reference_ranking ? t('common:researchGraph.relatedWork.show') : t('viewer:referenceRanking.run')
+    section.innerHTML = `
+      <button type="button" id="rg-related-work-btn" class="rg-detail-open-btn rg-detail-wide-btn" aria-disabled="${loading}">${icon('sparkles', 13)}<span>${escapeHtml(label)}</span></button>
+      ${message ? `<p class="rg-detail-empty" role="status">${escapeHtml(message)}</p>` : ''}
+      ${nodes.length ? renderRelatedNodesList(nodes.map(node => ({ node, badge: relevanceLabel({ score: node.relevance }, t) })), '', nodes.length) : ''}
+    `
+    $('rg-related-work-btn').addEventListener('click', () => toggleRelatedWork(paper))
+    if (hadFocus) $('rg-related-work-btn').focus()
   }
 
   function renderRecItemsHtml(recommendations) {
@@ -1310,6 +1412,10 @@ export function createResearchGraphController(deps) {
       if (libraryRecommendationsList) {
         if (isRecommendationsExpanded) {
           libraryRecommendationsList.innerHTML = renderRecItemsHtml(cachedRecommendations)
+          const recLang = getTranslationOptions().targetLang
+          libraryRecommendationsList.querySelectorAll('.rg-recommend-item-reason').forEach(el => {
+            applyLanguageAttributes(el, recLang)
+          })
           libraryRecommendationsList.classList.remove('hidden')
         } else {
           libraryRecommendationsList.classList.add('hidden')
@@ -1350,11 +1456,15 @@ export function createResearchGraphController(deps) {
     if (refreshBtn) refreshBtn.disabled = true
     isRecommendationsExpanded = true
     libraryRecommendationsList.classList.remove('hidden')
-    libraryRecommendationsList.innerHTML = `<p class="rg-recommend-status">${escapeHtml(t('common:status.loading'))}</p>`
+    libraryRecommendationsList.innerHTML = skeletonLines(t('common:status.loading'), ['84%', '58%', '90%', '46%'])
     try {
       const { recommendations } = await fetchReadingRecommendations({ force })
       cachedRecommendations = recommendations?.length ? recommendations : null
       libraryRecommendationsList.innerHTML = renderRecItemsHtml(recommendations)
+      const recLang = getTranslationOptions().targetLang
+      libraryRecommendationsList.querySelectorAll('.rg-recommend-item-reason').forEach(el => {
+        applyLanguageAttributes(el, recLang)
+      })
     } catch (err) {
       console.error('[ResearchGraph] Failed to fetch reading recommendations:', err)
       libraryRecommendationsList.innerHTML = `<p class="rg-recommend-status rg-recommend-error">${icon('alertTriangle', 15, 'aria-hidden="true"')} ${escapeHtml(t('common:researchGraph.gaps.error'))}</p>`
@@ -1403,6 +1513,7 @@ export function createResearchGraphController(deps) {
     lastPathResult = { startNode, endNode: nodeData, ...result }
     selectedNodeId = null
     selectedEdge = null
+    dropRelatedWork()
     renderPathResultInspector(lastPathResult)
   }
 
@@ -1531,10 +1642,11 @@ export function createResearchGraphController(deps) {
     selectedNodeId = null
     selectedEdge = null
     lastPathResult = null
+    dropRelatedWork()
     setInspectorCollapsed(false)
     const detailsTarget = getDetailsContainer()
     if (detailsTarget) {
-      detailsTarget.innerHTML = `<p class="rg-detail-loading">${escapeHtml(t('common:researchGraph.gaps.loading'))}</p>`
+      detailsTarget.innerHTML = skeletonLines(t('common:researchGraph.gaps.loading'), ['48%', '100%', '92%', '70%', '44%', '96%', '82%'])
     }
     try {
       if (!cachedGaps) {
@@ -1934,7 +2046,7 @@ export function createResearchGraphController(deps) {
         <div class="rg-detail-header-text">
           <h4 class="rg-detail-title">${escapeHtml(titleOverride || nodeData.label || '')}</h4>
           <div class="rg-detail-badge-row">
-            <span class="rg-detail-type-badge" style="color:${meta.color}">${nodeShapeSvg(meta.shape, meta.color, 10)}<span>${escapeHtml(meta.label)}</span></span>
+            <span class="rg-detail-type-badge" style="color:${meta.color}">${nodeShapeSvg(meta.shape, meta.color, 10)}<span>${escapeHtml(nodeData.refKey ? t('viewer:referenceRanking.rank', { rank: nodeData.rank }) : meta.label)}</span></span>
             ${folderPill}
           </div>
           ${subMeta ? `<p class="rg-detail-bib">${escapeHtml(subMeta)}</p>` : ''}
@@ -2042,11 +2154,27 @@ export function createResearchGraphController(deps) {
     `
   }
 
+  // Why a paper is cited: of a citation link, and of a temporary node for related work.
+  function renderCitationEvaluation({ relation, evaluated, relevance, reason, concepts }, extraPillHtml = '') {
+    const pillsHtml = [
+      relation ? `<span class="rg-user-link-rel-pill" data-rel="${escapeHtml(relation)}">${escapeHtml(relationLabel(relation, t))}</span>` : '',
+      evaluated ? `<span class="rg-citation-method-pill">${escapeHtml(`${t('common:researchGraph.edge.aiEvaluated')} · ${relevanceLabel({ score: relevance }, t)}`)}</span>` : '',
+      extraPillHtml,
+    ].join('')
+    if (!pillsHtml && !reason) return ''
+    return `<div class="rg-citation-evaluation">
+      ${pillsHtml ? `<div class="rg-citation-pills">${pillsHtml}</div>` : ''}
+      ${reason ? `<p class="rg-detail-summary-text">${escapeHtml(reason)}</p>` : ''}
+      ${concepts?.length ? `<div class="rg-chat-data-pills">${concepts.map(concept => `<span class="rg-chat-data-pill">${escapeHtml(concept)}</span>`).join('')}</div>` : ''}
+    </div>`
+  }
+
   function showGraphEdgeDetailPanel(edgeData, sourceData, targetData) {
     const detailsTarget = getDetailsContainer()
     if (!detailsTarget) return
     selectedNodeId = null
     selectedEdge = { edgeData, sourceData, targetData }
+    dropRelatedWork()
     setInspectorCollapsed(false)
 
     const spec = EDGE_TYPE_SPECS[edgeData.type]
@@ -2071,14 +2199,10 @@ export function createResearchGraphController(deps) {
         ? t('common:researchGraph.edge.citationRef', { ref: refNum })
         : t('common:researchGraph.edge.citationGeneric')
       const methodLabel = formatCitationMatchMethod(matchMethod)
-      const relPillHtml = citRel
-        ? `<span class="rg-user-link-rel-pill" data-rel="${escapeHtml(citRel)}">${escapeHtml(formatCitationRelationLabel(citRel))}</span>`
-        : ''
-      const methodPillHtml = methodLabel
-        ? `<span class="rg-citation-method-pill">${escapeHtml(methodLabel)}</span>`
-        : ''
+      const extraPillsHtml = [methodLabel, edgeData.evaluated ? '' : relevanceLabel({}, t)].filter(Boolean)
+        .map(pill => `<span class="rg-citation-method-pill">${escapeHtml(pill)}</span>`).join('')
       citationMetaHtml = `
-        ${(relPillHtml || methodPillHtml) ? `<div class="rg-citation-pills">${relPillHtml}${methodPillHtml}</div>` : ''}
+        ${renderCitationEvaluation({ ...edgeData, relation: citRel }, extraPillsHtml)}
         ${citCtx ? `<blockquote class="rg-citation-quote">“${escapeHtml(citCtx)}”</blockquote>` : ''}
       `
     } else if (edgeData.type === 'bib_coupling') {
@@ -2093,9 +2217,6 @@ export function createResearchGraphController(deps) {
       evidenceText = edgeData.reason && edgeData.reason !== `Domain: ${domLabel}`
         ? `${baseText} · ${edgeData.reason}`
         : baseText
-      if (edgeData.verified) {
-        citationMetaHtml = `<div class="rg-citation-pills"><span class="rg-citation-method-pill">${escapeHtml(t('common:researchGraph.edge.verifiedBadge'))}</span></div>`
-      }
     } else if (edgeData.type === 'same_method') {
       const methLabel = edgeData.shared_method || (Array.isArray(edgeData.shared_methods) ? edgeData.shared_methods.join(', ') : '')
       const baseText = methLabel
@@ -2104,9 +2225,6 @@ export function createResearchGraphController(deps) {
       evidenceText = edgeData.reason && edgeData.reason !== `Method: ${methLabel}`
         ? `${baseText} · ${edgeData.reason}`
         : baseText
-      if (edgeData.verified) {
-        citationMetaHtml = `<div class="rg-citation-pills"><span class="rg-citation-method-pill">${escapeHtml(t('common:researchGraph.edge.verifiedBadge'))}</span></div>`
-      }
     } else if (edgeData.type === 'suggested_link') {
       const pct = Math.round(Number(edgeData.score || 0) * 100)
       evidenceText = edgeData.reason
@@ -2126,13 +2244,21 @@ export function createResearchGraphController(deps) {
       evidenceText = getGraphEdgeTypeLabel(edgeData.type)
     }
 
+    const isDismissableAutoEdge =
+      bothPapers && (edgeData.type === 'same_domain' || edgeData.type === 'same_method' || edgeData.type === 'bib_coupling')
+
+    if (isDismissableAutoEdge) {
+      const pills = [
+        edgeData.verified ? t('common:researchGraph.edge.verifiedBadge') : '',
+        relevanceLabel({ score: paperEdgeStrength(edgeData) }, t),
+      ].filter(Boolean)
+      citationMetaHtml = `<div class="rg-citation-pills">${pills.map(pill => `<span class="rg-citation-method-pill">${escapeHtml(pill)}</span>`).join('')}</div>`
+    }
+
     const suggestedTerms = [
       ...(Array.isArray(edgeData.shared_concepts) ? edgeData.shared_concepts : []),
       ...(Array.isArray(edgeData.shared_terms) ? edgeData.shared_terms : []),
     ].slice(0, 6)
-
-    const isDismissableAutoEdge =
-      bothPapers && (edgeData.type === 'same_domain' || edgeData.type === 'same_method' || edgeData.type === 'bib_coupling')
 
     const userLinkEditorHtml = isUserLink
       ? `
@@ -2221,6 +2347,11 @@ export function createResearchGraphController(deps) {
         </div>
       ` : ''}
     `
+
+    const edgeLang = edgeData.target_lang || edgeData.language || sourceData?.target_lang || getTranslationOptions().targetLang
+    detailsTarget.querySelectorAll('.rg-citation-evaluation .rg-detail-summary-text, .rg-citation-evaluation .rg-chat-data-pills').forEach(el => {
+      applyLanguageAttributes(el, edgeLang)
+    })
 
     $('rg-edge-compare-btn')?.addEventListener('click', () => {
       launchCompareByDocIds([sourceData.doc_id, targetData.doc_id])
@@ -2358,6 +2489,7 @@ export function createResearchGraphController(deps) {
     selectedNodeId = nodeData.id || null
     selectedEdge = null
     lastPathResult = null
+    dropRelatedWork()
     if (!suppressHistoryPush && nodeData.id && !nodeData.isGhost) {
       const updated = pushNavHistory(navHistory, navIndex, nodeData.id)
       navHistory = updated.history
@@ -2372,16 +2504,24 @@ export function createResearchGraphController(deps) {
 
     if (nodeData.type === 'recommendation') {
       const linkedPapers = (neighborNodes || []).filter(n => n.type === 'paper')
-      const metaLine = [nodeData.venue, nodeData.year].filter(Boolean).join(' · ')
+      const metaLine = [nodeData.refKey && nodeData.authors, nodeData.venue, nodeData.year].filter(Boolean).join(' · ')
       detailsTarget.innerHTML = `
         ${navBarHtml}
         ${renderDetailHeader(nodeData)}
         ${metaLine ? `<p class="rg-detail-subtitle">${escapeHtml(metaLine)}</p>` : ''}
-        ${nodeData.reason ? `<div class="rg-detail-section"><div class="rg-detail-summary-text">${formatTranslationHtml(nodeData.reason)}</div></div>` : ''}
+        ${nodeData.refKey ? `<div class="rg-detail-section">${renderCitationEvaluation(nodeData)}</div>`
+          : nodeData.reason ? `<div class="rg-detail-section"><div class="rg-detail-summary-text">${formatTranslationHtml(nodeData.reason)}</div></div>` : ''}
+        ${nodeData.refKey && !nodeData.url ? `
+          <div class="rg-detail-section">
+            <button type="button" id="rg-ref-resolve-btn" class="rg-detail-open-btn rg-detail-wide-btn">${icon('search', 13)}<span>${escapeHtml(t('viewer:referenceRanking.resolve'))}</span></button>
+            <p id="rg-ref-resolve-status" class="rg-detail-empty" role="status"></p>
+            <a href="${escapeHtml(buildScholarSearchUrl(nodeData.label))}" target="_blank" rel="noopener noreferrer" class="rg-link-subtle-btn">${icon('externalLink', 12)}<span>Scholar</span></a>
+          </div>
+        ` : ''}
         ${nodeData.url ? `
           <div class="rg-detail-section" style="display:flex;flex-direction:column;gap:8px">
             <button type="button" id="rg-rec-import-btn" class="rg-detail-primary-btn">${icon('upload', 13)}<span>${escapeHtml(t('common:researchGraph.actions.importUrl'))}</span></button>
-            <a href="${escapeHtml(nodeData.url)}" target="_blank" rel="noopener noreferrer" class="rg-detail-open-btn" style="text-decoration:none">${icon('externalLink', 13)}<span>${escapeHtml(t('common:researchGraph.actions.openExternal'))}</span></a>
+            <a href="${escapeHtml(nodeData.url)}" target="_blank" rel="noopener noreferrer" class="rg-detail-open-btn" style="text-decoration:none;flex:none">${icon('externalLink', 13)}<span>${escapeHtml(t('common:researchGraph.actions.openExternal'))}</span></a>
           </div>
         ` : ''}
         <div class="rg-detail-section">
@@ -2389,6 +2529,29 @@ export function createResearchGraphController(deps) {
           ${renderRelatedNodesList(linkedPapers, '')}
         </div>
       `
+      const recLang = nodeData.target_lang || nodeData.language || getTranslationOptions().targetLang
+      detailsTarget.querySelectorAll('.rg-citation-evaluation .rg-detail-summary-text, .rg-citation-evaluation .rg-chat-data-pills, .rg-detail-summary-text').forEach(el => {
+        applyLanguageAttributes(el, recLang)
+      })
+      $('rg-ref-resolve-btn')?.addEventListener('click', async event => {
+        const button = event.currentTarget
+        const status = $('rg-ref-resolve-status')
+        if (button.getAttribute('aria-disabled') === 'true') return
+        button.setAttribute('aria-disabled', 'true')
+        status.textContent = t('viewer:referenceRanking.resolving')
+        const result = await resolveLibraryReference(nodeData.sourceDocId, nodeData.refKey).catch(() => null)
+        button.setAttribute('aria-disabled', 'false')
+        if (!result?.url) {
+          status.textContent = t('viewer:referenceRanking.resolveNone')
+          return
+        }
+        // Also on the list the canvas is filled from, so the address survives a redraw.
+        for (const node of [nodeData, relatedWork?.nodes.find(node => node.id === nodeData.id)]) if (node) node.url = result.url
+        if (selectedNodeId !== nodeData.id) return
+        const hadFocus = button === document.activeElement
+        showGraphDetailPanel(nodeData, neighborNodes, connectedEdges)
+        if (hadFocus) $('rg-rec-import-btn')?.focus()
+      })
       $('rg-rec-import-btn')?.addEventListener('click', async () => {
         const btn = $('rg-rec-import-btn')
         if (!btn || !nodeData.url) return
@@ -2414,7 +2577,7 @@ export function createResearchGraphController(deps) {
     }
 
     if (nodeData.type === 'paper') {
-      const relations = categorizePaperRelations(nodeData.id, neighborNodes, connectedEdges)
+      const relations = categorizePaperRelations(nodeData.id, neighborNodes, connectedEdges.filter(edge => !edge.isGhost))
       const unreadPrereqs = relations.cites.map(r => r.node).filter(n => n && !n.isRead && !n.read)
       const recentMemos = Array.isArray(nodeData.recent_memos) ? nodeData.recent_memos : []
 
@@ -2492,10 +2655,10 @@ export function createResearchGraphController(deps) {
         : ''
 
       const citesHtml = relations.cites.length
-        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.cites', { count: relations.cites.length }))}</h5>${renderRelatedNodesList(relations.cites.map(r => ({ node: r.node, badge: [r.relation && r.relation !== 'background' ? formatCitationRelationLabel(r.relation) : null, r.refNum != null ? `[${r.refNum}]` : null].filter(Boolean).join(' ') || null })))}</div>`
+        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.cites', { count: relations.cites.length }))}</h5>${renderRelatedNodesList(relations.cites.map(r => ({ node: r.node, badge: [r.relation && r.relation !== 'background' ? relationLabel(r.relation, t) : null, r.refNum != null ? `[${r.refNum}]` : null].filter(Boolean).join(' ') || null })))}</div>`
         : ''
       const citedByHtml = relations.citedBy.length
-        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.citedBy', { count: relations.citedBy.length }))}</h5>${renderRelatedNodesList(relations.citedBy.map(r => ({ node: r.node, badge: [r.relation && r.relation !== 'background' ? formatCitationRelationLabel(r.relation) : null, r.refNum != null ? `[${r.refNum}]` : null].filter(Boolean).join(' ') || null })))}</div>`
+        ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.citedBy', { count: relations.citedBy.length }))}</h5>${renderRelatedNodesList(relations.citedBy.map(r => ({ node: r.node, badge: [r.relation && r.relation !== 'background' ? relationLabel(r.relation, t) : null, r.refNum != null ? `[${r.refNum}]` : null].filter(Boolean).join(' ') || null })))}</div>`
         : ''
       const bibCouplingHtml = relations.bibCoupling.length
         ? `<div class="rg-detail-section"><h5 class="rg-detail-section-title">${escapeHtml(t('common:researchGraph.relation.bibCoupling', { count: relations.bibCoupling.length }))}</h5>${renderRelatedNodesList(relations.bibCoupling.map(r => ({ node: r.node, badge: r.sharedRefCount ? `${r.sharedRefCount} refs` : null })))}</div>`
@@ -2534,11 +2697,12 @@ export function createResearchGraphController(deps) {
           <button type="button" id="rg-fav-paper-btn" class="rg-detail-icon-btn" title="${escapeHtml(t('common:researchGraph.legend.statusFavorite'))}" aria-label="${escapeHtml(t('common:researchGraph.legend.statusFavorite'))}">${icon('star', 15)}</button>
         </div>
         <button type="button" id="rg-paper-whiteboard-btn" class="rg-detail-open-btn rg-detail-wide-btn">${icon('whiteboard', 13)}<span>${escapeHtml(t('common:researchGraph.actions.openWhiteboard'))}</span></button>
+        <div id="rg-related-work" class="rg-detail-section"></div>
         ${renderMyActivityCard(nodeData)}
         ${prereqCalloutHtml}
         <div class="rg-detail-section">
           <div id="rg-detail-summary-text" class="rg-detail-summary-text">
-            ${nodeData.summary ? formatTranslationHtml(nodeData.summary) : `<p class="rg-detail-loading">${escapeHtml(t('common:status.loading'))}</p>`}
+            ${nodeData.summary ? formatTranslationHtml(nodeData.summary) : skeletonLines(t('common:status.loading'))}
           </div>
         </div>
         ${userLinksHtml}
@@ -2565,6 +2729,10 @@ export function createResearchGraphController(deps) {
         </div>
       `
       bindFocusControls(nodeData)
+      renderRelatedWork(nodeData)
+      if (nodeData.summary) {
+        applyLanguageAttributes($('rg-detail-summary-text'), nodeData.target_lang || getTranslationOptions().targetLang)
+      }
       $('rg-fav-paper-btn')?.classList.toggle('active', isFavoriteDoc(nodeData.doc_id))
       $('rg-fav-paper-btn')?.addEventListener('click', () => {
         const nowFav = toggleFavoriteDoc(nodeData.doc_id)
@@ -2615,9 +2783,12 @@ export function createResearchGraphController(deps) {
             const primer = await fetchPrimer(nodeData.doc_id, targetLang)
             if (selectedNodeId !== nodeData.id) return
             const text = adaptiveBriefingSummary(primer) || primer.hook || primer.feynman || primer.lineage || ''
-            summaryEl.innerHTML = text
-              ? formatTranslationHtml(text)
-              : `<p class="rg-detail-empty">—</p>`
+            if (text) {
+              summaryEl.innerHTML = formatTranslationHtml(text)
+              applyLanguageAttributes(summaryEl, primer?.target_lang || targetLang)
+            } else {
+              summaryEl.innerHTML = `<p class="rg-detail-empty">—</p>`
+            }
           } catch {
             if (selectedNodeId === nodeData.id) {
               summaryEl.innerHTML = `<p class="rg-detail-empty">—</p>`
@@ -2731,7 +2902,7 @@ export function createResearchGraphController(deps) {
       questionsBtn.addEventListener('click', async () => {
         const listEl = $('kg-related-questions-list')
         if (!listEl) return
-        listEl.innerHTML = `<p class="rg-detail-loading">${escapeHtml(t('common:status.loading'))}</p>`
+        listEl.innerHTML = skeletonLines(t('common:status.loading'), ['88%', '72%', '80%'])
         try {
           const { questions } = await fetchGraphNodeQuestions(nodeData.id)
           listEl.innerHTML = renderRelatedQuestionsList(questions, nodeData.type === 'paper' ? nodeData.doc_id : null)
@@ -3354,6 +3525,7 @@ export function createResearchGraphController(deps) {
     navIndex = -1
     selectedNodeId = null
     selectedEdge = null
+    relatedWork = null
     multiSelectedPapers = []
     searchMatchIds = []
     searchMatchIndex = -1
@@ -3414,6 +3586,7 @@ export function createResearchGraphController(deps) {
         onSelectionLost: () => {
           selectedNodeId = null
           selectedEdge = null
+          dropRelatedWork()
           localGraphActive = false
           graphEngine?.setLocalGraph?.({ active: false, centerId: null })
           updateCanvasBanner()
@@ -3430,6 +3603,7 @@ export function createResearchGraphController(deps) {
         onCanvasClear: () => {
           selectedNodeId = null
           selectedEdge = null
+          dropRelatedWork()
           localGraphActive = false
           lastPathResult = null
           searchMatchIndex = -1

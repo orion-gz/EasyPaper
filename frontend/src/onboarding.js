@@ -4,12 +4,13 @@ import { getLocale, t } from './i18n.js'
 import { desktopServerUrl, isRemoteDesktop, openSettings } from './desktopConnection.js'
 import { getSystemSettingsAPI, fetchCliAvailability, getOllamaStatusAPI,
   streamInstallOllamaAPI, streamInstallClaudeCodeAPI, streamInstallCodexAPI, streamInstallAntigravityAPI,
-  streamPullModelAPI, patchWorkspaceSettingsAPI } from './api.js'
+  streamPullModelAPI, patchWorkspaceSettingsAPI, saveSystemSettingsAPI } from './api.js'
 import './styles/onboarding-guide.css'
 
 const installers = { ollama: streamInstallOllamaAPI, claude_code: streamInstallClaudeCodeAPI,
   codex: streamInstallCodexAPI, antigravity: streamInstallAntigravityAPI }
 const names = { ollama: 'Ollama', vllm: 'vLLM', claude_code: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
+const apiProviders = ['gemini', 'claude', 'openai']
 const commands = { claude_code: 'claude auth login', codex: 'codex login', antigravity: 'agy' }
 const messages = {
   location: () => t('onboarding:location'),
@@ -31,14 +32,16 @@ const messages = {
   endpoint: () => t('onboarding:endpoint'),
   url: () => t('onboarding:url'),
   key: () => t('onboarding:key'),
+  apiKey: () => t('onboarding:apiKey'),
   check: () => t('onboarding:check'),
   model: () => t('onboarding:model'),
   empty: () => t('onboarding:empty'),
   download: () => t('onboarding:download'),
+  apiKeySave: () => t('onboarding:apiKeySave'),
   sample: () => t('onboarding:sample'),
   save: () => t('onboarding:save'),
   ready: () => t('onboarding:ready'),
-  open: () => t('onboarding:open'),
+  tour: () => t('onboarding:tour'),
   login: () => t('onboarding:login'),
   working: () => t('onboarding:working'),
   teamUrl: () => t('onboarding:teamUrl'),
@@ -59,15 +62,19 @@ async function request(path, body, method = 'POST') {
   return data
 }
 
+// Model labels such as "Fable · Low" repeat across versions; the version is only in the group name.
+const modelLabel = ({ label: name, group }) =>
+  !group || name.startsWith(group) ? name : `${group} · ${name.split(' · ').at(-1)}`
+
 export function createOnboarding({ openOverlayModal, closeOverlayModal, providerConfig,
-  viewerTransPicker, settingTransPicker, onWorkspaceSelected }) {
+  refreshSystemSettings, showFeatureTour, onWorkspaceSelected }) {
   const $ = id => document.getElementById(id)
   const modal = $('onboarding-modal'), guide = $('onboarding-guide'), purpose = $('onboarding-purpose')
   const fields = $('onboarding-fields'), feedback = $('onboarding-feedback'), action = $('onboarding-action')
-  const back = $('onboarding-back-btn'), details = $('onboarding-details')
+  const back = $('onboarding-back-btn'), openDocument = $('onboarding-open-btn'), details = $('onboarding-details')
   let step = '', selectedPurpose, provider = 'ollama', remoteEngine = 'ollama'
   let sys, available = {}, remoteModels = [], server, savedId, model, verified, busy = false
-  let address = '', key = '', teamUrl = '', gpuModel = '', gpuModels = [], history = []
+  let address = '', key = '', apiKey = '', chatModel = null, teamUrl = '', gpuModel = '', gpuModels = [], history = []
 
   function close() {
     localStorage.setItem('easypaper_onboarding_seen', '1')
@@ -168,13 +175,15 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
   async function chooseTool(id) {
     provider = id
     server = savedId = model = null
+    apiKey = ''
     if (id === 'vllm') {
       const job = await request('settings/vllm')
       gpuModels = job.models
       gpuModel = job.model || gpuModels[0]
       go('gpu')
       if (['starting', 'installing', 'ready'].includes(job.status)) await watchGpu(job)
-    } else if (available[id] || !installers[id]) await prepareModels()
+    } else if (apiProviders.includes(id)) go('apiKey')
+    else if (available[id]) await prepareModels()
     else go('install')
   }
   async function prepareModels() {
@@ -229,9 +238,10 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
       const result = await request('inference/servers', { ...server, models: remoteModels, model })
       savedId = result.id
     }
-    await request('settings/translation-model', { provider, model, server_id: savedId || '' }, 'PUT')
-    viewerTransPicker.setValue(provider, model)
-    settingTransPicker.setValue(provider, model)
+    const saved = await request('settings/translation-model', { provider, model, server_id: savedId || '' }, 'PUT')
+    // Chat never uses a model server, even if the model there has the same name.
+    chatModel = { name: saved.chat_model, shared: !server && saved.chat_provider === provider && saved.chat_model === model }
+    await refreshSystemSettings()
     key = ''
     server = null
     go('ready')
@@ -259,14 +269,18 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
     details.hidden = true
     setAction('', null)
     back.hidden = !history.length || next === 'ready'
+    openDocument.hidden = next !== 'ready'
     const titles = { login: 'login', tools: 'tools', install: 'install', gpu: 'gpu', service: 'service', endpoint: 'endpoint',
       location: 'location', team: 'team', model: 'model', ready: 'ready' }
+    const providerName = providerConfig.find(p => p.id === provider)?.label || provider
     const heading = $('onboarding-question')
-    heading.textContent = next === 'install' ? names[provider] : label(titles[next])
+    heading.textContent = next === 'install' ? names[provider]
+      : next === 'apiKey' ? t('onboarding:apiKeyTitle', { provider: providerName }) : label(titles[next])
     requestAnimationFrame(() => (preserveActionFocus && !action.hidden ? action : heading).focus())
     if (next === 'location') {
       for (const id of ['local', 'remote', 'team']) card(label(id), label(id + 'Help'), async () => {
         server = savedId = model = verified = null
+        chatModel = null
         if (id === 'local') {
           sys = await getSystemSettingsAPI()
           if (sys.read_only || sys.assigned_translation_model) { model = sys.trans_model; go('ready'); return }
@@ -278,9 +292,26 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
     } else if (next === 'tools') {
       for (const [id, name] of Object.entries(names)) card(name, available[id] ? label('installed') :
         label(id === 'ollama' ? 'localOllama' : id === 'vllm' ? 'gpu' : 'cliHelp'), () => chooseTool(id))
-      for (const cfg of providerConfig.filter(p => sys.api_keys?.[p.id]?.configured)) card(cfg.label || cfg.id, '', () => chooseTool(cfg.id))
+      for (const cfg of providerConfig.filter(p => apiProviders.includes(p.id))) {
+        card(cfg.label, sys.api_keys?.[cfg.id]?.configured ? t('onboarding:apiKeySaved') : t('onboarding:apiKeyHelp'), () => chooseTool(cfg.id))
+      }
     } else if (next === 'install') {
       setAction('install', async () => { await stream(installers[provider]); await detect(); await prepareModels() })
+    } else if (next === 'apiKey') {
+      const configured = sys.api_keys?.[provider]?.configured
+      const field = input('apiKey', 'password', apiKey, value => { apiKey = value })
+      field.autocomplete = 'off'
+      if (configured) fields.append(node('p', t('onboarding:apiKeyKeep')))
+      setAction('apiKeySave', async () => {
+        const value = apiKey.trim()
+        if (!value && !configured) { field.focus(); throw new Error(t('onboarding:apiKeyMissing')) }
+        if (value) {
+          await saveSystemSettingsAPI({ [`${provider}_api_key`]: value })
+          apiKey = ''
+          sys = await getSystemSettingsAPI()
+        }
+        go('model')
+      })
     } else if (next === 'login') {
       fields.append(node('code', commands[provider]))
       setAction('retry', async () => {
@@ -320,7 +351,7 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
       if (server?.credentials.api_key && !server.save_credentials) fields.append(node('p', t('onboarding:sessionKey')))
       fields.append(node('blockquote', getLocale() === 'en' ? t('onboarding:sampleKo') : t('onboarding:sampleEn')))
       if (provider === 'antigravity') fields.append(node('p', label('login') + ' ' + commands[provider]))
-      select(names[server?.engine || provider] || provider, options.map(m => typeof m === 'string' ? [m, m] : [m.value, m.label]), model, value => {
+      select(names[server?.engine || provider] || providerName, options.map(m => typeof m === 'string' ? [m, m] : [m.value, modelLabel(m)]), model, value => {
         if (model !== value) verified = null
         model = value
         if (model) setAction(verified ? 'save' : 'sample', verified ? save : preview)
@@ -329,9 +360,7 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
       if (!options.length) feedback.textContent = label('empty')
       if (!server && provider === 'ollama') {
         let download
-        select(label('download'), [['llama3.1:8b', 'Llama 3.1 8B · ≈4.9 GB'], ['gemma4:e4b', 'Gemma 4 E4B'], ['qwen3.5:9b', 'Qwen 3.5 9B'],
-          ['gemma4:12b', 'Gemma 4 12B'], ['qwen3.6:27b', 'Qwen 3.6 27B'], ['mistral-small3.2:24b', 'Mistral Small 3.2 24B'],
-          ['phi4-reasoning:14b', 'Phi-4 Reasoning 14B'], ['deepseek-r1:8b', 'DeepSeek R1 8B']], '', value => { download = value })
+        select(label('download'), cfg.models.filter(m => m.value !== 'custom_input').map(m => [m.value, m.label]), '', value => { download = value })
         const downloadButton = node('button', label('download'))
         downloadButton.type = 'button'
         downloadButton.className = 'btn btn-secondary'
@@ -346,10 +375,12 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
       }
     } else if (next === 'ready') {
       fields.append(node('p', model || ''))
-      setAction('open', () => { close(); $('file-input').click() })
+      if (chatModel) fields.append(node('p', chatModel.shared ? t('onboarding:readyShared') : t('onboarding:readyChat', { model: chatModel.name })))
+      setAction('tour', () => { close(); return showFeatureTour() })
     }
   }
   back.onclick = () => { verified = null; render(history.pop() || 'location') }
+  openDocument.onclick = () => { close(); $('file-input').click() }
   $('onboarding-close-btn').onclick = $('onboarding-skip-btn').onclick = close
   const purposeNext = $('onboarding-purpose-next-btn')
   const purposeRadios = Array.from(purpose.querySelectorAll('[data-purpose-mode]'))
@@ -404,7 +435,8 @@ export function createOnboarding({ openOverlayModal, closeOverlayModal, provider
     openOverlayModal(modal)
     if (busy) return
     server = savedId = verified = null
-    key = ''
+    key = apiKey = ''
+    chatModel = null
     const hasSelectedPurpose = Boolean(localStorage.getItem(WORKSPACE_PURPOSE_SELECTED_KEY))
     history = !restart && hasSelectedPurpose ? ['purpose'] : []
     const initial = !restart && hasSelectedPurpose ? 'location' : 'purpose'

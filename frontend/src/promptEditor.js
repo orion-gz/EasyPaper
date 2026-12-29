@@ -45,7 +45,7 @@ export function createPromptEditor(root, t, save, options) {
     missing: () => t('settings:prompt.missing'),
   }
   const label = key => labels[key]()
-  let base, draft, saved, editing = -1, revision = 0
+  let base, draft, saved, savedDraft, editing = -1, revision = 0
   const button = (parent, title, click, pressed) => {
     const node = document.createElement('button')
     node.type = 'button'
@@ -161,7 +161,10 @@ export function createPromptEditor(root, t, save, options) {
     const payload = { translation_prompt_template: template(), translation_prompt_editor: JSON.stringify(draft) }
     root.disabled = true
     try {
-      if (await save(payload)) saved = JSON.stringify(Object.values(payload))
+      if (await save(payload)) {
+        saved = JSON.stringify(Object.values(payload))
+        savedDraft = payload.translation_prompt_editor
+      }
     } finally {
       root.disabled = false
     }
@@ -174,6 +177,7 @@ export function createPromptEditor(root, t, save, options) {
     if (previewVisible) el('preview').click()
   })
   return {
+    dirty: () => !!draft && (JSON.stringify(draft) !== savedDraft || !!el('input').value),
     load(sys) {
       const actual = sys.translation_prompt_template || sys.default_prompt_template
       const signature = JSON.stringify([actual, sys.translation_prompt_editor || ''])
@@ -190,6 +194,7 @@ export function createPromptEditor(root, t, save, options) {
         draft = { mode: actual === base ? 'simple' : 'advanced', advanced: actual === base ? null : actual,
           selected: [], custom: [] }
       }
+      savedDraft = JSON.stringify(draft)
       resetInput()
       render()
     }

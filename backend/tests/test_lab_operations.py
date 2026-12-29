@@ -406,3 +406,68 @@ def test_explicit_git_revision_cannot_be_an_option(tmp_path, monkeypatch):
     with pytest.raises(ops.OperationError, match='Git commit'):
         updates.prepare_source(SimpleNamespace(project=tmp_path, ref='--upload-pack=evil'), tmp_path)
     assert calls == []
+
+
+SSH_CODE_ARGS = ['connection-code', '--deployment', 'docker', '--method', 'ssh', '--model', 'qwen3:4b',
+                 '--ssh-host', '192.168.1.100', '--ssh-user', 'researcher']
+
+
+def decode_code(line):
+    import base64
+    body = line.removeprefix('easypaper-lab:v1:')
+    return json.loads(base64.urlsafe_b64decode(body + '=' * (-len(body) % 4)))
+
+
+def test_connection_code_ssh_round_trip(monkeypatch):
+    monkeypatch.setattr(ops, 'check_app', lambda: None)
+    line = ops.connection_code(ops.parser().parse_args(SSH_CODE_ARGS))
+    assert line.startswith('easypaper-lab:v1:')
+    assert '=' not in line and '\n' not in line
+    assert decode_code(line) == {'deployment': 'docker', 'method': 'ssh', 'model': 'qwen3:4b',
+                                 'host': '192.168.1.100', 'user': 'researcher', 'port': '22'}
+
+
+def test_connection_code_https_fields(monkeypatch):
+    monkeypatch.setattr(ops, 'check_app', lambda: None)
+    args = ops.parser().parse_args(['connection-code', '--deployment', 'systemd', '--method', 'https',
+                                    '--model', 'qwen3:4b', '--domain', 'Lab.Example.com'])
+    assert decode_code(ops.connection_code(args)) == {'deployment': 'systemd', 'method': 'https',
+                                                      'model': 'qwen3:4b', 'domain': 'lab.example.com'}
+
+
+def test_connection_code_runs_without_root(monkeypatch, capsys):
+    def refuse(*args, **kwargs):
+        raise ops.OperationError('needs root')
+    monkeypatch.setattr(ops, 'require_host', refuse)
+    monkeypatch.setattr(ops, 'operation_lock', refuse)
+    monkeypatch.setattr(ops, 'check_app', lambda: None)
+    assert ops.main(SSH_CODE_ARGS) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1 and lines[0].startswith('easypaper-lab:v1:')
+
+
+def test_connection_code_requires_running_app(monkeypatch, capsys):
+    def offline():
+        raise OSError('connection refused')
+    monkeypatch.setattr(ops, 'check_app', offline)
+    assert ops.main(SSH_CODE_ARGS) == 1
+    assert 'easypaper-lab:' not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('extra', [
+    ['--ssh-host', 'researcher@host'], ['--ssh-port', '0'], ['--ssh-port', '70000'], ['--model', 'a b'],
+    ['--ssh-user', '-oProxyCommand=x'],
+])
+def test_connection_code_rejects_bad_values(extra):
+    with pytest.raises(SystemExit):
+        ops.parser().parse_args(SSH_CODE_ARGS + extra)
+
+
+@pytest.mark.parametrize('args', [
+    ['connection-code', '--deployment', 'docker', '--method', 'ssh', '--model', 'qwen3:4b', '--ssh-user', 'u'],
+    ['connection-code', '--deployment', 'docker', '--method', 'ssh', '--model', 'qwen3:4b', '--ssh-host', 'h'],
+    ['connection-code', '--deployment', 'docker', '--method', 'https', '--model', 'qwen3:4b'],
+])
+def test_connection_code_requires_fields_for_its_method(monkeypatch, args):
+    monkeypatch.setattr(ops, 'check_app', lambda: None)
+    assert ops.main(args) == 1

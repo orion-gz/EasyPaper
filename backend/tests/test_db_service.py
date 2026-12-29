@@ -159,6 +159,62 @@ def test_update_user_credentials_propagates_username_to_user_data(isolated_dirs)
             ).fetchone()[0] == 0
 
 
+def test_renaming_the_account_keeps_chats_and_whiteboards(isolated_dirs):
+    """아이디를 바꾸면 AI 대화, 논문 묶음 이름, 화이트보드가 사라지던 문제의 회귀 테스트."""
+    from services import conversations, whiteboards
+    db = isolated_dirs["db"]
+    db.db_save_document("doc-1", "admin", "p1.pdf", "/x", 1, {})
+    board = whiteboards.create_whiteboard("admin", "보드")["id"]
+    created = {
+        conversations.create_conversation("admin", kind, target, "질문")["id"]
+        for kind, target in (("document", "doc-1"), ("whiteboard", board), ("library", "research"))
+    }
+    conversations.update_paper_group("admin", "doc-1", title="먼저 읽을 것")
+
+    assert db.update_user_credentials("admin", "newname", "newhash:abcd") is True
+
+    chats = conversations.list_conversations("newname")
+    assert {chat["id"] for chat in chats} == created
+    assert conversations.paper_groups("newname", chats)["doc-1"]["name"] == "먼저 읽을 것"
+    assert [item["id"] for item in whiteboards.list_whiteboards("newname")] == [board]
+    assert conversations.list_conversations("admin") == []
+    assert whiteboards.list_whiteboards("admin") == []
+
+
+def test_renaming_back_shows_chats_left_under_the_earlier_name(isolated_dirs):
+    """예전 버전에서 아이디를 바꾼 사람의 대화는 옛 아이디에 남아 있다. 그 아이디로 되돌리면 다시 보인다.
+    같은 논문의 묶음이 양쪽에 있으면 지금 쓰던 것이 남는다."""
+    from services import conversations
+    db = isolated_dirs["db"]
+    db.db_save_document("doc-1", "admin", "p1.pdf", "/x", 1, {})
+    left = conversations.create_conversation("earlier", "document", "doc-1", "예전 질문")["id"]
+    with db.get_db() as conn:
+        conn.execute("INSERT INTO chat_paper_groups (username, doc_id, title) VALUES ('earlier', 'doc-1', '예전 이름')")
+    current = conversations.create_conversation("admin", "document", "doc-1", "지금 질문")["id"]
+    conversations.update_paper_group("admin", "doc-1", title="지금 이름")
+
+    assert db.update_user_credentials("admin", "earlier", "newhash:abcd") is True
+
+    chats = conversations.list_conversations("earlier")
+    assert {chat["id"] for chat in chats} == {left, current}
+    assert conversations.paper_groups("earlier", chats)["doc-1"]["name"] == "지금 이름"
+
+
+def test_renaming_to_another_accounts_name_changes_nothing(isolated_dirs):
+    """이미 있는 계정의 아이디로는 바꿀 수 없고, 두 계정의 데이터도 그대로다."""
+    from services import conversations
+    db = isolated_dirs["db"]
+    db.create_user("bob", "hash")
+    mine = conversations.create_conversation("admin", "library", "research", "내 질문")["id"]
+    theirs = conversations.create_conversation("bob", "library", "research", "다른 사람 질문")["id"]
+
+    assert db.update_user_credentials("admin", "bob", "newhash:abcd") is False
+
+    assert [chat["id"] for chat in conversations.list_conversations("admin")] == [mine]
+    assert [chat["id"] for chat in conversations.list_conversations("bob")] == [theirs]
+    assert db.get_user("bob")["password_hash"] == "hash"
+
+
 def test_update_user_credentials_same_username_is_noop_for_documents(isolated_dirs):
     """비밀번호만 바꾸고 아이디는 그대로인 경우, 불필요한 UPDATE가 안전하게 스킵된다."""
     db = isolated_dirs["db"]
@@ -352,3 +408,58 @@ def test_backfill_document_title_preserves_metadata_and_snapshot(
             "SELECT doc_title FROM reading_time WHERE doc_id = ?", ("paper-title",),
         ).fetchone()["doc_title"]
     assert snapshot == "Extracted Research Title"
+
+
+def test_chat_ui_payload_persists_and_preserves_legacy_history_shape(isolated_dirs):
+    db = isolated_dirs["db"]
+    db.db_save_document("doc-ui", "admin", "paper.pdf", "/x", 4, {"title": "Paper"})
+    q_id = db.db_save_chat_message("doc-ui", "user", "핵심 수치를 보여줘")
+    a_id = db.db_save_chat_message("doc-ui", "assistant", "정확도는 94.2%입니다.")
+    assert q_id is not None and a_id is not None
+
+    surface = {
+        "version": "1.0",
+        "surfaceId": f"msg_{a_id}",
+        "catalogId": "https://easypaper.app/catalogs/reader-primitives/v1/catalog.json",
+        "rootId": "root",
+        "components": [{"id": "root", "type": "Metric", "label": "Accuracy", "value": "94.2%"}],
+        "dataModel": {},
+    }
+    db.db_save_chat_ui(a_id, surface)
+
+    # include_revision=False keeps legacy exact dict shape when ui_payload is absent
+    plain_history = db.db_get_chat_history("doc-ui", include_revision=False)
+    assert plain_history[0] == {"role": "user", "content": "핵심 수치를 보여줘"}
+    assert plain_history[1]["role"] == "assistant"
+    assert plain_history[1]["ui"] == surface
+
+    # include_revision=True includes `ui` on every row (None when absent)
+    rich_history = db.db_get_chat_history("doc-ui", include_revision=True)
+    assert rich_history[0]["ui"] is None
+    assert rich_history[1]["ui"] == surface
+
+
+
+def test_delete_folder_trashes_only_documents_of_the_given_mode(isolated_dirs):
+    db = isolated_dirs["db"]
+    db.db_create_folder("shared", "admin", "Shared", None, "#64748b")
+    db.db_save_document("paper", "admin", "paper.pdf", "/x", 1, {}, document_mode="research")
+    db.db_save_document("contract", "admin", "contract.pdf", "/x", 1, {}, document_mode="general", document_type="other")
+    db.db_move_documents_to_folder(["paper", "contract"], "admin", "shared")
+
+    assert db.db_delete_folder("shared", "admin", delete_papers=True, document_mode="research") is True
+
+    assert {doc["id"] for doc in db.db_list_documents("admin", only_trash=True)} == {"paper"}
+    assert {doc["id"] for doc in db.db_list_documents("admin")} == {"contract"}
+
+
+def test_delete_folder_api_passes_the_document_mode(test_client, isolated_dirs):
+    db = isolated_dirs["db"]
+    db.db_create_folder("shared", "testuser", "Shared", None, "#64748b")
+    db.db_save_document("contract", "testuser", "contract.pdf", "/x", 1, {}, document_mode="general", document_type="other")
+    db.db_move_documents_to_folder(["contract"], "testuser", "shared")
+
+    response = test_client.delete("/api/library/folders/shared", params={"delete_papers": True, "document_mode": "research"})
+
+    assert response.status_code == 200
+    assert {doc["id"] for doc in db.db_list_documents("testuser")} == {"contract"}

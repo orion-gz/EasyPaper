@@ -261,11 +261,19 @@ export function installDocumentRuntime(adapter) {
   thumbnails.hidden = true
   outline.append(thumbnails)
   outline.querySelector('.outline-title').replaceWith(outlineTabs)
+  const relatedReferences = $('related-references-panel')
+  // Related work exists for research papers only, also after the document type was changed.
+  const syncNavigation = () => {
+    const available = adapter.state.currentDocumentMode !== 'general'
+    outlineTabs.querySelector('[data-navigation=references]').hidden = !available
+    if (!available && navigation === 'references') setNavigation('outline')
+  }
   let thumbnailObserver
   function setNavigation(next) {
     navigation = next
     $('outline-content').hidden = next !== 'outline'
     thumbnails.hidden = next !== 'thumbnails'
+    relatedReferences.hidden = next !== 'references'
     outlineTabs.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.navigation === next)))
     if (next === 'thumbnails' && !thumbnails.childElementCount) {
       thumbnailObserver = new IntersectionObserver(entries => {
@@ -291,15 +299,16 @@ export function installDocumentRuntime(adapter) {
     }
     publishSnapshot()
   }
-  for (const name of ['outline', 'thumbnails']) {
+  for (const name of ['outline', 'thumbnails', 'references']) {
     const button = document.createElement('button')
     button.type = 'button'
     button.dataset.navigation = name
     button.dataset.i18n = `navigation:tabs.${name}`
-    button.textContent = { outline: t('navigation:tabs.outline'), thumbnails: t('navigation:tabs.thumbnails') }[name]
+    button.textContent = { outline: t('navigation:tabs.outline'), thumbnails: t('navigation:tabs.thumbnails'), references: t('navigation:tabs.references') }[name]
     button.addEventListener('click', () => setNavigation(name))
     outlineTabs.append(button)
   }
+  syncNavigation()
   bindSlidingIndicator(tabs, { variant: 'underline' })
   bindSlidingIndicator(outlineTabs, { variant: 'pill' })
   $('back-btn').remove()
@@ -336,9 +345,7 @@ export function installDocumentRuntime(adapter) {
   const extractIndicator = $('image-extract-indicator')
   if (extractIndicator) refreshButton.before(extractIndicator)
   const refreshResources = () => { if (active) showResources() }
-  const refreshResourceMath = () => { if (active && panel === 'notes') applyKatexToElement(list) }
   document.addEventListener('easypaper:resources-changed', refreshResources)
-  document.addEventListener('katex-ready', refreshResourceMath)
   const refreshStorage = event => { if (event.key?.includes(adapter.state.sessionId)) refreshResources() }
   window.addEventListener('storage', refreshStorage)
 
@@ -413,6 +420,7 @@ export function installDocumentRuntime(adapter) {
     const failed = Boolean(document.querySelector('.trans-error')) || ['failed', 'partial_failed', 'error'].includes(adapter.state.translationTaskStatus)
     const next = JSON.stringify({ busy, error: failed })
     if (next !== lastStatus) { lastStatus = next; notifyWorkspace('status', { busy, error: failed }) }
+    syncNavigation()
     if (active) {
       publishSnapshot()
       for (const button of thumbnails.querySelectorAll('button')) button.classList.toggle('active', Number(button.dataset.page) === adapter.state.currentPage)
@@ -540,6 +548,7 @@ export function installDocumentRuntime(adapter) {
           if (Math.abs(adapter.state.zoom - value.zoom) > 0.001) await adapter.zoom(value.zoom)
           setPanel(value.panel)
           setNavigation(value.navigation)
+          syncNavigation()
           desiredOpen = { panel: value.panelOpen, outline: false }
           sidebar.style.width = `${value.panelWidth}px`
           adapter.setPanels(desiredOpen)
@@ -577,7 +586,7 @@ export function installDocumentRuntime(adapter) {
   }
   window.__easypaperDocument = runtime
   window.addEventListener('pagehide', () => {
-    stopReturnPreferences(); readerTools.destroy(); document.removeEventListener('easypaper:resources-changed', refreshResources); document.removeEventListener('katex-ready', refreshResourceMath); window.removeEventListener('storage', refreshStorage)
+    stopReturnPreferences(); readerTools.destroy(); document.removeEventListener('easypaper:resources-changed', refreshResources); window.removeEventListener('storage', refreshStorage)
     clearInterval(statusTimer); clearTimeout(snapshotTimer); window.removeEventListener('resize', syncViewport)
     panelResize.disconnect(); panelObserver.disconnect(); thumbnailObserver?.disconnect()
   }, { once: true })

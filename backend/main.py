@@ -46,6 +46,8 @@ logger = logging.getLogger(__name__)
 from config import CORS_ORIGINS, UPLOAD_DIR, APP_HOST, APP_PORT
 
 from routers import upload, translate, chat, web_import, data_transfer
+from routers import bibliography as bibliography_router
+from routers import zotero as zotero_router
 from routers import library as library_router
 from routers import jobs as jobs_router
 from routers import auth as auth_router
@@ -60,6 +62,9 @@ from routers import chapters as chapters_router
 from routers import whiteboards as whiteboards_router
 from routers import paper2code as paper2code_router
 from routers import conversations as conversations_router
+from routers import memory as memory_router
+from routers import skills as skills_router
+from routers import writing as writing_router
 from services.auth import get_current_user
 
 @asynccontextmanager
@@ -67,8 +72,9 @@ async def lifespan(_app: FastAPI):
     """Initialize storage, then recover library work without blocking startup."""
     from services.db import init_db
     from services.usage_tracker import init_usage_table
-    from services import paper2code
+    from services import document_tasks, paper2code
 
+    document_tasks.set_shutting_down(False)
     init_db()
     init_usage_table()
     paper2code.recover_stale_projects()
@@ -99,9 +105,15 @@ async def lifespan(_app: FastAPI):
     # Uncached documents can require PDF parsing or OCR model initialization.
     # Keep the API available while restoring them in the background.
     recovery = asyncio.create_task(recover_library())
+    from services.zotero_sync import zotero_scheduler_loop
+    zotero_scheduler_task = asyncio.create_task(zotero_scheduler_loop(_app))
     try:
         yield
     finally:
+        document_tasks.set_shutting_down(True)
+        zotero_scheduler_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await zotero_scheduler_task
         from services.document_preparation import shutdown as stop_document_preparation
         await stop_document_preparation()
         await onboarding_vllm.shutdown()
@@ -134,6 +146,7 @@ if os.getenv('EASYPAPER_DESKTOP') == '1':
     desktop_connections = install_desktop_connections(
         app, os.path.join(_get_config_dir(), 'desktop-connection.json'), APP_PORT,
     )
+app.state.desktop_connections = desktop_connections
 
 @app.exception_handler(HTTPException)
 async def localized_http_exception_handler(request: Request, exc: HTTPException):
@@ -166,6 +179,9 @@ app.include_router(web_import.router, prefix="/api", dependencies=[Depends(get_c
 app.include_router(translate.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Translate"])
 app.include_router(chat.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Chat"])
 app.include_router(conversations_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Conversations"])
+app.include_router(memory_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Memory"])
+app.include_router(bibliography_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Bibliography"])
+app.include_router(zotero_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Zotero"])
 app.include_router(library_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Library"])
 app.include_router(jobs_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Jobs"])
 app.include_router(tasks_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Tasks"])
@@ -178,6 +194,8 @@ app.include_router(languages_router.router, prefix="/api", tags=["Languages"])
 app.include_router(primer_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Primer"])
 app.include_router(whiteboards_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Whiteboards"])
 app.include_router(paper2code_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Paper2Code"])
+app.include_router(skills_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Skills"])
+app.include_router(writing_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Writing"])
 
 
 

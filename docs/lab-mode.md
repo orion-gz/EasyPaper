@@ -20,6 +20,10 @@ use the lab GPU. Local mode continues to use the desktop's own data and models.
 The existing administrator is the master. Account usernames cannot change while
 Lab Mode is enabled. Disabling a member revokes their sessions and cancels tracked
 inference work; turning Lab Mode off retains data and permits only the master.
+Deleting a member removes the account, its personal settings and its Zotero
+connection. The member's documents and chats stay in the database and on disk,
+but no account can open them again: a new member with the same username starts
+with an empty library.
 Turning it back on requires members to sign in again. Reset passwords are shown
 once. These responses must not be recorded by a reverse proxy.
 
@@ -88,7 +92,7 @@ provision an account entry for each immutable ID returned by `/api/lab/users`:
   "providers": {
     "claude_code": {
       "image": "YOUR_PINNED_CLI_IMAGE",
-      "run": ["claude", "--permission-mode", "dontAsk", "--tools", "", "--output-format", "text", "--model", "{model}", "--print", "-"],
+      "run": ["python3", "/opt/easypaper/cli_stream_adapter.py", "claude_code", "{model}"],
       "login": ["claude", "auth", "login"],
       "status": ["claude", "auth", "status"],
       "logout": ["claude", "auth", "logout"]
@@ -103,8 +107,16 @@ provider image. Verify the installed CLI's commands before enabling a provider.
 Commands are operator-owned arrays, never shell strings supplied by members.
 `run` receives the prompt on stdin and must emit answer text on stdout. Providers
 using structured output need a wrapper inside the image/root filesystem to emit
-text. Add `codex` and `antigravity` profiles using verified commands for the pinned
-versions. Do not put tokens in these command arrays.
+text. Claude Code and Codex print an answer only once it is complete, so their
+profiles run `cli_stream_adapter.py`, which the build recipes install at
+`/opt/easypaper/` and which prints the answer while the CLI writes it. To get this
+on an existing installation, rebuild the images/rootfs with the recipes above (or
+copy the adapter into the rootfs) and take the two `run` commands from the
+updated `runner.example.json`; the previous commands keep working without live
+output. A wrapper may print the control character U+001E when the model starts its
+answer again: EasyPaper then drops the text before it. Add `codex` and
+`antigravity` profiles using verified commands for the pinned versions. Do not put
+tokens in these command arrays.
 
 For Docker the runner starts a read-only container with no capabilities, an
 unprivileged UID, bounded memory/processes, private temporary storage, and only
@@ -251,6 +263,31 @@ directory. Ollama, HTTPS and optional personal CLI setup remain separate steps.
 
 Both deployment templates write logs inside their writable data directories:
 `/data/logs` for Docker and `/var/lib/easypaper/logs` for systemd.
+
+### Installing with an agent CLI
+
+**Install with CLI** in Settings → Lab Mode is a shortcut for the same scripts. You
+do not need to enter anything in the app first.
+
+1. Connect to the server with SSH, then install and start an agent CLI such as
+   Claude Code, Codex or Antigravity (`agy`).
+2. Select **Copy prompt** and paste the prompt into the CLI. The agent inspects the
+   server (OS, GPU, Docker, an existing install) and asks you to choose:
+   the deployment (always, unless an install already exists), SSH tunnel or HTTPS, the model, and the SSH address your PC uses.
+   It then runs the installer, `install-inference.sh`, `install-https.sh` (HTTPS only)
+   and `diagnose.sh`. Type sudo passwords in the terminal yourself. The prompt tells
+   the agent never to ask for passwords, keys or tokens, to keep ports 8000 and 11434
+   on loopback, and to stop when a script fails. **View prompt** shows the full text.
+3. The agent finishes with `python3 deploy/lab/operations.py connection-code ...`,
+   which needs no sudo. It prints one line starting with `easypaper-lab:v1:`. Paste
+   it into the same dialog and select **Apply**. The connection guide unlocks and
+   opens with the SSH address or HTTPS domain filled in.
+
+The connection code holds only the deployment, access method, model, and the SSH
+host, user and port or the HTTPS domain. It is printed only while the app answers on
+`127.0.0.1:8000`. As with the guide, only the access method and deployment are
+remembered in the browser. After connecting, change the initial `admin / admin`
+password and continue with the Lab settings below.
 
 ### Shared Ollama setup
 

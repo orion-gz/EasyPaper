@@ -27,6 +27,10 @@ def test_empty_output_is_not_accepted_with_omission_options():
     assert error.value.document_task_error_code == 'translation_empty'
 
 
+def test_a_page_without_text_has_nothing_to_reject():
+    assert check_translation_integrity('  ', '') == []
+
+
 @pytest.mark.parametrize('ignore_table', [True, False])
 def test_page_stream_preserves_integrity_feedback(test_client, monkeypatch, ignore_table):
     from routers import translate
@@ -100,7 +104,7 @@ async def test_cli_timeout_has_safe_structured_code(monkeypatch):
         await llm_client._read_chunk_with_timeout(process, label='Antigravity CLI')
     assert process.killed
     assert generation_error_payload(error.value)['code'] == 'cli_response_timeout'
-    assert generation_error_payload(error.value)['params'] == {'seconds': 0.01}
+    assert generation_error_payload(error.value)['params'] == {'seconds': 0.01, 'provider': 'Antigravity CLI'}
 
 
 def test_raw_provider_error_is_not_exposed():

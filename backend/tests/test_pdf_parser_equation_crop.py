@@ -35,6 +35,7 @@ _find_page_equations()의 진화 과정에서 실제로 관찰된 네 가지 오
 """
 
 import fitz
+import pytest
 
 from services.pdf_parser import extract_pdf_images
 
@@ -147,10 +148,10 @@ def test_piecewise_equation_captures_all_case_lines(tmp_path):
     assert y1 - y0 > 30
 
 
-def test_false_positive_equation_number_does_not_bridge_columns(tmp_path):
-    """2단 레이아웃에서 로마 숫자로 오인식될 수 있는 괄호 약어(예: "(MI)")가
-    실제 수식이 아니더라도, 좌/우 컬럼을 가로질러 양쪽 문단을 통째로
-    삼키면 안 된다.
+def test_equation_number_does_not_bridge_columns(tmp_path):
+    """2단 레이아웃에서 오른쪽 컬럼의 수식이 좌/우 컬럼을 가로질러 왼쪽
+    문단까지 삼키면 안 되고, 로마 숫자처럼 생긴 괄호 약어(예: "(MI)")는
+    수식으로 잡히면 안 된다.
 
     insert_textbox()로 각 컬럼을 한 문단(하나의 PyMuPDF 블록에 여러 줄이
     자동 줄바꿈되어 들어감)으로 만든다 - insert_text()를 줄마다 따로
@@ -163,7 +164,9 @@ def test_false_positive_equation_number_does_not_bridge_columns(tmp_path):
         "Subsequently the simple classifier module based on fully connected "
         "layers is followed to predict the categories for EEG signals here we "
         "also devise a visualization strategy to project the class activation "
-        "mapping onto the brain topography finally we have conducted many experiments."
+        "mapping onto the brain topography finally we have conducted many experiments "
+        "on three public datasets and compared the results with those of several other "
+        "methods that were trained on the same recordings under the same conditions."
     )
     # "(MI)"로 끝나는 줄바꿈이 자연스럽게 생기도록 자동 줄바꿈에 맡긴다.
     right_text = (
@@ -173,17 +176,25 @@ def test_false_positive_equation_number_does_not_bridge_columns(tmp_path):
         "the filter bank is further embedded for frequency rhythms here."
     )
     page.insert_textbox(fitz.Rect(50, 90, 300, 200), left_text, fontsize=9)
-    page.insert_textbox(fitz.Rect(320, 90, 570, 200), right_text, fontsize=9)
+    page.insert_textbox(fitz.Rect(320, 90, 570, 160), right_text, fontsize=9)
+    page.insert_text((400, 163), "y = a x + b", fontsize=9)
+    page.insert_text((555, 163), "(3)", fontsize=9)
+    # 왼쪽 컬럼에도 같은 높이에 다른 수식이 있다.
+    page.insert_text((120, 230), "u = v + w", fontsize=9)
+    page.insert_text((400, 230), "r = s t", fontsize=9)
+    page.insert_text((555, 230), "(4)", fontsize=9)
     path = tmp_path / "two_column.pdf"
     doc.save(str(path))
     doc.close()
 
     result = extract_pdf_images(str(path))
-    entries = [r for r in result if r.get("label") == "Equation MI"]
-    assert len(entries) == 1
-    x0, _, x1, _ = _pt(entries[0], page_width=612, page_height=792)
-    # 왼쪽 컬럼(약 50~300pt)까지 번져서는 안 된다 - 오른쪽 컬럼(약 320pt~) 안에만 있어야 한다.
-    assert x0 > 300
+    assert not [r for r in result if r.get("label") == "Equation MI"]
+    for label in ("Equation 3", "Equation 4"):
+        entries = [r for r in result if r.get("label") == label]
+        assert len(entries) == 1
+        x0, _, x1, _ = _pt(entries[0], page_width=612, page_height=792)
+        # 왼쪽 컬럼(약 50~300pt)까지 번져서는 안 된다 - 오른쪽 컬럼(약 320pt~) 안에만 있어야 한다.
+        assert x0 > 300
 
 
 def test_tall_shared_line_is_not_double_claimed_by_two_equations(tmp_path):
@@ -355,3 +366,225 @@ def test_equation_body_with_subscript_like_variable_names_is_absorbed(tmp_path):
     # 번호("(1)", x=520)만 잡히면 안 된다.
     assert x0 < 210, f"수식 본문이 산문으로 오판되어 흡수되지 않음: {entries[0]}"
     assert x1 > 530
+
+
+def _equations(tmp_path, *texts, prose="The results in this section were measured on the same machine as all of the others before.", font="helv"):
+    """본문 두 줄(오른쪽 끝이 단의 끝)과 주어진 (x, y, 텍스트)로 만든 쪽의 번호 수식."""
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    right = 50 + fitz.get_text_length(prose, fontsize=11)
+    page.insert_text((50, 100), prose, fontsize=11)
+    page.insert_text((50, 700), prose, fontsize=11)
+    for x, y, text in texts:
+        x = right - fitz.get_text_length(text, fontname=font, fontsize=11) if x is None else x
+        page.insert_text((x, y), text, fontname=font, fontsize=11)
+    path = tmp_path / "labels.pdf"
+    doc.save(str(path))
+    doc.close()
+    return [r for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation")]
+
+
+def _equation_labels(*args, **options):
+    return sorted(r["label"] for r in _equations(*args, **options))
+
+
+def test_parenthesised_numbers_that_are_not_equation_numbers(tmp_path):
+    """표 칸, 본문 끝, 함수 인자·위첨자는 수식 번호가 아니다."""
+    assert _equation_labels(
+        tmp_path,
+        (60, 200, "Few-Shot (8)"), (200, 200, "14.0"), (260, 200, "67.9"),  # 표의 행 이름
+        (60, 220, "12.3 (350)"), (200, 220, "(350)"),  # 표본 수를 적은 칸
+        (None, 300, "this can be trained with very limited data and (3)"),  # 단 끝에서 끝난 본문
+        (60, 400, "p = f(1)"),  # 함수 인자
+        (60, 420, "Trainable params (M)"),
+        (60, 440, "where K = 4 was used for all of the runs and"), (400, 440, "(5)"),  # 수식이 섞인 본문
+    ) == []
+
+
+def test_numbered_equations_are_kept(tmp_path):
+    assert _equation_labels(
+        tmp_path,
+        (200, 200, "y = a x + b"), (None, 200, "(1)"),  # 단 끝에 맞춘 번호
+        (200, 300, "u = v + w (2)"),  # 한 줄로 합쳐진 번호
+        (200, 400, "p < q"), (400, 400, "(3)"),  # 단 끝이 아닌 탭 위치의 번호
+        (200, 500, "maximum"), (None, 500, "(4)"),  # 연산자 없는 수식
+    ) == ["Equation 1", "Equation 2", "Equation 3", "Equation 4"]
+
+
+@pytest.mark.parametrize("number, label", [
+    ("(1.4)", "1.4"), ("(2-1)", "2-1"), ("(A.3)", "A.3"), ("(B2)", "B2"), ("(II.3)", "II.3"), ("(3a)", "3a"), ("( 5 )", "5"),
+])
+def test_the_number_can_have_a_chapter_or_a_letter(tmp_path, number, label):
+    assert _equation_labels(tmp_path, (200, 200, "y = a x + b"), (None, 200, number)) == [f"Equation {label}"]
+
+
+@pytest.mark.parametrize("number, label", [("（３）", "3"), ("（３．２）", "3.2")])
+def test_the_number_can_be_in_full_width_letters(tmp_path, number, label):
+    assert _equation_labels(tmp_path, (200, 200, "ｙ＝ａｘ＋ｂ"), (None, 200, number), font="china-s") == [f"Equation {label}"]
+
+
+def test_the_values_of_a_table_are_not_chapter_numbers(tmp_path):
+    """오차나 t 값을 괄호에 적은 표가 단의 폭을 다 쓰면 마지막 열이 수식 번호 자리에 온다."""
+    assert _equation_labels(
+        tmp_path,
+        (60, 200, "Math > 3.32"), (300, 200, "0.18"), (None, 200, "(0.02)"),
+        (60, 220, "Reading > 3.32"), (300, 220, "0.41**"), (None, 220, "(2.15)"),
+        (300, 240, "(1.15)"), (None, 240, "(1.21)"),  # 값 아래에 적은 오차
+    ) == []
+
+
+def test_an_index_inside_a_formula_is_not_its_number(tmp_path):
+    """TeX의 위첨자 "h⁽²⁾"는 수식 조각의 끝에 오기도 한다. 아래첨자 뒤에 수식이 이어진다."""
+    assert _equation_labels(
+        tmp_path, (120, 200, "y = a + b (2)"), (165, 207, "k"), (183, 200, "+ d = 1"), (None, 200, "(20.27)"),
+    ) == ["Equation 20.27"]
+
+
+def test_the_last_piece_of_a_formula_can_lack_an_operator(tmp_path):
+    assert _equation_labels(
+        tmp_path,
+        (120, 200, "I = H + "), (None, 200, "P[s]P[r|s] log2 P[r|s] . (4.7)"),
+        (120, 220, "I = H + "), (None, 220, "which holds for (8)"),  # 문장의 끝
+        (60, 240, "ResNet"), (None, 240, "B x (9)"),  # 표의 칸
+    ) == ["Equation 4.7"]
+
+
+def test_a_formula_can_touch_its_number_at_the_end_of_the_column(tmp_path):
+    assert _equation_labels(tmp_path, (None, 200, "L = q(h) + log p(v, h) - t L(10.23)"), (None, 300, "p = q(h) + f(1)")) == ["Equation 10.23"]
+
+
+def test_a_long_formula_above_its_number_is_taken_in(tmp_path):
+    """줄을 꽉 채운 수식은 번호가 다음 줄에 찍힌다. 마지막 조각은 넓고 등호가 없다."""
+    [equation] = _equations(
+        tmp_path, (90, 200, "y = a b"), (150, 200, "+ (dd X X dd) + Tr(dd X X dd X X dd X X dd X X dd X X dd)"), (None, 216, "(3)"))
+    x0, y0, x1, y1 = _pt(equation)
+    assert x0 < 92 and y0 < 192
+
+
+def test_the_page_number_below_a_formula_is_no_part_of_it(tmp_path):
+    """아래 여백이 넓은 책은 쪽수가 _EQ_PAGE_MARGIN_EXCLUDE보다 안쪽에 있다."""
+    text = (50, 680, "The last line of a paragraph on this page.")
+    [equation] = _equations(tmp_path, text, (200, 740, "y = a x + b"), (None, 740, "(5.54)"), (261, 757, "129"))
+    assert _pt(equation)[3] < 750
+    # 분모는 수식의 일부다.
+    [equation] = _equations(tmp_path, text, (200, 740, "y = a x +"), (252, 732, "b"), (252, 747, "2"), (None, 740, "(5.54)"))
+    assert _pt(equation)[3] > 749
+
+
+def test_page_without_text_lines_needs_a_formula_beside_the_number(tmp_path):
+    """낱말마다 줄이 따로인 PDF에는 단의 끝을 알려 줄 본문 줄이 없다."""
+    words = [(72, 100, "Desideratum"), (160, 100, "(I)"), (200, 100, "Degrees"), (270, 100, "of"), (310, 100, "Plausibility")]
+    assert _equation_labels(tmp_path, *words, (200, 200, "y = a x + b"), (480, 200, "(1)"), prose="") == ["Equation 1"]
+
+
+KOREAN = "제안한 방법은 기존 방법보다 적은 자료를 이용하여 영상을 학습하고 분류한다. "
+
+
+@pytest.mark.parametrize("script,prose,font", [
+    (False, "The energy that every operation of the whole network takes is estimated from the values given above.", "helv"),
+    (True, "The energy that every operation of the whole network takes is estimated from the values given above.", "helv"),
+    (False, KOREAN, "korea"),
+])  # 첨자 "x_i^e"는 본문 한 행을 두 줄로 나눈다.
+def test_full_width_text_around_a_number_means_one_column(tmp_path, script, prose, font):
+    """나란히 놓인 두 캡션 때문에 2단으로 잘못 본 쪽에서 번호만 잡히면 안 된다."""
+    doc = fitz.open()
+    page = doc.new_page(width=612, height=792)
+    caption = "Trade-offs between the energy use and the accuracy of all models that were trained for this comparison. " * 3
+    page.insert_textbox(fitz.Rect(108, 400, 296, 520), caption, fontsize=9)
+    page.insert_textbox(fitz.Rect(318, 400, 504, 520), caption, fontsize=9)
+    right = 108 + fitz.get_text_length(prose, font, 9)
+    first, second = prose[:48], prose[48:]
+    middle = 108 + fitz.get_text_length(first, fontsize=9)
+    for y in (180, 260, 340):
+        page.insert_text((108, y), first if script else prose, fontsize=9, fontname=font)
+        if script:
+            page.insert_text((middle - 3, y - 3), "e", fontsize=5)
+            page.insert_text((middle - 3, y + 2), "i", fontsize=5)
+            page.insert_text((middle, y), second, fontsize=9)
+    for y, x, body, number in ((220, 240, "- P(b) = 4.6 x F(b)", "(23)"), (300, 120, "- Q(b) = 0.9 x S(b)", "(24)")):
+        page.insert_text((x, y), "1", fontsize=9)  # 숫자뿐인 조각도 본문 안에서는 수식이다.
+        page.insert_text((x + 20, y), body, fontsize=9)
+        page.insert_text((right - fitz.get_text_length(number, fontsize=9), y), number, fontsize=9)
+        for line in range(-2, 3):  # 여백의 줄 번호
+            page.insert_text((73, y + line * 12), str(270 + line), fontsize=9)
+    path = tmp_path / "captions.pdf"
+    doc.save(str(path))
+    doc.close()
+
+    boxes = {r["label"]: _pt(r, page_width=612, page_height=792) for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation")}
+    assert sorted(boxes) == ["Equation 23", "Equation 24"]
+    for number, left in (("23", 240), ("24", 120)):  # 가운데 놓인 수식과 왼쪽에 붙은 수식
+        x0, y0, x1, y1 = boxes[f"Equation {number}"]
+        assert left - 5 < x0 <= left and x1 > right - 2
+        assert y1 - y0 < 25
+
+
+def test_korean_text_in_the_other_column_is_no_part_of_a_formula(tmp_path):
+    """영문 낱말만 세면 한글 쪽의 본문 줄은 영문 캡션뿐이라, 캡션이 단을 가로지르는 쪽을 1단으로 보았다."""
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((180, 100), "Figure 1. The shape of all test functions with two peaks", fontsize=9)
+    for y in range(130, 700, 16):
+        page.insert_text((310, y), KOREAN[:23], fontsize=10, fontname="korea")
+        if abs(y - 300) > 20:
+            page.insert_text((50, y), KOREAN[:23], fontsize=10, fontname="korea")
+    page.insert_text((60, 300), "f(x) = 1 - x + y", fontsize=10)
+    page.insert_text((255, 300), "(8)", fontsize=10)
+    path = tmp_path / "columns.pdf"
+    doc.save(str(path))
+    doc.close()
+    [equation] = [r for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation")]
+    x0, y0, x1, y1 = _pt(equation)
+    assert 50 < x0 < 60 and 268 < x1 < 280 and y1 - y0 < 25
+
+
+@pytest.mark.parametrize("rows", [
+    [(120, 254, "y = a x + b")],
+    [(150, 254, "y = a x + f"), (120, 270, "where f is the activation function.")],  # 번호는 설명 줄에 있다.
+])
+def test_the_last_korean_line_above_a_formula_is_no_part_of_it(tmp_path, rows):
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    line = KOREAN[:27]
+    for y, text in ((194, line), (214, line), (234, "로 한다."), (300, line)):
+        page.insert_text((50, y), text, fontsize=11, fontname="korea")
+    right = 50 + fitz.get_text_length(line, "korea", 11)
+    for x, y, text in rows + [(right - 14, rows[-1][1], "(5)")]:
+        page.insert_text((x, y), text, fontsize=11)
+    path = tmp_path / "last_line.pdf"
+    doc.save(str(path))
+    doc.close()
+    [equation] = [r for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation")]
+    x0, y0, x1, y1 = _pt(equation)
+    assert 110 < x0 < 120 and y0 > 236
+
+
+def test_korean_words_in_a_formula(tmp_path):
+    """첨자의 낱말과 경우를 나누는 짧은 말은 문장이 아니다."""
+    rows = (200, 200, "Lsum = Lab분류 + Lcd검출 + Lef회귀 (3)"), (200, 300, "y ="), (240, 292, "1 (x > 0)"), (240, 310, "0 (그 외)"), (None, 300, "(4)")
+    first, second = sorted(_equations(tmp_path, *rows, font="korea"), key=lambda r: r["label"])
+    assert (first["label"], second["label"]) == ("Equation 3", "Equation 4")
+    assert _pt(second)[1] < 285 and _pt(second)[3] > 310
+
+
+def test_blanks_around_the_number_in_a_korean_paper(tmp_path):
+    """한글 문서는 번호의 자리를 빈칸으로 맞추기도 한다. 빈칸까지 재면 번호가 단의 끝을 넘는다."""
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    line = KOREAN[:27]
+    right = 50 + fitz.get_text_length(line, "korea", 11)
+    for y in (200, 300):
+        page.insert_text((50, y), line, fontsize=11, fontname="korea")
+    for x, text in ((120, "y"), (130, "="), (145, "x"), (right - fitz.get_text_length("      (10)", fontsize=11), "      (10)  ")):
+        page.insert_text((x, 250), text, fontsize=11)
+    path = tmp_path / "blanks.pdf"
+    doc.save(str(path))
+    doc.close()
+    [equation] = [r for r in extract_pdf_images(str(path)) if (r.get("label") or "").startswith("Equation")]
+    assert _pt(equation)[2] < right + 6
+
+
+def test_number_printed_twice_does_not_break_extraction(tmp_path):
+    """같은 자리에 두 번 찍힌 번호 때문에 그 쪽의 그림·표 추출까지 실패했다."""
+    twice = (None, 200, "(1)")
+    assert _equation_labels(tmp_path, (200, 200, "y = a x + b"), twice, twice) == ["Equation 1"]

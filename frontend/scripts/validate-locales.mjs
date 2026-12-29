@@ -14,6 +14,13 @@ const resources = new Map()
 const uiSourceMap = JSON.parse(readFileSync(join(localeRoot, 'ui-source-map.json'), 'utf8'))
 const legacyUnmappedUi = JSON.parse(readFileSync(join(localeRoot, 'legacy-unmapped-ui.json'), 'utf8'))
 const legacyUnmapped = new Set(Object.entries(legacyUnmappedUi).flatMap(([file, values]) => values.map(value => file+'\0'+value)))
+// Persisted chat quote wire markers kept verbatim for mixed-version sync compatibility.
+const PROTOCOL_EXEMPTIONS = new Set([
+  'src/aiPanel/chatFormat.js\0[인용된 이미지',
+  'src/aiPanel/chatFormat.js\0[인용된 본문 내용',
+])
+// Intentionally Korean source sample sentence used by onboarding KO->EN translation preview.
+const HANGUL_EXEMPT_KEYS = new Set(['onboarding:sampleKo'])
 for (const locale of localeDirs) {
   const actual = readdirSync(join(localeRoot, locale)).filter(name => name.endsWith('.json')).sort()
   if (JSON.stringify(actual) !== JSON.stringify(namespaces)) throw new Error(locale + ': namespace set differs from ' + baseLocale)
@@ -28,6 +35,8 @@ for (const locale of localeDirs) {
       const value = translated[key]
       if (typeof value !== 'string' || !value.trim()) throw new Error(locale + '/' + namespace + ':' + key + ' is empty or non-string')
       if (/<\/?[a-z][^>]*>|&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]+);/i.test(value)) throw new Error(locale + '/' + namespace + ':' + key + ' contains HTML')
+      const fullKey = namespace.replace(/\.json$/, '') + ':' + key
+      if (locale !== 'ko' && !HANGUL_EXEMPT_KEYS.has(fullKey) && /[가-힣]/.test(value)) throw new Error(locale + '/' + namespace + ':' + key + ' contains Korean Hangul')
       if (JSON.stringify(placeholders(base[key])) !== JSON.stringify(placeholders(value))) throw new Error(locale + '/' + namespace + ':' + key + ' has different interpolation parameters')
     }
     const stems = new Set(keys.flatMap(key => { const match = key.match(/^(.*)_(zero|one|two|few|many|other)$/); return match ? [match[1]] : [] }))
@@ -75,7 +84,7 @@ for (const file of sourceFiles.filter(file => file.endsWith('.js'))) {
   }
 }
 const localizableLiteral = value => value && value.length <= 160 && !/[{}<>\\]/.test(value) && !value.includes('//') && !value.includes(String.fromCharCode(36,123)) && !/\b(function|const|let|return|await)\b/.test(value)
-const detectedUnmapped = [...hardcoded].filter(item => { const value=item.split('\0')[1]; return localizableLiteral(value) && !uiSourceMap[value] })
+const detectedUnmapped = [...hardcoded].filter(item => { if (PROTOCOL_EXEMPTIONS.has(item)) return false; const value=item.split('\0')[1]; return localizableLiteral(value) && !uiSourceMap[value] })
 const unmapped = detectedUnmapped.filter(item => !legacyUnmapped.has(item))
 if (unmapped.length) throw new Error('unmapped hardcoded Korean UI strings: '+unmapped.join(' | '))
 const staleLegacy = [...legacyUnmapped].filter(item => !detectedUnmapped.includes(item))
@@ -86,7 +95,7 @@ for (const [sourceText, reference] of Object.entries(uiSourceMap)) {
   for (const locale of localeDirs) {
     const bundle=resources.get(locale+':'+namespace)||{}
     if (!Object.hasOwn(bundle,key)) throw new Error('UI source map references missing key '+locale+':'+reference)
-    if (locale === 'en' && /[가-힣]/.test(bundle[key])) throw new Error('English UI translation contains Korean: '+reference)
+    if (locale !== 'ko' && /[가-힣]/.test(bundle[key])) throw new Error('Non-Korean UI translation contains Korean ('+locale+'): '+reference)
   }
 }
 console.log('Validated '+localeDirs.length+' locales, '+namespaces.length+' namespaces, '+references.size+' references, and '+Object.keys(uiSourceMap).length+' mapped UI literals.')

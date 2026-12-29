@@ -5,7 +5,8 @@ import { documentUiCopy } from '../documentUiCopy.js'
 
 import '../styles/ai-chats.css'
 import { icon } from '../icons.js'
-import { t } from '../i18n.js'
+import { skel, skeletonLabel } from '../statusState.js'
+import { formatDate, formatRelativeTime as intlFormatRelativeTime, t } from '../i18n.js'
 import {
   deleteConversationAPI, deletePaperChatsAPI, listChatsAPI, setChatPinOrderAPI, updateConversationAPI, updatePaperChatsAPI,
 } from '../api.js'
@@ -45,15 +46,9 @@ function formatRelativeTime(isoString) {
   const date = new Date(isoString)
   if (Number.isNaN(date.getTime())) return '-'
   const diffMs = Date.now() - date.getTime()
-  const min = Math.floor(diffMs / 60000)
-  if (min < 1) return '방금 전'
-  if (min < 60) return `${min}분 전`
-  const hour = Math.floor(min / 60)
-  if (hour < 24) return `${hour}시간 전`
-  const day = Math.floor(hour / 24)
-  if (day === 1) return '어제'
-  if (day < 7) return `${day}일 전`
-  return date.toLocaleDateString('ko-KR', { year: 'numeric', month: 'short', day: 'numeric' })
+  const day = Math.floor(diffMs / 86_400_000)
+  if (day >= 7) return formatDate(date, { year: 'numeric', month: 'short', day: 'numeric' })
+  return intlFormatRelativeTime(date)
 }
 
 // Where "open" goes for each kind. A comparison has no page of its own: its chat is the target.
@@ -226,8 +221,8 @@ async function act(item, action) {
       await update({ title: isConversation || title !== item.group.paper.title ? title : '' })
     } else if (action === 'delete') {
       const message = isConversation
-        ? t('chat:panel.deleteConfirm', { title: escapeHtml(item.title) })
-        : t('chat:chats.deletePaperConfirm', { title: escapeHtml(item.title), count: removed.length })
+        ? t('chat:panel.deleteConfirm', { title: item.title })
+        : t('chat:chats.deletePaperConfirm', { title: item.title, count: removed.length })
       if (!await confirm(message)) return
       if (isConversation) await deleteConversationAPI(item.id)
       else {
@@ -405,7 +400,8 @@ export async function renderAiChatsPage(documentMode = 'research', { adapters, t
   renderViewPicker()
   const main = container.querySelector('.aic-pane-main')
   setDrilled(false)
-  main.innerHTML = `<div class="aic-state" role="status">${icon('refreshCw', 20)}</div>`
+  main.innerHTML = `${skeletonLabel(t('common:status.loading'))}<div class="aic-rows">${
+    `<div class="skel-aic-row skel-card"><div class="skel-stack" style="flex:1;gap:7px;padding:8px 4px 8px 10px">${skel('72%', 13)}${skel('46%', 11)}</div></div>`.repeat(8)}</div>`
   try {
     const data = await listChatsAPI()
     page.rows = data.conversations || []

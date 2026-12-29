@@ -6,5 +6,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && test -n "$CLI_PACKAGE" && npm install --global "$CLI_PACKAGE" \
     && npm cache clean --force \
     && mkdir -p /home/user
+COPY cli_stream_adapter.py /opt/easypaper/
 ENV HOME=/home/user
 WORKDIR /home/user

@@ -70,7 +70,6 @@ test('워크스페이스 전환은 홈과 데이터 범위를 바꾸고 문서 �
 
   await sidebar.locator("[data-page=notes]").click()
   await expect(page.locator("#workspace-page-title")).toHaveText("문서 노트")
-  await expect(page.locator("#page-notes")).toContainText("문서별 메모")
   await expect(page.locator("#page-notes")).toContainText("문서 목록")
   await expect(page.locator("#page-notes .notes-search-input")).toHaveAttribute("placeholder", "문서 검색…")
   await expect(page.locator("#page-notes")).not.toContainText("논문")

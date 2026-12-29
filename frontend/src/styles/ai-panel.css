@@ -91,8 +91,46 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 .ai-panel-readonly[hidden] { display: none; }
 
 .ai-panel-messages { flex: 1 1 auto; min-height: 0; }
+
+/* ── Answer error (errorCard.js) ── */
+.chat-message:has(> .chat-error-card) { width: 100%; max-width: 460px; }
+.chat-error-card {
+  --error-tint: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  --error-line: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  display: flex; flex-direction: column; padding: 16px; border-radius: var(--radius-lg); background: var(--error-tint);
+  font-size: 13px; line-height: 1.6; color: var(--text-subtle-readable); overflow-wrap: anywhere;
+}
+.chat-error-card:lang(ko) { word-break: keep-all; }
+.chat-error-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; column-gap: 12px; }
+.chat-error-title { font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--text-primary); }
+.chat-error-provider { font-size: 12px; }
+.chat-error-text { margin-top: 4px; text-wrap: pretty; }
+.chat-error-reset, .chat-error-command {
+  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; margin-top: 12px; font-size: 12px;
+}
+.chat-error-reset { padding-top: 12px; border-top: 1px solid var(--error-line); }
+.chat-error-reset-time { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.chat-error-command { padding: 8px 12px; border: 1px solid var(--error-line); border-radius: var(--radius-md); background: transparent; font: inherit; font-size: 12px; color: inherit; text-align: start; cursor: pointer; transition: background-color 120ms ease; }
+.chat-error-command:hover { background: var(--error-line); color: var(--text-primary); }
+.chat-message .chat-error-card code { padding: 0; border: 0; background: none; color: var(--text-primary); }
+.chat-error-actions { display: flex; flex-wrap: wrap; gap: 4px 0; margin-top: 16px; }
+.chat-error-actions:empty { display: none; }
+.chat-error-actions button {
+  display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-md); background: transparent;
+  color: inherit; font: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer; transition: background-color 120ms ease, color 120ms ease;
+}
+.chat-error-actions button:not(:first-child):hover { background: var(--error-line); color: var(--text-primary); }
+.chat-error-actions button:first-child { background: var(--control-accent); color: var(--on-accent); }
+.chat-error-actions button:first-child:hover { filter: brightness(1.08); }
+.chat-error-actions .chat-error-detail-toggle { margin-inline-start: auto; margin-inline-end: -8px; padding: 0 8px; font-size: 12px; font-weight: 400; }
+.chat-error-detail-toggle svg { transition: transform 160ms ease-out; }
+.chat-error-detail-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.chat-error-card button:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }
+.chat-error-detail { max-height: 160px; margin-top: 12px; overflow-y: auto; font-size: 12px; white-space: pre-wrap; }
+@media (prefers-reduced-motion: reduce) { .chat-error-card button, .chat-error-detail-toggle svg { transition: none; } }
 .ai-panel-composer { flex-shrink: 0; }
-.ai-panel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+/* A board can bring a dozen papers: three rows, and half of the fourth to show that they scroll. */
+.ai-panel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; max-height: 108px; overflow-y: auto; }
 .ai-panel-chips:empty { display: none; }
 .ai-panel-chip {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
@@ -107,6 +145,57 @@ body.ai-panel-resizing iframe { pointer-events: none; }
   border: 0; background: transparent; color: var(--text-muted); border-radius: 4px; cursor: pointer;
 }
 .ai-panel-chip-remove:hover { color: var(--text-primary); }
+.ai-panel-doc { max-width: 220px; }
+.ai-panel-doc:not(:has(.ai-panel-chip-remove)) { padding-right: 8px; }
+.ai-panel-doc svg { flex-shrink: 0; color: var(--text-muted); }
+/* The hidden remove button keeps its place, so chips never reflow; touch screens, which cannot hover, always show it. */
+.ai-panel-doc .ai-panel-chip-remove { opacity: 0; transition: opacity 0.12s ease; }
+.ai-panel-doc:hover .ai-panel-chip-remove, .ai-panel-doc .ai-panel-chip-remove:focus-visible { opacity: 1; }
+@media (hover: none) { .ai-panel-doc .ai-panel-chip-remove { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ai-panel-doc .ai-panel-chip-remove { transition: none; } }
+.ai-panel-skill {
+  color: var(--control-accent-text, var(--control-accent));
+  border-color: color-mix(in srgb, var(--control-accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--control-accent) 12%, transparent);
+  font-weight: 600;
+}
+.ai-panel-skill svg { flex-shrink: 0; }
+.ai-panel-skill .ai-panel-chip-remove { opacity: 1; color: inherit; }
+.ai-panel-skill .ai-panel-chip-remove:hover { background: color-mix(in srgb, var(--control-accent) 18%, transparent); }
+.ai-panel-skill-toggle {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-secondary);
+  font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; flex-shrink: 0; cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.ai-panel-skill-toggle[hidden] { display: none; }
+.ai-panel-skill-toggle svg { flex-shrink: 0; }
+.ai-panel-skill-toggle:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.ai-panel-skill-toggle:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }
+.ai-panel-skill-toggle[aria-pressed="true"] {
+  border-color: var(--control-accent);
+  background: color-mix(in srgb, var(--control-accent) 14%, transparent);
+  color: var(--control-accent-text, var(--control-accent));
+}
+.ai-panel-skill-toggle:disabled { opacity: 0.5; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .ai-panel-skill-toggle { transition: none; } }
+/* The skills that `/` lists, right above the chat box and as wide as it (-1px covers its border). */
+.ai-panel .chat-input-box { position: relative; }
+.ai-panel-commands {
+  position: absolute; inset-inline: -1px; bottom: calc(100% + 6px); padding: var(--menu-pad);
+  background: linear-gradient(var(--menu-bg), var(--menu-bg)), var(--bg-base);
+  border: 1px solid var(--menu-border); border-radius: var(--menu-radius); box-shadow: var(--menu-shadow);
+}
+.ai-panel-commands[hidden] { display: none; }
+.ai-panel-command {
+  display: flex; align-items: baseline; gap: 12px; padding: 7px var(--menu-item-pad-x); border-radius: var(--radius-sm);
+  font-size: 12px; line-height: 1.45; color: var(--text-secondary); cursor: pointer;
+}
+.ai-panel-command:lang(ko) { word-break: keep-all; }
+.ai-panel-command strong { flex-shrink: 0; min-width: 60px; font-size: var(--control-font); font-weight: 600; color: var(--text-primary); }
+.ai-panel-command:hover { background: color-mix(in srgb, var(--bg-hover) 68%, transparent); }
+.ai-panel-command[aria-selected="true"] { background: var(--bg-hover); }
 .ai-panel .chat-input-box.expanded .chat-input-textarea { flex: none; height: clamp(180px, 40vh, 420px) !important; max-height: none; }
 
 .ai-panel .message-actions { display: flex; gap: 8px; margin-top: 4px; align-self: flex-start; }

@@ -44,6 +44,7 @@ test('upload sends a client-known id and reports progress phases', async () => {
     assert.equal(xhr.method, 'POST')
     assert.match(xhr.url, new RegExp(`upload_id=${uploadId}`))
     assert.match(xhr.url, /classification_method=manual/)
+    assert.match(xhr.url, /figure_explanation_mode=manual/)
     xhr.uploadHandler[1]({ lengthComputable: true, loaded: 1, total: 2 })
     xhr.status = 202
     xhr.responseText = JSON.stringify({ session_id: uploadId, task_id: "parse-task", status: "queued" })

@@ -1,4 +1,4 @@
-import { t } from './i18n.js'
+import { applyLanguageAttributes, t } from './i18n.js'
 import { bindSlidingIndicator } from './interactiveUi.js'
 import { formatTranslationHtml } from './textFormat.js'
 
@@ -96,8 +96,19 @@ function restoreResources(root, annotations, memos, renderMarkdown, onDeleteMemo
 }
 
 export async function mountArticleViewer(options) {
-  const { readerFeatureEnabled = () => true, onReaderPreferences = () => () => {}, container, doc, manifest, sanitize, getTranslation, translationOptions, loadAnnotations, saveAnnotations, loadMemos, saveMemos, renderMarkdown, labels, onCurrentUnit, onOutline, onCapture, onZoom = () => {} } = options
+  const { readerFeatureEnabled = () => true, onReaderPreferences = () => () => {}, container, doc, manifest, sanitize, getTranslation, translationOptions, getTargetLang, loadAnnotations, saveAnnotations, loadMemos, saveMemos, renderMarkdown, labels, onCurrentUnit, onOutline, onCapture, onZoom = () => {} } = options
+  const resolveTargetLang = () => (
+    getTargetLang?.()
+    || (typeof translationOptions === 'function' ? translationOptions()?.targetLang : translationOptions?.targetLang)
+    || doc?.preferred_target_language
+    || null
+  )
   const root = document.createElement('article'); root.className = 'article-viewer'; root.style.setProperty('--article-zoom', '1')
+  let sourceOnly = Boolean(options.sourceOnly)
+  let sourceOnlyOpenTab = null
+  const isCollapsedSourceOnly = () => sourceOnly && !sourceOnlyOpenTab
+  const shouldSkipTranslation = () => sourceOnly
+  root.classList.toggle('is-source-only', isCollapsedSourceOnly())
   const toolbar = document.createElement('div'); toolbar.className = 'article-toolbar'
   toolbar.innerHTML = `<div class="article-tabs" role="tablist"><button type="button" class="active" data-tab="snapshot">${labels.snapshot}</button><button type="button" data-tab="original">${labels.original}</button></div><label class="article-search"><span>${labels.search}</span><input type="search" autocomplete="off"></label><button type="button" data-zoom="out" aria-label="${labels.zoomOut}">−</button><button type="button" data-zoom="in" aria-label="${labels.zoomIn}">+</button><button type="button" data-capture>${labels.capture}</button><a class="btn btn-secondary" target="_blank" rel="noopener noreferrer">${labels.openOriginal}</a>`
   toolbar.querySelector('a').href = manifest.source_url
@@ -117,6 +128,7 @@ export async function mountArticleViewer(options) {
     const source = document.createElement('div'); source.className = 'article-pane article-original'; source.innerHTML = sanitize(unit.block_ids.map(id => blocks.get(id)?.html || '').join(''))
     source.querySelectorAll('img[src^="assets/"]').forEach(image => { image.src = `/api/library/${encodeURIComponent(doc.id)}/article/${image.getAttribute('src')}` })
     const translation = document.createElement('div'); translation.className = 'article-pane article-translation'; translation.dataset.unitIndex = unit.index
+    applyLanguageAttributes(translation, resolveTargetLang())
     if (options.createTranslationPanel) {
       const panel = options.createTranslationPanel(unit.index)
       const content = panel.querySelector(`#trans-content-${unit.index}`)
@@ -129,31 +141,51 @@ export async function mountArticleViewer(options) {
   const deleteMemo = (key, id) => { const all = loadMemos(); all[key] = (all[key] || []).filter(item => item.id !== id); saveMemos(all) }
   restoreResources(root, loadAnnotations(), loadMemos(), renderMarkdown, deleteMemo)
 
+  // The element of this same page a link points to, if the saved copy has it.
+  const linkedElement = link => {
+    let url, source; try { source = new URL(manifest.source_url); url = new URL(link.getAttribute('href'), source) } catch { return null }
+    if (!url.hash || !snapshot.contains(link) || url.href.split('#')[0] !== source.href.split('#')[0]) return null
+    try { return snapshot.querySelector(`#${CSS.escape(decodeURIComponent(url.hash.slice(1)))}`) } catch { return null }
+  }
   const referencePreview = document.createElement('div'); referencePreview.className = 'article-reference-preview hidden'; document.body.appendChild(referencePreview)
   root.addEventListener('mouseover', event => {
     const link = event.target.closest('a[href]'); if (!link) return
-    let parsed; try { parsed = new URL(link.href, manifest.source_url) } catch { return }
-    if (parsed.hash) {
-      const target = root.querySelector(`#${CSS.escape(parsed.hash.slice(1))}`)
-      if (target) { referencePreview.replaceChildren(target.cloneNode(true)); referencePreview.classList.remove('hidden'); referencePreview.style.left = `${Math.min(event.clientX + 12, window.innerWidth - 380)}px`; referencePreview.style.top = `${Math.min(event.clientY + 12, window.innerHeight - 260)}px` }
-    }
+    const target = linkedElement(link)
+    if (target) { const copy = target.cloneNode(true); copy.removeAttribute('id'); referencePreview.replaceChildren(copy); referencePreview.classList.remove('hidden'); referencePreview.style.left = `${Math.min(event.clientX + 12, window.innerWidth - 380)}px`; referencePreview.style.top = `${Math.min(event.clientY + 12, window.innerHeight - 260)}px` }
   })
   root.addEventListener('mouseout', event => { if (event.target.closest('a[href]')) referencePreview.classList.add('hidden') })
-  root.addEventListener('click', event => { const link = event.target.closest('a[href]'); if (link && !link.hash) { link.target = '_blank'; link.rel = 'noopener noreferrer' } })
+  // Any other link leaves the app: opened in place it would replace the document tab.
+  root.addEventListener('click', event => {
+    const link = event.target.closest('a[href]'); if (!link) return
+    const target = linkedElement(link)
+    if (target) { event.preventDefault(); target.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+    else { link.target = '_blank'; link.rel = 'noopener noreferrer' }
+  })
 
   const selectionTools = document.createElement('div'); selectionTools.className = 'article-selection-tools hidden'
-  selectionTools.innerHTML = `<button type="button" data-action="highlight">${labels.highlight}</button><button type="button" data-action="underline">${labels.underline}</button><button type="button" data-action="memo">${labels.memo}</button>`; document.body.appendChild(selectionTools)
+  selectionTools.innerHTML = `<button type="button" data-action="highlight">${labels.highlight}</button><button type="button" data-action="underline">${labels.underline}</button><button type="button" data-action="memo">${labels.memo}</button><button type="button" data-action="remove">${labels.removeMark}</button>`; document.body.appendChild(selectionTools)
   for (const action of ['translate', 'explain']) {
     const button = document.createElement('button'); button.type = 'button'; button.dataset.action = action; button.dataset.i18n = `viewer:comfort.${action}`; button.textContent = t(button.dataset.i18n); selectionTools.prepend(button)
   }
+  // The highlight or underline last clicked; the same popover then offers only its removal.
+  let markedId = null
   const unsubscribePreferences = onReaderPreferences(() => { if (!readerFeatureEnabled('quickActions')) selectionTools.classList.add('hidden') })
   root.addEventListener('mouseup', event => {
     event.stopPropagation()
-    setTimeout(() => { const context = selectionContext(root); if (!context || !readerFeatureEnabled('quickActions')) { selectionTools.classList.add('hidden'); return }; selectionTools.classList.remove('hidden'); selectionTools.style.left = `${event.clientX}px`; selectionTools.style.top = `${event.clientY + 8}px` }, 0)
+    setTimeout(() => { const context = selectionContext(root); markedId = context ? null : event.target.closest('[data-annotation-id]')?.dataset.annotationId || null; if (!markedId && (!context || !readerFeatureEnabled('quickActions'))) { selectionTools.classList.add('hidden'); return }; selectionTools.querySelectorAll('[data-action]').forEach(button => { button.hidden = (button.dataset.action === 'remove') !== Boolean(markedId) }); selectionTools.classList.remove('hidden'); selectionTools.style.left = `${event.clientX}px`; selectionTools.style.top = `${event.clientY + 8}px` }, 0)
   })
   selectionTools.addEventListener('mousedown', event => event.preventDefault())
   selectionTools.addEventListener('click', event => {
-    const action = event.target.closest('[data-action]')?.dataset.action; const context = selectionContext(root); if (!action || !context) return
+    const action = event.target.closest('[data-action]')?.dataset.action
+    if (action === 'remove') {
+      const all = loadAnnotations()
+      for (const key of Object.keys(all)) all[key] = all[key].filter(item => item.id !== markedId)
+      saveAnnotations(all)
+      root.querySelectorAll(`[data-annotation-id="${CSS.escape(markedId)}"]`).forEach(mark => { const parent = mark.parentNode; mark.replaceWith(...mark.childNodes); parent.normalize() })
+      selectionTools.classList.add('hidden')
+      return
+    }
+    const context = selectionContext(root); if (!action || !context) return
     const key = `section_${context.unitIndex}`
     if (!readerFeatureEnabled('quickActions')) return
     if (action === 'translate' || action === 'explain') {
@@ -198,7 +230,7 @@ export async function mountArticleViewer(options) {
   let pollDelay = 3000
 
   async function loadVisible(index) {
-    if (lifetime.signal.aborted || requests.has(index)) return
+    if (lifetime.signal.aborted || shouldSkipTranslation() || requests.has(index)) return
     const pane = visible.get(index)?.querySelector('.article-translation')
     if (!pane) return
     const content = pane.querySelector('.trans-page-content') || pane
@@ -209,6 +241,8 @@ export async function mountArticleViewer(options) {
     try {
       const data = await getTranslation(index, request.signal)
       if (request.signal.aborted || !data?.translation || content.firstChild !== previousChild) return
+      const lang = data.target_lang || resolveTargetLang()
+      applyLanguageAttributes(pane, lang)
       if (lastTranslations.get(index) !== data.translation) {
         content.innerHTML = formatTranslationHtml(data.translation)
         lastTranslations.set(index, data.translation)
@@ -236,15 +270,17 @@ export async function mountArticleViewer(options) {
     if (first) {
       currentUnit = first[0]
       onCurrentUnit(currentUnit)
-      if (!attempted.has(currentUnit)) void loadVisible(currentUnit)
+      if (!shouldSkipTranslation() && !attempted.has(currentUnit)) void loadVisible(currentUnit)
     }
-    for (const index of visible.keys()) if (!attempted.has(index)) void loadVisible(index)
-    schedulePoll()
+    if (!shouldSkipTranslation()) {
+      for (const index of visible.keys()) if (!attempted.has(index)) void loadVisible(index)
+      schedulePoll()
+    }
   }, { root: container, threshold: [0, .25, .5, .75] })
   root.querySelectorAll('.article-unit').forEach(unit => observer.observe(unit))
 
   function schedulePoll() {
-    if (lifetime.signal.aborted || pollTimer !== null) return
+    if (lifetime.signal.aborted || shouldSkipTranslation() || pollTimer !== null) return
     if (visible.size) {
       pollTimer = setTimeout(pollVisible, pollDelay)
     }
@@ -252,7 +288,7 @@ export async function mountArticleViewer(options) {
 
   function pollVisible() {
     pollTimer = null
-    if (!visible.size) return
+    if (!visible.size || shouldSkipTranslation()) return
     const missing = []
     for (const index of visible.keys()) {
       // A saved translation can change independently of the background job.
@@ -268,7 +304,7 @@ export async function mountArticleViewer(options) {
     checkingJob = true
     try {
       const job = await options.getTranslationJob?.(lifetime.signal)
-      if (lifetime.signal.aborted) return
+      if (lifetime.signal.aborted || shouldSkipTranslation()) return
       const running = job && options.isJobRunning(job)
       const complete = running && Array.isArray(job.completed_pages) ? new Set(job.completed_pages) : null
       for (const index of missing) {
@@ -283,14 +319,43 @@ export async function mountArticleViewer(options) {
     }
   }
   return { root,
+    setSourceOnly(enabled, { openTab = null } = {}) {
+      if (lifetime.signal.aborted) return
+      sourceOnly = Boolean(enabled)
+      sourceOnlyOpenTab = openTab || null
+      const collapsed = isCollapsedSourceOnly()
+      root.classList.toggle('is-source-only', collapsed)
+      if (shouldSkipTranslation()) {
+        clearTimeout(pollTimer)
+        pollTimer = null
+        for (const request of requests.values()) request.abort()
+        requests.clear()
+        attempted.clear()
+        return
+      }
+      pollDelay = 3000
+      for (const index of visible.keys()) {
+        if (!attempted.has(index)) void loadVisible(index)
+      }
+      schedulePoll()
+    },
     invalidateTranslations() {
+      if (lifetime.signal.aborted) return
       for (const request of requests.values()) request.abort()
       lastTranslations.clear()
       requests.clear()
+      attempted.clear()
+      const lang = resolveTargetLang()
+      root.querySelectorAll('.article-translation').forEach(pane => {
+        applyLanguageAttributes(pane, lang)
+      })
       pollDelay = 3000
       clearTimeout(pollTimer)
       pollTimer = null
-      schedulePoll()
+      if (!shouldSkipTranslation()) {
+        for (const index of visible.keys()) void loadVisible(index)
+        schedulePoll()
+      }
     },
     setZoom(value) { zoom = value; root.style.setProperty('--article-zoom', String(zoom)); onZoom(zoom) },
     addPageMemo(page, content) {

@@ -14,9 +14,11 @@ import tempfile
 import uuid
 import zipfile
 
-from services import data_transfer as transfer, db
+from services import data_transfer as transfer, db, glossary
 
 PROTOCOL = 1
+# Manifest keys that older versions do not know. A missing one means "not supported", never "everything deleted".
+OPTIONAL_KEYS = ('glossary', 'chat_lists')
 # Documents and derived artifacts belong to the server in offline mode.
 OFFLINE_USER_TABLES = {
     'compare_sessions', 'document_mode_metrics', 'reading_time', 'reading_time_receipts',
@@ -26,7 +28,56 @@ OFFLINE_USER_TABLES = {
 }
 
 
-READING_METADATA = {'last_page', 'last_read_at', 'read_sessions'}
+READING_METADATA = {'last_page', 'last_read_at', 'read_sessions', 'reading_mode'}
+
+
+def merge_reading_field(field, left, right):
+    """One reading field after both devices read the paper: the later reading wins, every session is kept."""
+    if field == 'read_sessions':
+        sessions = {dumps(s): s for s in (left.get(field) or []) + (right.get(field) or []) if isinstance(s, dict)}
+        return sorted(sessions.values(), key=lambda s: str(s.get('timestamp') or ''))[-100:]
+    later = right if str(right.get('last_read_at') or '') > str(left.get('last_read_at') or '') else left
+    return later.get(field)
+
+
+CHAT_SETTINGS = {'title': '', 'pin_order': None, 'locked': 0}
+DELETED = {}  # a decision of a merge, unlike None
+
+
+def merge_chat_settings(before, left, right):
+    """Each setting of a chat, or of a paper group, on its own. When both sides changed one, the local side wins."""
+    before = before or CHAT_SETTINGS
+    return {key: right[key] if left[key] == before[key] else left[key] for key in CHAT_SETTINGS}
+
+
+def merge_conversation(before, left, right):
+    """None when a person has to decide."""
+    def rest(row, *keys):
+        return {key: value for key, value in row.items() if key not in keys}
+    if left and right:
+        if rest(left, *CHAT_SETTINGS) != rest(right, *CHAT_SETTINGS):
+            return None
+        return {**right, **merge_chat_settings(before, left, right)}
+    # Deleted on one side. Reordering the pins touches every pinned chat, so it does not speak for keeping this one.
+    return DELETED if rest(left or right, 'pin_order') == rest(before, 'pin_order') else None
+
+
+def merge_activity(table, before, left, right):
+    """Combine changes made on both devices; None when a person has to decide."""
+    if table == 'conversations':
+        return merge_conversation(before, left, right)
+    if not left or not right:
+        return None
+    if table == 'reading_time':
+        seconds = left['seconds'] + right['seconds'] - (before['seconds'] if before else 0)
+        return {**right, 'seconds': seconds, 'updated_at': max(left['updated_at'], right['updated_at'])}
+    if table == 'reading_page_evidence':
+        return max(left, right, key=lambda row: row['best_score'])
+    if table == 'paper_reading_stats':
+        # Recalculated from the page evidence the next time the paper is read.
+        best = max(left, right, key=lambda row: row['reading_score'])
+        return {**best, 'active_reading_time': max(left['active_reading_time'], right['active_reading_time'])}
+    return None
 
 
 def offline_merge(base, local, remote, policy='merge'):
@@ -41,12 +92,15 @@ def offline_merge(base, local, remote, policy='merge'):
     indexed = [index_rows('documents', m['tables']['documents']) for m in (base, local, remote)]
     for key, row in indexed[2].items():
         metadata = [json.loads(m.get(key, {}).get('metadata') or '{}') for m in indexed]
+        _, left_reading, right_reading = copy.deepcopy(metadata)
         for field in READING_METADATA:
             before, left, right = [m.get(field) for m in metadata]
             if left == right or right == before:
                 value = left
             elif left == before:
                 value = right
+            elif field != 'reading_mode' and (left_reading.get('last_read_at') or right_reading.get('last_read_at')):
+                value = merge_reading_field(field, left_reading, right_reading)
             else:
                 raise SyncConflict([{'table': 'documents', 'key': key, 'document': row.get('filename')}])
             if value is None:
@@ -94,6 +148,36 @@ REFERENCES = {
 }
 
 
+def merge_chat_lists(base, local, remote, docs, conversations, closed=()):
+    """Three-way merge per setting of a paper group and per paper of a graph chat. It never stops for a decision.
+    `closed` are chats that no other chat may look up, because of a paper that was deleted."""
+    sides = [side or {} for side in (base, local, remote)]
+    old, mine, theirs = ({row['doc_id']: row for row in side.get('chat_paper_groups', [])} for side in sides)
+    groups = []
+    for doc in sorted(docs & (mine.keys() | theirs.keys())):
+        row = merge_chat_settings(*({**CHAT_SETTINGS, **side.get(doc, {})} for side in (old, mine, theirs)))
+        if row != CHAT_SETTINGS:
+            groups.append({'doc_id': doc, **row})
+    old, mine, theirs = ({(row['conversation_id'], row['doc_id']) for row in side.get('conversation_docs', [])} for side in sides)
+    links = {(conversation, doc if doc in docs else transfer.DELETED_PAPER)
+             for conversation, doc in (mine & theirs) | (mine - old) | (theirs - old) if conversation in conversations}
+    links |= {(conversation, transfer.DELETED_PAPER) for conversation in closed}
+    return {'chat_paper_groups': groups,
+            'conversation_docs': [{'conversation_id': conversation, 'doc_id': doc} for conversation, doc in sorted(links)]}
+
+
+def valid_chat_lists(lists):
+    """Whether lists read from a snapshot have the shape that transform() writes."""
+    try:
+        groups, links = lists['chat_paper_groups'], lists['conversation_docs']
+        return isinstance(groups, list) and isinstance(links, list) and all(
+            isinstance(row['doc_id'], str) and isinstance(row['title'], str) and row['locked'] in (0, 1)
+            and (row['pin_order'] is None or isinstance(row['pin_order'], int)) for row in groups
+        ) and all(isinstance(row['conversation_id'], str) and isinstance(row['doc_id'], str) for row in links)
+    except (KeyError, TypeError):
+        return False
+
+
 class SyncConflict(transfer.InvalidArchive):
     def __init__(self, conflicts):
         self.conflicts = conflicts[:50]
@@ -114,7 +198,12 @@ def content(manifest):
     # not account-owned edits. Their canonical identities carry the relations.
     for table in ('concepts', 'concept_edges'):
         tables[table] = [comparable(table, row) for row in tables[table]]
-    return {'tables': tables, 'files': manifest['files']}
+    result = {'tables': tables, 'files': manifest['files']}
+    if 'glossary' in manifest:  # The order of terms is a display choice of each device.
+        result['glossary'] = sorted([lang, dumps(term)] for (lang, _), term in glossary.by_term(manifest['glossary']).items())
+    if 'chat_lists' in manifest:
+        result['chat_lists'] = manifest['chat_lists']
+    return result
 
 
 def comparable(table, row):
@@ -223,6 +312,26 @@ class CanonicalExport:
         return not name.startswith('cache/') or (self.offline and name.endswith(('_pages_extract.json', '_images_extract.json')))
 
     def transform(self, manifest):
+        live_local_ids = {
+            r['id'] for r in manifest['tables'].get('documents', [])
+            if r.get('id') is not None
+        }
+        doc_sync_map = {
+            local: shared for (kind, local), shared in self.ids.items()
+            if kind == 'documents' and local in live_local_ids
+        }
+        known_papers, known_boards = ({local: shared for (kind, local), shared in self.ids.items() if kind == table}
+                                      for table in ('documents', 'research_whiteboards'))
+        sync_pages_by_doc = {
+            self.identity('documents', r['id']): int(r.get('total_pages') or 0)
+            for r in manifest['tables'].get('documents', [])
+            if r.get('id') is not None
+        }
+        live_sync_doc_ids = set(sync_pages_by_doc)
+        # The other language settings stay on each device. A top-level key, unlike
+        # a table column, is ignored by versions that do not know the glossary.
+        language_settings = manifest['tables']['user_language_settings']
+        manifest['glossary'] = json.loads(language_settings[0]['glossary'] or '{}') if language_settings else {}
         for table, rows in manifest['tables'].items():
             if table in PREFERENCES or table == 'reparse_previews':
                 manifest['tables'][table] = []
@@ -246,14 +355,32 @@ class CanonicalExport:
                 if table == 'compare_sessions':
                     row['doc_ids'] = dumps([self.identity('documents', doc) for doc in json.loads(row['doc_ids'])])
                 if table == 'page_insights':
-                    row['content'] = transfer._remap_insight_references(row['kind'], row['content'],
-                        {local: shared for (kind, local), shared in self.ids.items() if kind == 'documents'})
+                    row['content'] = transfer._remap_insight_references(row['kind'], row['content'], doc_sync_map)
+                if table == 'chats' and row.get('ui_payload') is not None:
+                    chat_default_doc = row['doc_id'] if row.get('doc_id') in live_sync_doc_ids else None
+                    row['ui_payload'] = transfer._remap_and_validate_chat_ui(
+                        row.get('ui_payload'),
+                        live_document_ids=doc_sync_map,
+                        total_pages_by_new_doc=sync_pages_by_doc,
+                        default_doc_id=chat_default_doc,
+                    )
+                if table in transfer.CONVERSATION_MESSAGE_TABLES:
+                    row['evidence_verification'] = transfer._remap_memory_sources(
+                        row.get('evidence_verification'), known_papers, known_boards)
                 if table == 'paper2code_chats':
                     row['code_ref_json'] = transfer._remap_paper2code_chat_code_ref(
                         row.get('code_ref_json'),
                         {local: shared for (kind, local), shared in self.ids.items() if kind == 'paper2code_concepts'},
                     )
             rows.sort(key=lambda row: record_key(table, row))
+        lists = manifest['chat_lists']
+        manifest['chat_lists'] = merge_chat_lists(None, {
+            'chat_paper_groups': [{**{key: row[key] for key in CHAT_SETTINGS}, 'doc_id': self.identity('documents', row['doc_id'])}
+                                  for row in lists['chat_paper_groups']],
+            'conversation_docs': [{'conversation_id': self.identity('conversations', row['conversation_id']),
+                                   'doc_id': doc_sync_map.get(row['doc_id'], transfer.DELETED_PAPER)}
+                                  for row in lists['conversation_docs']],
+        }, None, live_sync_doc_ids, {row['id'] for row in manifest['tables']['conversations']})
         manifest.update(exported_at='', browser_data={}, system_settings={})
         manifest['sync'] = {'protocol': PROTOCOL, 'account': account_id(self.username)}
         return manifest
@@ -285,6 +412,8 @@ def read_snapshot(source):
         meta = manifest.get('sync', {})
         if meta.get('protocol') != PROTOCOL or not transfer.SAFE_ID.fullmatch(str(meta.get('account', ''))):
             raise transfer.InvalidArchive('Unsupported synchronization snapshot.')
+        if 'chat_lists' in manifest and not valid_chat_lists(manifest['chat_lists']):
+            raise transfer.InvalidArchive('Invalid chat lists.')
         # Verify every checksum before a merge can select only a subset of files.
         for name, checksum in manifest['files'].items():
             hasher = hashlib.sha256()
@@ -313,6 +442,10 @@ def index_rows(table, rows):
 def merge_snapshots(base, local, remote):
     """Three-way record merge. Concurrent edits/deletion-vs-edit stop safely."""
     result = copy.deepcopy(remote)
+    if 'glossary' in local and 'glossary' in remote:
+        result['glossary'] = glossary.merge((base or {}).get('glossary'), local['glossary'], remote['glossary'])
+    else:
+        result.pop('glossary', None)
     conflicts = []
     base = base or {'tables': {table: [] for table in transfer.TABLES}, 'files': {}}
     for table in transfer.TABLES:
@@ -327,9 +460,11 @@ def merge_snapshots(base, local, remote):
             elif comparable(table, left) == comparable(table, before):
                 value = right
             else:
-                conflicts.append({'table': table, 'key': key})
-                continue
-            if value is not None:
+                value = merge_activity(table, before, left, right)
+                if value is None:
+                    conflicts.append({'table': table, 'key': key})
+                    continue
+            if value:
                 merged[key] = value
         result['tables'][table] = list(merged.values())
     result['files'] = {}
@@ -350,6 +485,16 @@ def merge_snapshots(base, local, remote):
     comparisons = {r['id'] for r in result['tables']['compare_sessions']}
     folders = {r['id'] for r in result['tables']['folders']}
     conversations = {r['id'] for r in result['tables']['conversations']}
+    if 'chat_lists' in local and 'chat_lists' in remote:
+        # When a device deletes a local-only paper, it closes its chats that may hold text of it. The other device
+        # may have asked about the paper in the meantime.
+        private = {row['id'] for side in (base, local, remote) for row in side['tables']['documents']
+                   if row.get('processing_policy') == 'local_only'}
+        closed = [] if private <= docs else [row['id'] for row in result['tables']['conversations'] if row['kind'] in transfer.SCREEN_KINDS]
+        result['chat_lists'] = merge_chat_lists(
+            base.get('chat_lists'), local['chat_lists'], remote['chat_lists'], docs, conversations, closed)
+    else:
+        result.pop('chat_lists', None)
     for table in transfer.DOC_TABLES:
         for row in result['tables'][table]:
             if row['doc_id'] not in (docs | comparisons | conversations if table == 'chats' else docs):
@@ -358,7 +503,7 @@ def merge_snapshots(base, local, remote):
         for row in result['tables'][table]:
             if row.get('conversation_id') and row['conversation_id'] not in conversations:
                 conflicts.append({'table': table, 'key': row['conversation_id']})
-    for table in ('folders', 'document_folders'):
+    for table in ('folders', 'document_folders', 'pending_imports'):
         for row in result['tables'][table]:
             parent = row.get('parent_id' if table == 'folders' else 'folder_id')
             if parent and parent not in folders:
@@ -427,10 +572,11 @@ def storage_root():
 
 
 def raw_fingerprint(username, conn=None):
-    if conn is not None:
-        return digest(transfer._snapshot(conn, username))
-    with closing(db.get_db()) as connection:
-        return digest(transfer._snapshot(connection, username))
+    if conn is None:
+        with closing(db.get_db()) as connection:
+            return raw_fingerprint(username, connection)
+    tables = transfer._snapshot(conn, username)
+    return digest([tables, transfer._chat_lists(conn, username, tables)])
 
 
 def apply_snapshot(username, source, expected_raw, *, peer, checkpoint, request_id='', request_hash='', response_path=''):
@@ -472,6 +618,11 @@ def exchange(username, incoming, destination_dir):
         expected_raw = raw_fingerprint(username)
         if policy != 'merge' and meta.get('expected_remote') != fingerprint(current):
             raise SyncConflict([{'table': 'confirmation', 'key': 'server changed since preview'}])
+        for key in OPTIONAL_KEYS:
+            if key not in local:
+                # An older app. A glossary it never received must not enter the checkpoint:
+                # after an update its own list would look like the user deleted ours.
+                current.pop(key, None)
         if offline:
             merged = offline_merge(previous['manifest'] if previous else None, local, current, policy)
         elif policy == 'replace_local':

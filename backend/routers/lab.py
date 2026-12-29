@@ -81,6 +81,23 @@ async def users(username: str = Depends(require_admin_user)):
         return [dict(row) for row in conn.execute('SELECT id,username,role,active,must_change_password FROM lab_accounts ORDER BY username')]
 
 
+def set_aside(conn, username):
+    """Take what is stored under a name away from it, for the next person who gets the name.
+
+    Documents, chats and boards belong to a username, not to an account id. They stay in the
+    database under a name that no account can have. The Zotero connection and its key go."""
+    from routers.data_transfer import _desktop_devices
+    from routers.upload import sessions
+    from services.ssh_connections import secrets as credentials
+    conn.execute('DELETE FROM zotero_connections WHERE username=?', (username,))
+    db.move_user_rows(conn, username, f'deleted:{uuid.uuid4().hex}:{username}')
+    credentials.delete(f'zotero:{username}')
+    for document, session in list(sessions.items()):
+        if session.get('username') == username:
+            sessions.pop(document, None)
+    _desktop_devices.pop(username, None)
+
+
 @router.post('/lab/users', status_code=201)
 async def create_member(data: NewMember, username: str = Depends(require_admin_user)):
     password = data.password or secrets.token_urlsafe(18)
@@ -88,6 +105,8 @@ async def create_member(data: NewMember, username: str = Depends(require_admin_u
     try:
         with closing(db.get_db()) as conn, conn:
             conn.execute('INSERT INTO users VALUES (?,?,?)', (data.username, hash_password(password), datetime.now(timezone.utc).isoformat()))
+            # Only now is it certain that nobody has this name. What it still holds was somebody else's.
+            set_aside(conn, data.username)
             conn.execute("INSERT INTO lab_accounts(username,id,role,must_change_password) VALUES (?,?,'member',1)", (data.username, identifier))
     except sqlite3.IntegrityError:
         raise HTTPException(409, 'Username already exists.')
@@ -126,6 +145,7 @@ async def delete_member(identifier: str, username: str = Depends(require_admin_u
         conn.execute('DELETE FROM inference_preferences WHERE account_id=?', (identifier,))
         conn.execute('DELETE FROM users WHERE username=?', (target['username'],))
         conn.execute('DELETE FROM lab_accounts WHERE id=?', (identifier,))
+        set_aside(conn, target['username'])
     return {'deleted': True}
 
 

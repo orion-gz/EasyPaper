@@ -26,17 +26,79 @@ from services.db import (
     db_bulk_translation_rows,
     db_list_folders, db_get_folder, db_create_folder, db_update_folder, db_delete_folder,
     db_get_document_folder_map, db_move_documents_to_folder,
+    db_get_language_settings,
 )
 
 
-def _attach_processing_status(doc: dict) -> dict:
+def attach_reading_mode(
+    doc: dict,
+    user_settings: Optional[dict] = None,
+    *,
+    username: Optional[str] = None,
+) -> dict:
+    """Attach ``reading_mode_override`` and ``effective_reading_mode`` to a document or session payload."""
+    from services.languages import (
+        normalize_detected_language,
+        normalize_reading_mode,
+        resolve_output_language,
+        resolve_reading_mode,
+        resolve_source_language,
+    )
+
+    raw_meta = doc.get("metadata")
+    if isinstance(raw_meta, str):
+        try:
+            meta = json.loads(raw_meta)
+            if not isinstance(meta, dict):
+                meta = {}
+        except (TypeError, ValueError):
+            meta = {}
+    elif isinstance(raw_meta, dict):
+        meta = raw_meta
+    else:
+        meta = {}
+
+    try:
+        override = normalize_reading_mode(meta.get("reading_mode"), allow_none=True)
+    except ValueError:
+        override = None
+
+    effective_username = username if username is not None else doc.get("username")
+    settings = user_settings
+    if settings is None:
+        settings = db_get_language_settings(effective_username) if effective_username else {}
+
+    source_lang = doc.get("source_language") or "auto"
+    try:
+        resolved_source = resolve_source_language(doc, source_lang)
+    except ValueError:
+        resolved_source = normalize_detected_language(doc.get("detected_source_language") or "und")
+
+    target_lang = resolve_output_language(
+        scope="document",
+        doc=doc,
+        user_settings=settings,
+    )
+    effective_mode = resolve_reading_mode(
+        doc={**doc, "metadata": meta},
+        user_settings=settings,
+        resolved_source_lang=resolved_source,
+        target_lang=target_lang,
+    )
+    doc["reading_mode_override"] = override
+    doc["effective_reading_mode"] = effective_mode
+    return doc
+
+
+def _attach_processing_status(doc: dict, user_settings: Optional[dict] = None, disclosure: Optional[dict] = None) -> dict:
     from services.processing_policy import document_processing_status
-    doc["processing"] = document_processing_status(doc)
+    doc["processing"] = document_processing_status(doc, disclosure=disclosure)
     kind = doc.get("content_kind") or "pdf"
     doc["source_origin"] = doc.get("source_origin") or "local"
     doc["content_kind"] = kind
     doc["total_units"] = int(doc.get("content_unit_count") or doc.get("total_pages") or 0)
     doc["capabilities"] = {"translation": True, "search": True, "annotations": True, "memos": True, "chat": True, "export_pdf": True, "coordinate_crop": kind == "pdf", "text_anchor_capture": kind == "html_article", "original_site": kind == "html_article"}
+    attach_reading_mode(doc, user_settings=user_settings)
     return doc
 
 
@@ -164,13 +226,21 @@ def list_documents(
 
     rows_by_doc = db_bulk_translation_rows([doc["id"] for doc in docs])
     folder_map = db_get_document_folder_map(username) if username else {}
+    settings_by_user: dict[str, dict] = {}
+    if username:
+        settings_by_user[username] = db_get_language_settings(username)
+    from services.processing_policy import workspace_disclosure
+    disclosure = workspace_disclosure()
     for doc in docs:
         suffix = _translation_suffix_for_doc(
             doc, target_lang, style, ignore_math, ignore_table, ignore_refs,
         )
         doc["translated_pages"] = _resolve_translated_pages(rows_by_doc.get(doc["id"], []), suffix)
         doc["folder_id"] = folder_map.get(doc["id"])
-        _attach_processing_status(doc)
+        doc_user = doc.get("username") or username
+        if doc_user and doc_user not in settings_by_user:
+            settings_by_user[doc_user] = db_get_language_settings(doc_user)
+        _attach_processing_status(doc, user_settings=settings_by_user.get(doc_user, {}), disclosure=disclosure)
     return docs
 
 
@@ -186,11 +256,14 @@ def search_documents(username: str, query: str, only_trash: bool = False, docume
 
     rows_by_doc = db_bulk_translation_rows([doc["id"] for doc in docs])
     folder_map = db_get_document_folder_map(username) if username else {}
+    user_settings = db_get_language_settings(username) if username else {}
+    from services.processing_policy import workspace_disclosure
+    disclosure = workspace_disclosure()
     for doc in docs:
         doc["folder_id"] = folder_map.get(doc["id"])
         pages = sorted({r[0] for r in rows_by_doc.get(doc["id"], [])})
         doc["translated_pages"] = pages
-        _attach_processing_status(doc)
+        _attach_processing_status(doc, user_settings=user_settings, disclosure=disclosure)
     return docs
 
 
@@ -228,8 +301,8 @@ def update_folder(username: str, folder_id: str, name: Optional[str] = None, col
         updates["parent_id"] = parent_id
     return db_update_folder(folder_id, username, **updates)
 
-def delete_folder(username: str, folder_id: str, delete_papers: bool = False) -> bool:
-    return db_delete_folder(folder_id, username, delete_papers)
+def delete_folder(username: str, folder_id: str, delete_papers: bool = False, document_mode: Optional[str] = None) -> bool:
+    return db_delete_folder(folder_id, username, delete_papers, document_mode)
 
 def move_documents_to_folder(username: str, doc_ids: List[str], folder_id: Optional[str]) -> int:
     if folder_id and not db_get_folder(folder_id, username):
@@ -448,6 +521,18 @@ def get_translation_full(doc_id: str, page_num: int, suffix: str = "", fallback:
         except Exception:
             pass
     return {"translation": val or "", "sentences": []}
+
+
+def place_sentences(doc_id: str, page_num: int, sentences: list) -> list:
+    """저장된 번역 문장의 원문 위치를, 이후 PDF를 다시 분석한 페이지에 맞춥니다."""
+    from routers.upload import sessions
+    from services.pdf_layout import attach_source_mappings
+    pages = (sessions.get(doc_id) or {}).get("pages") or []
+    page = next((page for page in pages if page["page_num"] == page_num), {})
+    revision = (page.get("layout") or {}).get("layout_revision")
+    if revision and any((s.get("source_mapping") or {}).get("layout_revision") != revision for s in sentences):
+        attach_source_mappings(sentences, page)
+    return sentences
 
 
 def clear_translations(doc_id: str) -> None:

@@ -80,10 +80,12 @@ def cache_salt(username, document_id, revision):
 
 
 def configuration(with_secrets=True):
+    import config
     from services import inference_servers
     if inference_servers.state()['servers']:
         return inference_servers.get(with_secrets=with_secrets)
-    return {'engine': 'ollama', 'url': 'http://localhost:11434', 'models': [], 'model': '', 'api_key': ''}
+    # Docker sets OLLAMA_HOST to the host gateway, so the default is right there too.
+    return {'engine': 'ollama', 'url': config.OLLAMA_HOST, 'models': [], 'model': '', 'api_key': ''}
 
 
 def preference_table():

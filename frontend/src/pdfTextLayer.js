@@ -70,3 +70,25 @@ export function recoveredTextContent(spans, viewport) {
     }),
   }
 }
+
+/** Groups spans in reading order by the text line they are printed on. Only the ratio to the font
+ * size counts, so the lines are the same at every zoom.
+ */
+export function groupTextLines(spans) {
+  const lines = []
+  for (const span of spans) {
+    const line = lines.at(-1) || []
+    const last = line.at(-1)
+    // An index reaches towards the next line and a drop cap covers several, so a span is compared
+    // with text of its own size when the line has some.
+    const peers = line.filter(other => other.fontSize > span.fontSize * 0.9 && other.fontSize < span.fontSize * 1.8)
+    // Root and sum signs barely overlap their line. Text that jumps back to the left must overlap more.
+    const share = last && last.left + last.width - span.left > span.fontSize * 10 ? 0.5 : 0.1
+    const onLine = (peers.length ? peers : line).some(other =>
+      Math.min(span.top + span.fontSize, other.top + other.fontSize) - Math.max(span.top, other.top)
+        > share * Math.min(span.fontSize, other.fontSize))
+    if (onLine) line.push(span)
+    else lines.push([span])
+  }
+  return lines
+}

@@ -11,14 +11,16 @@ export default defineConfig({
   reporter: [['html', { open: 'never' }], ['list']],
   use: {
     baseURL: 'http://localhost:8934',
-    trace: 'retain-on-failure',
+    // Recording every passing test slows the whole suite down; CI records the retry.
+    trace: process.env.CI ? 'on-first-retry' : 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   webServer: {
     command: 'python3 -m http.server 8934 --directory dist',
     url: 'http://localhost:8934',
     reuseExistingServer: !process.env.CI,
-    timeout: 30_000,
+    // Python resolves its own host name on start, which takes about 35s on the macOS runners.
+    timeout: 120_000,
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

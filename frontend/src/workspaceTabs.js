@@ -378,7 +378,7 @@ export function createWorkspaceTabs(adapter) {
   scaleObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme-id'] })
   syncScale()
 
-  const icons = { dashboard: 'home', library: 'bookOpen', chats: 'messageCircle', notes: 'fileText', history: 'clock', graph: 'network', whiteboard: 'whiteboard', paper2code: 'code2' }
+  const icons = { dashboard: 'home', library: 'bookOpen', chats: 'messageCircle', notes: 'fileText', history: 'clock', graph: 'network', whiteboard: 'whiteboard', paper2code: 'code2', writing: 'edit3' }
   function tabIconName(tab) { return tab.kind === 'document' ? 'fileText' : icons[tab.target] }
   function title(tab) { return tab.kind === 'page' ? adapter.pageLabel(tab.target) : tab.title }
   function report(error) { adapter.toast(error?.message || t('navigation:tabs.loadError'), 'error') }
@@ -795,6 +795,8 @@ export function createWorkspaceTabs(adapter) {
     }
     const focusedTabElId = tabGroupsEl.contains(document.activeElement) ? document.activeElement.closest('[data-tab-id]')?.dataset.tabId : null
     const currentSplit = store.split
+    // Emptying the lists can reset their scroll offset (WebKit does so after a drop).
+    const scrolled = [leftGroup.list, rightGroup.list].map(list => [list, list.scrollLeft])
     leftGroup.list.replaceChildren()
     rightGroup.list.replaceChildren()
     if (currentSplit) {
@@ -807,6 +809,7 @@ export function createWorkspaceTabs(adapter) {
         leftGroup.list.append(createTabItem(tab, index, null))
       }
     }
+    for (const [list, left] of scrolled) if (list.scrollLeft !== left) list.scrollLeft = left
     if (store.active) outlet.setAttribute('aria-labelledby', `workspace-tab-${encodeURIComponent(store.activeTabId)}`)
     const active = tabGroupsEl.querySelector('[aria-selected="true"]')
     if (focusedTabElId) tabGroupsEl.querySelector(`[data-tab-id="${CSS.escape(focusedTabElId)}"] [role="tab"]`)?.focus({ preventScroll: true })
@@ -822,6 +825,13 @@ export function createWorkspaceTabs(adapter) {
     if (!tab) return
     const hash = tab.route || (tab.kind === 'document' ? `#viewer?id=${encodeURIComponent(tab.target)}` : `#${tab.target}`)
     if (push && location.hash !== hash) history.pushState({ screen: tab.kind === 'document' ? 'viewer' : 'library', page: tab.target, docId: tab.kind === 'document' ? tab.target : undefined }, '', hash)
+  }
+  // A page link applies once. Kept in the saved tab, it would win over the
+  // reading position the next time the app opens.
+  async function followRoute(ownerStore, id, runtime, route) {
+    await runtime.navigate(route)
+    const tab = ownerStore.tabs.find(item => item.id === id)
+    if (tab?.route === route && route) ownerStore.update(id, { route: undefined })
   }
   function makeFrame(tab) {
     const existing = frames.get(tab.id)
@@ -964,7 +974,7 @@ export function createWorkspaceTabs(adapter) {
           // PDF resumption belongs to this document, not the navigation queue.
           runtime.setActive(true).then(async () => {
             if (token !== generation || record.closed || !visibleIds.has(tab.id)) return
-            if (routeTabId === tab.id && route) await runtime.navigate(route)
+            if (routeTabId === tab.id && route) await followRoute(ownerStore, tab.id, runtime, route)
           }).catch(report)
         }
       } else {
@@ -1231,7 +1241,7 @@ export function createWorkspaceTabs(adapter) {
       const tab = record.store.visibleTabs.find(tab => tab.id === id)
       const refreshContext = record.refreshContext
       runtime.restore(refreshContext?.reading || tab?.reading).then(async () => {
-        if (!refreshContext) await runtime.navigate(tab?.route || '')
+        if (!refreshContext) await followRoute(record.store, id, runtime, tab?.route || '')
         record.loaded = true
         syncLoadingFor(id, record)
         delete record.refreshContext
@@ -1324,7 +1334,7 @@ export function createWorkspaceTabs(adapter) {
     openPage(page, { pushState = true, route } = {}) {
       return enqueue(async () => {
         if (isMinimalUi() && page !== 'library') page = 'library'
-        if (!WORKSPACE_PAGES.includes(page) || (adapter.mode() === 'general' && (page === 'graph' || page === 'whiteboard' || page === 'paper2code'))) page = 'dashboard'
+        if (!WORKSPACE_PAGES.includes(page) || (adapter.mode() === 'general' && (page === 'graph' || page === 'whiteboard' || page === 'paper2code' || page === 'writing'))) page = 'dashboard'
         const tab = store.openTab('page', page, adapter.pageLabel(page))
         // Explicit sidebar navigation returns to the page root.
         store.update(tab.id, { route: route?.startsWith(`#${page}?`) ? route : `#${page}` })

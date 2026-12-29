@@ -2,6 +2,138 @@
 
 EasyPaper의 변경 이력입니다. 데스크톱 릴리스는 버전별로, 이전 변경 사항은 병합된 날짜별로 정리합니다.
 
+## 1.7.3 - 2026-12-27
+
+### 한국어 (1.7.2 → 1.7.3)
+
+- AI 패널의 A2UI 버튼을 "시각화"로 바꾸고, `/`를 입력하면 스킬 목록을 표시하며, `/a2ui`와 `/sandbox`로 다음 답변의 시각화 형식을 지정
+- 연구 그래프의 논문 사이 연결선을 관련도와 점수에 따라 다른 굵기로 표시하고, 클릭하면 연결 강도를 수치로 표시
+- 확대·축소를 개선: Ctrl+휠과 터치패드 핀치(Windows 앱, Chromium 계열 브라우저)가 입력한 만큼 빠르게 반응하고, 버튼 확대·축소는 부드럽게 움직이며, 확대 후 흐려지거나 포인터 아래 지점이 밀리는 문제를 수정
+- 수식 하나를 상자 하나로 강조하고 일부만 가리켜도 전체를 선택하며, 번호 없는 수식과 `(1-9)`, `(3a)` 같은 번호를 인식하고, 수식이 문장을 끊거나 주변 문장을 끌어들이지 않도록 수정
+- 그림·표를 열면 맞는 그림과 캡션 전체를 보여 주고, 그림 라벨, 두 단에 걸친 캡션, 선이 적은 표, 잘려 나간 도면의 영역을 바르게 인식
+- 단과 그림을 건너 이어지는 문장과 문단을 하나로 유지하고, 읽는 순서를 바로잡으며, 러닝 헤드, 쪽 번호, 여백 용어가 본문에 섞이지 않도록 수정
+- 한국어·중국어·일본어 논문의 띄어쓰기, 수식, 캡션, 참조, 참고문헌 목록을 바르게 읽고, 한글(HWP) 수식 글꼴, Symbol 글꼴, 문자표가 없는 글꼴, 오래된 LaTeX 비트맵 글꼴의 글자를 복원
+- 스캔 문서를 Tesseract 프로그램으로 읽어 서버가 멈추거나 단이 섞이지 않게 하고, 필요한 쪽에만 OCR을 적용하며, 옆으로 스캔한 쪽과 Marker·MinerU가 읽은 스캔의 문장 위치를 지원
+- Marker·MinerU가 빠뜨린 본문, 참고문헌, 알고리즘, 각주를 유지하고, 글자는 PDF 원문의 철자를 따르며, 쪽 경계의 문단과 표의 행을 바르게 나눔
+- 괄호로 묶은 위첨자 번호와 더 다양한 저자 표기를 인용으로 연결
+- 저장한 논문은 열 때 새 규칙으로 한 번 다시 분석하고 저장한 번역을 새 분석에 연결. 번역, 주석, 메모, 채팅 기록은 그대로 유지
+- 여러 논문을 동시에 분석할 때 서로 섞이는 문제를 고치고, 그림을 빼고 텍스트를 읽어 분석을 단축
+- AI 답변이 생성되는 동안 채팅이 깜박이는 문제를 수정
+- 설정 창이 토글할 때 튀는 문제, 탭을 옮긴 뒤 탭 바 스크롤과 대화상자 포커스, 화면 문구를 불러오는 중의 클릭 유실, 랩 모드 CLI가 먼저 종료될 때 답변이 사라지는 문제를 수정
+- 새 기능과 작은 개선 사항을 소개하는 업데이트 둘러보기 슬라이드를 추가하고, 1.7.2 둘러보기를 본 사용자에게는 새 슬라이드만 표시
+
+### English (1.7.2 → 1.7.3)
+
+- Rename the AI panel's A2UI button to Visual, list the skills when you type `/`, and set the format of the next visual answer with `/a2ui` or `/sandbox`.
+- Draw links between papers in the research graph with a width that follows their relevance and score, and show the strength when a link is clicked.
+- Improve zoom: Ctrl+wheel and touchpad pinch (Windows app and Chromium browsers) respond as fast as the input, the zoom buttons ease, and pages no longer turn blurry or drift under the pointer.
+- Highlight each formula as one box from any of its parts, recognise unnumbered formulas and numbers such as `(1-9)` and `(3a)`, and keep formulas from cutting sentences or swallowing the text around them.
+- Open a figure or table reference to the right picture and its whole caption, and detect figure labels, two-column captions, sparsely ruled tables, and clipped drawings correctly.
+- Keep sentences and paragraphs whole across columns and figures, fix the reading order, and keep running heads, page numbers, and margin terms out of the body text.
+- Read word spacing, formulas, captions, references, and bibliographies in Korean, Chinese, and Japanese papers, and recover letters from Hangul (HWP) equation fonts, the Symbol font, fonts without a character table, and old LaTeX bitmap fonts.
+- Read scans with the Tesseract program so the server no longer stalls or mixes columns, use OCR only where needed, and handle sideways pages and sentence positions in scans read by Marker or MinerU.
+- Keep the body text, references, algorithms, and footnotes that Marker and MinerU dropped, spell words as the PDF does, and split page-break paragraphs and table rows correctly.
+- Link raised citation numbers in round brackets and more author name forms.
+- Analyse each saved paper once more with the new rules when you open it, and reconnect its stored translation. Translations, annotations, memos, and chat history are kept.
+- Keep papers that are analysed at the same time apart, and analyse faster by reading text without pictures.
+- Stop the chat from flickering while an answer streams.
+- Fix the Settings dialog jumping on toggles, tab bar scroll and dialog focus after moving tabs, clicks lost while page texts load, and Lab mode answers lost when the CLI exits early.
+- Add update tour slides for the new features and a list of smaller improvements; people who saw the 1.7.2 tour see only the new slides.
+
+## 1.7.2 - 2026-12-23
+
+### 한국어 (1.7.1 → 1.7.2)
+
+- 논문 브리핑을 기존 한계, 핵심 아이디어, 구조, 결과를 담은 그림 한 장으로 시작하고, 브리핑 글은 논문 본문을 근거로 쪽 링크, 읽는 순서, 관련 논문, 복습 질문을 함께 제공
+- 통합 검색과 명령 팔레트에서 모든 문서의 본문과 번역문을 검색하고, 라이브러리 화면의 질문에는 문서 본문을 근거로 해당 쪽을 여는 인용과 함께 답변
+- 연구 모드에 글쓰기 보조를 추가: 문장을 뒷받침하거나 반박하는 구절 찾기, 초안의 인용 검증, 논문 2~10편으로 문장마다 근거가 연결된 관련 연구 초안 작성을 지원하며 로컬 전용 논문은 외부 AI로 보내지 않음
+- AI가 논문의 참고문헌을 평가해 관련이 깊은 10편을 인용 이유와 함께 새 사이드바 탭, 본문, 연구 그래프에 표시하고, 더 다양한 본문 인용 형식과 참고문헌 목록을 올바르게 연결
+- Zotero와 컬렉션, 서지 정보, 태그, 노트를 양방향으로 동기화하고, 로컬 Zotero 7에서 가져오며, 충돌한 항목은 나란히 비교해 해결
+- DOI, arXiv, BibTeX, CSL-JSON으로 논문을 가져오고, BibTeX나 `\cite{}` 복사와 `.bib`, RIS, CSL-JSON, Obsidian 노트 내보내기를 지원하며, 내 태그와 문서 노트를 추가
+- 일본어와 중국어(간체) 화면, 번역이 필요 없는 문서를 위한 원문만 읽기 모드, 번역할 때 항상 지키는 내 용어집을 추가
+- 수식을 클릭하면 바로 설명하고, 수식 상자를 수식 자체에 맞추며, PDF 추출 과정에서 깨진 수식을 번역문에서 LaTeX로 복원
+- `/a2ui`로 인터랙티브 위젯을 직접 요청할 수 있고, 더 풍부한 구조도와 오프라인 수식 렌더링을 제공하며, AI가 답하기 전에 절 전체를 읽거나 필요한 쪽을 더 요청
+- Claude Code와 Codex의 답변과 번역을 쓰는 대로 표시하고, AI 답변이 실패하면 오류 카드로 원인을 안내
+- 모델 목록에 Claude Opus 5.6과 Sonnet 5.6, GPT-6.3 Astra, Gemini Helium, Qwen 3.8과 4, Muse Glimmer 1.5를 추가하고 GPT-5.6 Luna를 복원
+- Marker가 놓친 기호, 수식, 캡션을 복원하고, Marker가 OCR 없이 실행되면 알려 주며, 스캔 PDF의 언어에 맞춰 MinerU의 글자 인식 모델을 선택
+- 대시보드, 읽기 기록, 라이브러리를 더 빠르게 불러오고, 화면을 불러오는 동안 스켈레톤을 표시
+- 100%가 아닌 화면 배율에서 집중 모드, 원문 강조, 드래그 선택의 위치가 어긋나는 문제, 메모를 열었을 때의 페이지 정렬, 업로드를 멈추게 하던 AI 분류 대화상자를 수정하고, 뷰어, 라이브러리, 화이트보드, Paper2Code, 채팅, 노트, 동기화의 여러 버그를 수정
+- 새 기능을 소개하는 업데이트 둘러보기 슬라이드를 추가하고, 설정의 버튼은 이번 릴리스의 슬라이드만 다시 재생
+
+### English (1.7.1 → 1.7.2)
+
+- Open a paper briefing with one picture of its earlier limits, key idea, structure, and results. Briefing text is now grounded in the paper body with page links, a reading path, related papers, and review questions.
+- Search the body text and translations of every document from workspace search and the command palette, and ask questions on the library page that are answered from your documents with citations that open the page.
+- Add a writing assistant in research mode: find passages that support or contradict a sentence, check the citations in a draft, and draft related work from 2–10 papers with every sentence linked to its source. Local-only papers are never sent to external AI.
+- Rank a paper's references with AI and explain the ten most relevant in a new sidebar tab, in the text, and in the research graph. More in-text citation forms and bibliography layouts are linked correctly.
+- Sync collections, bibliographic data, tags, and notes with Zotero in both directions, import from a local Zotero 7, and resolve conflicts side by side.
+- Import papers by DOI, arXiv, BibTeX, or CSL-JSON, copy BibTeX or `\cite{}`, export `.bib`, RIS, CSL-JSON, and Obsidian notes, and add your own tags and document notes.
+- Add Japanese and Simplified Chinese interfaces, a source-only reading mode for documents that need no translation, and a personal glossary that translations must follow.
+- Explain an equation by clicking it, fit equation boxes to the formula itself, and restore formulas that PDF extraction flattened as LaTeX in translations.
+- Request an interactive widget with `/a2ui`, with richer architecture diagrams and offline math rendering, and let the AI read whole sections or ask for more pages before it answers.
+- Show Claude Code and Codex answers and translations while they are written, and explain why an AI answer failed with an error card.
+- Add Claude Opus 5.6 and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium, Qwen 3.8 and 4, and Muse Glimmer 1.5 to the model lists, and restore GPT-5.6 Luna.
+- Recover symbols, formulas, and captions that Marker lost, tell you when Marker runs without OCR, and match MinerU's text recognition to the language of scanned PDFs.
+- Load the dashboard, reading history, and library faster, and show skeleton placeholders while screens load.
+- Fix focus mode, source highlights, and drag selection at UI scales other than 100%, page alignment with memos open, AI classification dialogs that stalled uploads, and other bugs across the viewer, library, whiteboard, Paper2Code, chat, notes, and sync.
+- Add update tour slides for the new features; the Settings button replays only this release's slides.
+
+## 1.7.1 - 2026-12-16
+
+### 한국어 (1.7.0 → 1.7.1)
+
+- AI 답변에 인터랙티브 위젯을 표시: 선언형 A2UI 컴포넌트와 샌드박스 시각화를 AI 패널 답변 안에서 렌더링
+- AI로 그림·표·수식을 설명: 오버레이에 자동 설명을 표시하고, 전용 모델 그룹과 개인정보 정책, 설정의 백그라운드 자동 생성 옵션을 제공하며 수식 설명과 더 선명한 잘라낸 이미지를 포함
+- AI 패널 입력창에 질문이 읽는 문서를 칩으로 표시하고, 두 편 이상이면 그래프·뷰어·Paper2Code·비교·화이트보드 대상에서 다음 질문에 쓰지 않을 논문을 제외
+- AI 패널 대화 전체에 하나의 채팅 모델을 사용하고 Paper2Code 모델 설정을 추가했으며, 화이트보드 모델은 AI 생성에만 적용
+- 업데이트 창에 설치된 버전과 새 버전 사이의 모든 버전의 개발자 코멘트를 표시
+- 로컬 전용 문서에서 파생된 항목은 OpenAlex 조회를 건너뛰고, KaTeX와 글꼴을 CDN 대신 번들로 제공하며, 웹·서버 설치는 기본 관리자 비밀번호를 바꾸도록 요구
+- 확대·축소 중 페이지 프레임과 번역 블록이 페이지와 함께 크기를 바꾸고, 메모를 열어도 원문과 번역이 가운데 정렬을 유지
+- 인라인 수식과 단 나눔이 있는 MinerU 문장을 매핑하고, 수식 오버레이와 AI 패널 근거 카드의 LaTeX 렌더링을 보강
+- AI 입력창이 줄이 늘 때마다 커지도록 하고, 수식의 설명 버튼 위로 문장 메뉴가 열리지 않게 했으며, 기록과 노트 페이지에서 대시보드 문구를 불러오도록 수정
+- 새 기능을 소개하는 업데이트 둘러보기 슬라이드 3장을 추가해 1.7.0 둘러보기를 본 사용자에게만 표시하고, 설정·서버 연결 대화상자와 스크롤바를 정리
+
+### English (1.7.0 → 1.7.1)
+
+- Show AI answers with interactive widgets: declarative A2UI components and sandboxed visuals render inside AI panel answers.
+- Explain figures, tables, and equations with AI: overlays show automatic explanations, with a dedicated model group, a privacy policy, and a Settings option to generate them in the background. Equation explanations and crisper clipped images are included.
+- List the documents a question reads as chips in the AI panel composer. With two or more, remove a paper from the next questions in the graph, viewer, Paper2Code, compare, and whiteboard targets.
+- Use one chat model for all AI panel conversations and add a Paper2Code model setting; the whiteboard model now applies to AI generation only.
+- Show developer comments for every version between your installed version and the new one in the update dialog.
+- Skip OpenAlex lookups for anything derived from a local-only document, bundle KaTeX and fonts instead of loading them from CDNs, and require web and server installs to replace the default admin password.
+- Keep the page frame and translation block in step with the page while zooming, and keep the original and translation centered when memos are open.
+- Map MinerU sentences that contain inline math and column breaks, and harden LaTeX rendering for equation overlays and AI panel evidence cards.
+- Grow the AI composer with each new line, keep the sentence menu from opening over an equation's Explain button, and load dashboard strings on the History and Notes pages.
+- Add three update tour slides for the new features, shown only to people who saw the 1.7.0 tour, and tidy the Settings dialog, server connection dialog, and scrollbars.
+
+## 1.7.0 - 2026-12-11
+
+### 한국어 (1.6.9 → 1.7.0)
+
+- AI 패널이 현재 화면을 이해하도록 개선: 라이브러리, 노트, 기록, 대시보드, 화이트보드, Paper2Code 화면에 대해 질문할 수 있으며, 데이터베이스에서 만든 화면 맥락을 워크스페이스별로 분리된 페이지 대화에 스트리밍
+- 대화를 탐색·고정·잠금·삭제하는 AI 대화 페이지를 추가하고, 행 메뉴, 논문별 보기, 크기 조절 가능한 패널을 제공
+- 연구 답변에서 라이브러리 밖 논문을 OpenAlex로 확인하고, 로컬 전용 논문이 포함된 비교 질문은 외부 조회에서 제외하며, 중지해도 답변이 사라지지 않도록 확인 시간을 제한
+- 답변 링크를 앱 밖에서 열고, 선택·표시 논문 ID를 서버 한도로 제한하며, 라이브러리 범위 칩이 검색과 필터를 따르도록 하고, 노트 맥락에서 너무 큰 논문은 일부를 유지
+- 화이트보드와 Paper2Code 홈을 카드로 표시하고 상단 바에 뒤로/앞으로 이동을 추가했으며, 라이브러리·노트·기록의 페이지 부제를 제거
+- 업데이트 후 새 기능을 실제 화면 녹화로 소개하는 업데이트 둘러보기를 추가하고, 전역 AI 어시스턴트 패널을 안내
+- DocC JSON을 읽어 JS 전용 문서를 가져오고, 전체 문서 가져오기, 계층형 목차, DocC 그룹 제목을 지원
+- 설정 → 랩 모드에서 CLI 에이전트로 랩 서버를 설치: 생성된 설치 프롬프트가 Docker 또는 systemd를 묻고, 서버가 출력한 연결 코드를 앱이 해석
+- 케밥 메뉴가 UI 배율과 관계없이 버튼 아래에 열리도록 하고 기록 버튼 정렬을 수정
+- EasyPaper를 AGPL-3.0 라이선스로 공개
+
+### English (1.6.9 → 1.7.0)
+
+- Make the AI panel page-aware: ask about the Library, Notes, History, Dashboard, Whiteboard, and Paper2Code screens, with page context built from the database and streamed in page conversations kept separate per workspace.
+- Add an AI Chats page to browse, pin, lock, and delete conversations, with row menus, a by-paper view, and resizable panes.
+- Check papers outside the library on OpenAlex in research answers, keep compare questions about local-only papers out of external lookups, and bound the check so stopping cannot lose the answer.
+- Open answer links outside the app, cap selected and visible paper ids to server limits, make the library scope chip follow search and filters, and keep part of an oversized paper in notes context.
+- Show the Whiteboard and Paper2Code homes as cards with back/forward navigation in the top bar, and remove page subtitles from Library, Notes, and History.
+- Add an update tour with real-UI screen recordings that introduces new features after an update, including the global AI assistant panel.
+- Import JS-only documentation by reading DocC JSON, with full-document import, hierarchical outlines, and DocC group headings.
+- Install the Lab server with a CLI agent from Settings → Lab mode: the generated install prompt asks for Docker or systemd, and the server prints a connection code the app parses.
+- Open kebab menus under their button at any UI scale and align the history buttons.
+- License EasyPaper under AGPL-3.0.
+
 ## 1.6.9 - 2026-12-06
 
 ### 한국어 (1.6.8 → 1.6.9)

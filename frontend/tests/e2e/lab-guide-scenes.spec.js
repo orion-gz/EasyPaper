@@ -18,7 +18,8 @@ async function openGuide(page, clock = true, scheme = 'dark') {
   }
   if (clock) {
     const now = new Date('2026-11-04T12:00:00Z')
-    await page.clock.install({ time: now })
+    // The installed clock runs until it is paused, and it cannot be paused in its own past.
+    await page.clock.install({ time: now.getTime() - 60_000 })
     await page.clock.pauseAt(now)
   }
   await page.evaluate(() => document.dispatchEvent(new CustomEvent('easypaper:open-settings', { detail: { category: 'tab-general' } })))
@@ -273,8 +274,8 @@ for (const scheme of ['dark', 'light']) {
         const expected = await guideButton.evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property)
         await expect(introButtons.first()).toHaveCSS(property, expected)
       }
-      await expect(introButtons.last()).toBeDisabled()
-      await expect(introButtons.last()).toHaveCSS('opacity', '0.45')
+      await expect(introButtons.nth(1)).toBeDisabled()
+      await expect(introButtons.nth(1)).toHaveCSS('opacity', '0.45')
       const selected = guide.locator('.segmented-control [aria-pressed=true]')
       const unselected = guide.locator('.segmented-control [aria-pressed=false]')
       expect(await selected.evaluate(node => getComputedStyle(node).backgroundColor))

@@ -12,8 +12,10 @@ import {
   computeTagFilteredSubgraphIds,
   placeLabelsWithoutOverlap,
   getLensPreset,
+  paperEdgeStrength,
 } from '../src/researchGraphModel.js'
 import {
+  edgeWidthForStrength,
   clientPointToCanvasLocal,
   stepPhysicsSimulation,
   findShortestPathInGraph,
@@ -339,4 +341,19 @@ test('enrichGraphElements exposes paperDomain/paperMethod and computeTagFiltered
   const methIds = computeTagFilteredSubgraphIds(enriched, 'method::pegRNA Optimization')
   assert.equal(methIds.has('paper:p1'), true)
   assert.equal(methIds.has('paper:p2'), false)
+})
+
+test('links between papers are rated 0-100 whatever the source of the rating', () => {
+  assert.equal(paperEdgeStrength({ type: 'citation', relevance: 87 }), 87)
+  assert.equal(paperEdgeStrength({ type: 'citation', relevance: 0 }), 0)
+  assert.equal(paperEdgeStrength({ type: 'same_domain', score: 0.926 }), 93)
+  assert.equal(paperEdgeStrength({ type: 'citation', ref_num: 3 }), null)
+  assert.equal(paperEdgeStrength({ type: 'user_link', score: null }), null)
+})
+
+test('links grow with their strength, and visibly so in the 80-93 range most scores fall in', () => {
+  assert.equal(edgeWidthForStrength(null, 1.35), 1.35)
+  assert.equal(edgeWidthForStrength(0, 1.35), 1)
+  assert.equal(edgeWidthForStrength(100, 1.35), 5)
+  assert.ok(edgeWidthForStrength(93, 1) - edgeWidthForStrength(80, 1) > 1)
 })

@@ -137,6 +137,7 @@ async function synchronize(page) {
     annotationsQueued: false, memosQueued: false })
 }
 
+// With nothing queued, synchronize() can return before the fetched snapshot lands, so poll the stored data.
 async function localData(page, resource) {
   return page.evaluate(resource => JSON.parse(localStorage.getItem(`easypaper_${resource}_doc-sync`) || '{}'), resource)
 }
@@ -158,21 +159,21 @@ test('Mac/Windows 컨텍스트가 항목을 병합하고 충돌·삭제를 보�
   await synchronize(windows)
   await synchronize(mac)
   await synchronize(windows)
-  expect((await localData(mac, 'memos')).page_1[0].content).toBe('Windows memo')
-  expect((await localData(windows, 'annotations')).page_1[0].text).toBe('Mac')
+  await expect.poll(async () => (await localData(mac, 'memos')).page_1?.[0].content).toBe('Windows memo')
+  await expect.poll(async () => (await localData(windows, 'annotations')).page_1?.[0].text).toBe('Mac')
 
   await record(mac, 'memos', { page_1: [{ id: 'shared-memo', content: 'Mac edit' }] })
   await record(windows, 'memos', { page_1: [{ id: 'shared-memo', content: 'Windows edit' }] })
   await synchronize(mac)
   await synchronize(windows)
   await synchronize(mac)
-  const contents = (await localData(mac, 'memos')).page_1.map(item => item.content).sort()
-  expect(contents).toEqual(['Mac edit', 'Windows edit'])
+  await expect.poll(async () => (await localData(mac, 'memos')).page_1?.map(item => item.content).sort())
+    .toEqual(['Mac edit', 'Windows edit'])
 
   await record(mac, 'annotations', {})
   await synchronize(mac)
   await synchronize(windows)
-  expect(await localData(windows, 'annotations')).toEqual({})
+  await expect.poll(() => localData(windows, 'annotations')).toEqual({})
 
   await macContext.close()
   await windowsContext.close()

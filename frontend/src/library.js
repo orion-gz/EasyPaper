@@ -1,4 +1,5 @@
 import { clearDocumentPageCache } from './pdfPageCache.js'
+import { parseApiError, t } from './i18n.js'
 
 const API_BASE = '/api'
 const SHARED_GET_TTL_MS = 5000
@@ -22,8 +23,54 @@ async function fetchJsonWithSharedTtl(url, errorMessage, { fresh = false } = {})
   return promise
 }
 
-export function invalidateLibraryGetCache() {
+// What each page last showed, as JSON, so a page opened again appears at once.
+// In memory only: a paper list must not stay on the device after the tab closes.
+const viewSnapshots = new Map()
+let snapshotEpoch = 0
+
+/** After an edit. keepSnapshots is for reading time: old numbers may show briefly, a deleted paper may not. */
+export function invalidateLibraryGetCache({ keepSnapshots = false } = {}) {
   sharedGetCache.clear()
+  if (keepSnapshots) return
+  viewSnapshots.clear()
+  snapshotEpoch += 1
+}
+
+/**
+ * Show a page from its last data right away, then load it again and redraw only if something changed.
+ *
+ * load() resolves to { data, partial }. show(data, { partial, refreshed }) draws it; refreshed means the
+ * page is already on screen. showStale() runs when the new data could not be loaded and the old stays.
+ * Without old data, showPlaceholder() runs first and a failed load rejects.
+ * A result is not kept when an edit or a logout happened during its load.
+ */
+export async function loadView(key, { load, show, showPlaceholder, showStale, useSnapshot = true }) {
+  const old = useSnapshot ? viewSnapshots.get(key) : undefined
+  const epoch = snapshotEpoch
+  if (old === undefined) showPlaceholder?.()
+  const loading = load()
+  if (old !== undefined) {
+    loading.catch(() => {}) // handled below, once the old data is on screen
+    await show(JSON.parse(old), { partial: false, refreshed: false })
+  }
+  let result
+  try {
+    result = await loading
+  } catch (err) {
+    if (old === undefined) throw err
+    showStale?.(err)
+    return
+  }
+  // Edited meanwhile: this answer may predate the edit and would undo it on screen. The next visit loads anew.
+  if (old !== undefined && epoch !== snapshotEpoch) return
+  const { data, partial = false } = result
+  if (partial && old !== undefined) {
+    showStale?.()
+    return
+  }
+  const json = JSON.stringify(data)
+  if (!partial && epoch === snapshotEpoch) viewSnapshots.set(key, json)
+  if (json !== old) await show(data, { partial, refreshed: old !== undefined })
 }
 
 function buildQuery(options = {}) {
@@ -40,8 +87,8 @@ function buildQuery(options = {}) {
   return query ? "?" + query : ""
 }
 
-export async function fetchLibrary(options = {}) {
-  return fetchJsonWithSharedTtl(`${API_BASE}/library${buildQuery(options)}`, '라이브러리 조회 실패')
+export async function fetchLibrary(options = {}, { fresh = false } = {}) {
+  return fetchJsonWithSharedTtl(`${API_BASE}/library${buildQuery(options)}`, '라이브러리 조회 실패', { fresh })
 }
 
 
@@ -62,8 +109,8 @@ export async function updateLibraryFolder(folderId, payload) {
   invalidateLibraryGetCache()
   return res.json()
 }
-export async function deleteLibraryFolder(folderId, deletePapers = false) {
-  const res = await fetch(`${API_BASE}/library/folders/${encodeURIComponent(folderId)}?delete_papers=${deletePapers}`, { method: 'DELETE' })
+export async function deleteLibraryFolder(folderId, deletePapers = false, documentMode = '') {
+  const res = await fetch(`${API_BASE}/library/folders/${encodeURIComponent(folderId)}?delete_papers=${deletePapers}${documentMode ? `&document_mode=${documentMode}` : ''}`, { method: 'DELETE' })
   if (!res.ok) throw new Error((await res.json()).detail || '폴더 삭제 실패')
   invalidateLibraryGetCache()
   return res.json()
@@ -175,6 +222,18 @@ export async function updateLibraryTranslation(docId, pageNum, payload, options 
   invalidateLibraryGetCache()
   return res.json()
 }
+export function parseContentDispositionFilename(header) {
+  if (typeof header !== 'string' || !header) return null
+  const starMatch = header.match(/filename\*\s*=\s*UTF-8''([^;\r\n]+)/i)
+  if (starMatch?.[1]) {
+    try {
+      const decoded = decodeURIComponent(starMatch[1].trim().replace(/^["']|["']$/g, ''))
+      if (decoded) return decoded
+    } catch { /* fall back to local suffix */ }
+  }
+  return null
+}
+
 export async function exportAnnotatedPdf(docId, payload) {
   const res = await fetch(`${API_BASE}/library/${docId}/export-pdf`, {
     method: 'POST',
@@ -182,16 +241,12 @@ export async function exportAnnotatedPdf(docId, payload) {
     body: JSON.stringify(payload)
   })
   if (!res.ok) {
-    let message = 'PDF 내보내기 실패'
-    try {
-      const err = await res.json()
-      message = err.detail || message
-    } catch {
-      // JSON이 아닌 경우 기본 메시지 사용
-    }
-    throw new Error(message)
+    throw parseApiError(await res.json().catch(() => null), t('errors:unknown'))
   }
-  return res.blob()
+  const blob = await res.blob()
+  const filename = parseContentDispositionFilename(res.headers?.get?.('content-disposition'))
+  if (filename) Object.defineProperty(blob, 'exportFilename', { value: filename, enumerable: false })
+  return blob
 }
 
 // 하이라이트/주석·메모의 서버 미러. localStorage가 원본(source of truth)이며
@@ -305,14 +360,20 @@ export async function searchLibrary(query, documentMode = null) {
 
 export async function fetchLibraryReferences(docId) {
   const res = await fetch(`${API_BASE}/library/${docId}/references`)
-  if (!res.ok) throw new Error('참고문헌 목록 조회 실패')
+  if (!res.ok) {
+    throw Object.assign(
+      parseApiError(await res.json().catch(() => null), t('errors:unknown')),
+      { status: res.status },
+    )
+  }
   return res.json()
 }
 
 export async function resolveLibraryReference(docId, refNum) {
   const res = await fetch(`${API_BASE}/library/${docId}/references/${encodeURIComponent(refNum)}`)
   if (!res.ok) {
-    if (res.status === 404) return null
+    // 409: local-only document, external lookups are off - same as no match
+    if (res.status === 404 || res.status === 409) return null
     throw new Error('참고문헌 링크 조회 실패')
   }
   return res.json()
@@ -428,6 +489,13 @@ export async function fetchLibraryGaps() {
 
 export async function fetchLibraryDashboard() {
   return fetchJsonWithSharedTtl(`${API_BASE}/library/dashboard`, '대시보드 조회 실패')
+}
+
+// Separate from the dashboard request: without a cached result this waits for a model.
+export async function fetchDashboardInsights() {
+  const res = await fetch(`${API_BASE}/library/dashboard/insights`)
+  if (!res.ok) throw parseApiError(await res.json().catch(() => null), t('dashboard:insightsLoadFailed'))
+  return res.json()
 }
 
 // 뷰어/비교 화면이 보이고 포커스된 동안 주기적으로 경과 초를 보고한다(main.js의
@@ -558,19 +626,88 @@ export async function regeneratePrimer(docId, targetLang = '한국어') {
   return res.json()
 }
 
-export async function fetchReferenceAnalysis({ docId, targetLang, pageNum }, refKey) {
-  const query = new URLSearchParams({ target_lang: targetLang })
-  if (pageNum != null) query.set('page_num', pageNum)
-  const response = await fetch(`${API_BASE}/library/${docId}/references/${encodeURIComponent(refKey)}/analysis?${query}`)
-  if (!response.ok) throw new Error('Reference analysis lookup failed')
+async function referenceRequest({ docId, targetLang }, path, body) {
+  const url = `${API_BASE}/library/${docId}/${path}`
+  const response = body
+    ? await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target_lang: targetLang, ...body }),
+    })
+    : await fetch(`${url}?${new URLSearchParams({ target_lang: targetLang })}`)
+  if (response.ok) return response.json()
+  const payload = await response.json().catch(() => null)
+  throw Object.assign(new Error('Reference ranking failed'), { status: response.status, code: payload?.code })
+}
+
+export const fetchReferenceRanking = context => referenceRequest(context, 'reference-ranking')
+export const runReferenceRanking = (context, force = false) => referenceRequest(context, 'reference-ranking', { force })
+export const analyzeReference = (context, refKey) =>
+  referenceRequest(context, `references/${encodeURIComponent(refKey)}/analysis`, {})
+
+// The at-a-glance picture of the briefing. Starting returns a stored picture or begins a run; fetching only reports.
+export const startBriefVisual = (docId, targetLang, force = false) =>
+  referenceRequest({ docId, targetLang }, 'brief-visual', { force })
+export const fetchBriefVisual = (docId, targetLang) => referenceRequest({ docId, targetLang }, 'brief-visual')
+
+function unnumberedEquationBBox(target) {
+  if (!target || target.label !== 'Equation') return null
+  const left = Number(target.left)
+  const top = Number(target.top)
+  const width = Number(target.width)
+  const height = Number(target.height)
+  if (![left, top, width, height].every(Number.isFinite)) return null
+  return {
+    left: Math.round(left * 100) / 100,
+    top: Math.round(top * 100) / 100,
+    width: Math.round(width * 100) / 100,
+    height: Math.round(height * 100) / 100,
+  }
+}
+
+export async function fetchFigureExplanation({ docId, targetLang }, target) {
+  const { label, page } = target
+  const query = new URLSearchParams({
+    label,
+    target_lang: targetLang,
+    figure_page: String(page),
+  })
+  const bbox = unnumberedEquationBBox(target)
+  if (bbox) {
+    query.set('left', String(bbox.left))
+    query.set('top', String(bbox.top))
+    query.set('width', String(bbox.width))
+    query.set('height', String(bbox.height))
+  }
+  const response = await fetch(`${API_BASE}/library/${docId}/figures/explanation?${query}`)
+  if (!response.ok) throw new Error('Figure explanation lookup failed')
   return response.json()
 }
 
-export async function analyzeReference({ docId, targetLang, pageNum }, refKey, force = false) {
-  const response = await fetch(`${API_BASE}/library/${docId}/references/${encodeURIComponent(refKey)}/analysis`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ target_lang: targetLang, force, page_num: pageNum }),
+export async function explainFigure({ docId, targetLang }, target, force = false) {
+  const { label, page } = target
+  const payload = {
+    label,
+    target_lang: targetLang,
+    figure_page: page,
+    force,
+  }
+  const bbox = unnumberedEquationBBox(target)
+  if (bbox) payload.bbox = bbox
+  const response = await fetch(`${API_BASE}/library/${docId}/figures/explanation`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
   })
-  if (!response.ok) throw new Error('Reference analysis failed')
+  if (!response.ok) {
+    let body = null
+    try { body = await response.json() } catch {}
+    const detail = body?.detail
+    const code = body?.code || (detail && typeof detail === 'object' ? detail.code : null)
+    const msg = body?.fallback || (detail && typeof detail === 'object' ? detail.fallback : detail) || 'Figure explanation failed'
+    const err = new Error(typeof msg === 'string' ? msg : 'Figure explanation failed')
+    err.status = response.status
+    err.code = code || null
+    throw err
+  }
   return response.json()
 }

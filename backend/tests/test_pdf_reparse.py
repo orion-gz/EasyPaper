@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sqlite3
 import sys
@@ -680,3 +681,111 @@ def test_failed_shared_parse_can_be_retried(isolated_dirs, monkeypatch):
         reparse.load_document_parse(doc_id, doc, str(path))
     assert reparse.load_document_parse(doc_id, doc, str(path))["images"] == []
     assert len(calls) == 2
+
+
+_KOREAN = "본 논문에서는 번역 품질을 높이는 새로운 학습 방법을 제안한다."
+_ENGLISH = "This paper proposes a training method that improves translation quality."
+
+
+@pytest.fixture
+def mineru_worker(monkeypatch, tmp_path):
+    """Pretend the MinerU environment is installed so a worker command can be built."""
+    import venv_manager
+    monkeypatch.setattr(venv_manager, "MINERU_VENV", str(tmp_path / "venv"))
+    monkeypatch.setattr(venv_manager, "is_venv_available", lambda _path: True)
+    monkeypatch.setattr(venv_manager, "is_packaged_desktop", lambda: False)
+    monkeypatch.delenv("EASYPAPER_MINERU_LANGUAGE", raising=False)
+
+
+def _text_pdf(path, lines):
+    with fitz.open() as doc:
+        page = doc.new_page()
+        for index, line in enumerate(lines):
+            page.insert_text((40, 60 + index * 20), line, fontname="korea", fontsize=10)
+        doc.save(path)
+    return str(path)
+
+
+@pytest.mark.parametrize("lines,source_language,expected", [
+    ([_KOREAN] * 10, "auto", "korean"),
+    ([_KOREAN] * 10 + [_ENGLISH] * 5, "auto", "korean"),  # English abstract and references
+    ([_ENGLISH] * 10 + ["홍길동, 서울대학교"], "auto", "en"),
+    ([], "auto", "auto"),     # a scan says nothing about its language: the worker reads a few lines of it
+    (["Downloaded from www.example.org on 3 May 2021"], "auto", "auto"),  # a stamp on a scanned page
+    (["서울대학교 중앙도서관에서 내려받은 문서입니다. 무단으로 배포하지 마십시오. 이용 약관을 확인하십시오."], "auto", "korean"),
+    ([], "ko", "korean"),     # unless the reader chose it
+    ([], "zh-Hant", "chinese_cht"),
+    ([], "de", "latin"),
+    ([_KOREAN] * 10, "en", "en"),
+])
+def test_mineru_worker_reads_the_document_language(mineru_worker, tmp_path, lines, source_language, expected):
+    from services import reparse
+    path = _text_pdf(tmp_path / "source.pdf", lines)
+    _command, env = reparse._worker_command("mineru", path, "/out.json", source_language)
+    assert env["EASYPAPER_MINERU_LANGUAGE"] == expected
+
+
+def test_mineru_uses_the_language_chosen_for_its_worker(monkeypatch, tmp_path):
+    import sys
+    import types
+    from services import pdf_parser
+    seen = []
+
+    def do_parse(output_dir, p_lang_list, **_kwargs):
+        seen.append(p_lang_list)
+        target = os.path.join(output_dir, "doc", "auto")
+        os.makedirs(target)
+        with open(os.path.join(target, "doc_content_list.json"), "w", encoding="utf-8") as handle:
+            json.dump([], handle)
+
+    monkeypatch.setitem(sys.modules, "mineru", types.ModuleType("mineru"))
+    monkeypatch.setitem(sys.modules, "mineru.cli", types.ModuleType("mineru.cli"))
+    monkeypatch.setitem(sys.modules, "mineru.cli.common", types.SimpleNamespace(do_parse=do_parse))
+    monkeypatch.setitem(sys.modules, "services.ocr_language", types.SimpleNamespace(scan_model=lambda _path: "th"))
+    for name, language in (("a.pdf", "korean"), ("b.pdf", None), ("c.pdf", "auto")):
+        path = _text_pdf(tmp_path / name, [_ENGLISH])
+        if language:
+            monkeypatch.setenv("EASYPAPER_MINERU_LANGUAGE", language)
+        else:
+            monkeypatch.delenv("EASYPAPER_MINERU_LANGUAGE")
+        pdf_parser._run_mineru(path)
+    assert seen == [["korean"], ["en"], ["th"]]
+
+
+@pytest.mark.asyncio
+async def test_every_mineru_run_knows_the_language_the_reader_chose(isolated_dirs, monkeypatch):
+    from services import image_window, parse_job, reparse
+    from services.document_tasks import create_task
+    path = _make_document(isolated_dirs, "chosen")
+    with isolated_dirs["db"].get_db() as conn:
+        conn.execute("UPDATE documents SET source_language = 'ko', parser_engine = 'mineru' WHERE id = 'chosen'")
+        conn.commit()
+    doc = isolated_dirs["db"].db_get_document("chosen")
+    chosen = []
+
+    def command(engine, pdf_path, output_path, source_language="auto"):
+        chosen.append(source_language)
+        raise RuntimeError("stop before starting the worker")
+
+    monkeypatch.setattr(reparse, "_worker_command", command)
+    monkeypatch.setattr(image_window, "_worker_command", command)
+
+    with pytest.raises(RuntimeError, match="stop before"):
+        reparse.load_document_parse("chosen", doc, str(path))
+    task_id = _insert_preview(isolated_dirs, "chosen", isolated_dirs["library_dir"] / "chosen.json", status="queued")
+    await reparse._run_preview(task_id, str(path))
+    job = image_window.schedule_precise_window_job(
+        "chosen", "identity", "mineru", str(path), [1], cache_dir=str(isolated_dirs["library_dir"]),
+        source_language=doc["source_language"])
+    job.thread.join(10)
+
+    upload = isolated_dirs["upload_dir"] / "chosen-upload"
+    upload.mkdir()
+    (upload / "document.pdf").write_bytes(path.read_bytes())
+    task = create_task("chosen-upload", "parse", {
+        "parser_engine": "mineru", "filename": "new.pdf", "username": "testuser", "document_mode": "general",
+        "source_lang": "ko"})
+    with pytest.raises(RuntimeError, match="stop before"):
+        await parse_job.execute_parse_task(task["id"], {}, upload_root=str(isolated_dirs["upload_dir"]),
+                                           metadata_reader=lambda _: {})
+    assert chosen == ["ko"] * 4

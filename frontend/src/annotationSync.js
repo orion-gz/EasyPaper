@@ -139,12 +139,10 @@ function writeQueue(resource, docId, queue, storage) {
 function enqueue(queue, mutation) {
   const index = queue.findIndex(entry => entry.item_id === mutation.item_id)
   if (index < 0) return [...queue, mutation]
-  const existing = queue[index]
-  if (existing.operation === 'upsert' && existing.base_version === 0 && mutation.operation === 'delete') {
-    return queue.filter((_, itemIndex) => itemIndex !== index)
-  }
+  // A delete replaces a queued creation instead of cancelling it out: the
+  // creation may already be on its way to the server.
   const next = queue.slice()
-  next[index] = { ...mutation, base_version: existing.base_version }
+  next[index] = { ...mutation, base_version: queue[index].base_version }
   return next
 }
 
@@ -246,7 +244,15 @@ export async function syncResource(resource, docId, options = {}) {
       latest = requireSnapshot(await config.patchMutations(docId, {
         client_id: getSyncClientId(storage), mutations: queue,
       }, { keepalive: options.keepalive === true }))
-      queue = readQueue(resource, docId, storage).filter(item => !sentIds.has(item.mutation_id))
+      // Edits made while the request was running build on what was just saved.
+      const saved = new Set((latest.results || [])
+        .filter(result => !result.conflict_copy && !result.delete_conflict_preserved)
+        .map(result => result.item_id))
+      queue = readQueue(resource, docId, storage)
+        .filter(item => !sentIds.has(item.mutation_id))
+        .map(item => saved.has(item.item_id)
+          ? { ...item, base_version: Number(latest.item_versions?.[item.item_id] || 0) }
+          : item)
       writeQueue(resource, docId, queue, storage)
     }
     const merged = overlayPending(latest.data || {}, queue)

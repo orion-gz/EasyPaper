@@ -89,6 +89,8 @@ test('switching personal providers keeps the CLI picker usable', async ({ page }
   await setup(page, 'member', true)
   await page.locator('#settings-nav-model').click()
   await expect(page.locator('#lab-personal-form')).toBeVisible()
+  // The form is inert until its saved values are loaded; a forced selectOption ignores that and would be overwritten.
+  await expect(page.locator('#lab-personal-form')).toHaveJSProperty('inert', false)
   await page.locator('#lab-personal-provider').selectOption('codex', { force: true })
   const models = page.locator('#lab-personal-model')
   const picker = models.locator('..').locator('.provider-picker-btn')

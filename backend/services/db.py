@@ -6,6 +6,8 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any, Tuple
 
+from services.glossary import merge as merge_glossary
+
 # DB_PATH 환경변수가 있으면 그대로 쓰고(Docker 등에서 데이터 볼륨 경로로
 # 지정), 없으면 기존과 동일하게 backend/의 부모 기준 경로를 그대로 쓴다.
 DB_PATH = os.getenv("DB_PATH") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "easypaper.db")
@@ -95,6 +97,7 @@ def init_db():
             content TEXT NOT NULL,
             content_revision INTEGER NOT NULL DEFAULT 1,
             evidence_verification TEXT,
+            ui_payload TEXT,
             created_at TEXT NOT NULL,
             FOREIGN KEY (doc_id) REFERENCES documents (id) ON DELETE CASCADE
         )
@@ -275,6 +278,7 @@ def init_db():
             "ALTER TABLE page_insights ADD COLUMN content_revision INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE chats ADD COLUMN content_revision INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE chats ADD COLUMN evidence_verification TEXT",
+            "ALTER TABLE chats ADD COLUMN ui_payload TEXT",
             # 대화(conversations) 단위 기록. NULL이면 그 문서의 legacy 대화다.
             "ALTER TABLE chats ADD COLUMN conversation_id TEXT",
         ):
@@ -585,6 +589,7 @@ def init_db():
             except sqlite3.OperationalError:
                 pass
         # 그래프 대화가 근거로 쓴 논문. AI Chats의 '논문별' 묶음이 이걸로 그래프 대화를 논문에 붙인다.
+        # 영구 삭제된 논문을 썼던 화면·화이트보드 대화도 여기 남는다(db_delete_document 참고).
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS conversation_docs (
             conversation_id TEXT NOT NULL,
@@ -722,22 +727,42 @@ def init_db():
                SELECT username, 1, 'research', '{}', ? FROM users""",
             (datetime.now(timezone.utc).isoformat(),),
         )
+        uls_existed = (
+            cursor.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_language_settings'"
+            ).fetchone()
+            is not None
+        )
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS user_language_settings (
             username TEXT PRIMARY KEY,
             ui_locale TEXT,
             default_source_language TEXT NOT NULL DEFAULT 'auto',
             target_language TEXT NOT NULL DEFAULT 'ko',
+            default_reading_mode TEXT NOT NULL DEFAULT 'bilingual',
             updated_at TEXT NOT NULL,
             FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE
         )
         """)
-        cursor.execute(
-            """INSERT OR IGNORE INTO user_language_settings
-               (username, ui_locale, default_source_language, target_language, updated_at)
-               SELECT username, NULL, 'auto', 'ko', ? FROM users""",
-            (datetime.now(timezone.utc).isoformat(),),
-        )
+        try:
+            cursor.execute(
+                "ALTER TABLE user_language_settings "
+                "ADD COLUMN default_reading_mode TEXT NOT NULL DEFAULT 'bilingual'"
+            )
+        except sqlite3.OperationalError:
+            pass
+        try:
+            # {target_lang: [{"source", "target"}]}
+            cursor.execute("ALTER TABLE user_language_settings ADD COLUMN glossary TEXT")
+        except sqlite3.OperationalError:
+            pass
+        if not uls_existed:
+            cursor.execute(
+                """INSERT OR IGNORE INTO user_language_settings
+                   (username, ui_locale, default_source_language, target_language, default_reading_mode, updated_at)
+                   SELECT username, NULL, 'auto', 'ko', 'bilingual', ? FROM users""",
+                (datetime.now(timezone.utc).isoformat(),),
+            )
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS research_whiteboards (
             id TEXT PRIMARY KEY,
@@ -870,11 +895,126 @@ def init_db():
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS idx_paper2code_chats_conversation ON paper2code_chats(conversation_id, id)"
         )
+
+        # Track 2: Research workflow integrations (pending_imports + Zotero sync state;
+        # Zotero API keys are NEVER stored in SQLite — they live exclusively in SecretStore).
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS pending_imports (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            source TEXT NOT NULL,
+            external_key TEXT,
+            title TEXT NOT NULL,
+            bibliography_json TEXT NOT NULL,
+            folder_id TEXT,
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            note_html TEXT,
+            pdf_url TEXT,
+            status TEXT NOT NULL DEFAULT 'awaiting_pdf',
+            error_code TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (username) REFERENCES users (username) ON DELETE CASCADE ON UPDATE CASCADE,
+            FOREIGN KEY (folder_id) REFERENCES folders (id) ON DELETE SET NULL
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pending_imports_user_created "
+            "ON pending_imports(username, created_at DESC)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pending_imports_user_ext "
+            "ON pending_imports(username, source, external_key)"
+        )
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS zotero_connections (
+            username TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            library_type TEXT NOT NULL DEFAULT 'user',
+            group_ids_json TEXT NOT NULL DEFAULT '[]',
+            allow_group_folder_push INTEGER NOT NULL DEFAULT 0,
+            enabled INTEGER NOT NULL DEFAULT 0,
+            auto_sync_interval_min INTEGER NOT NULL DEFAULT 15,
+            remote_delete_policy TEXT NOT NULL DEFAULT 'trash',
+            local_delete_policy TEXT NOT NULL DEFAULT 'unlink_only',
+            prefer_local_api INTEGER NOT NULL DEFAULT 1,
+            sync_notes INTEGER NOT NULL DEFAULT 1,
+            sync_tags INTEGER NOT NULL DEFAULT 1,
+            sync_auto_tags INTEGER NOT NULL DEFAULT 0,
+            push_ai_tags INTEGER NOT NULL DEFAULT 0,
+            sync_collections INTEGER NOT NULL DEFAULT 1,
+            sync_pdfs INTEGER NOT NULL DEFAULT 1,
+            last_library_version INTEGER NOT NULL DEFAULT 0,
+            group_versions_json TEXT NOT NULL DEFAULT '{}',
+            last_synced_at TEXT,
+            last_status TEXT,
+            last_error TEXT,
+            backoff_until TEXT,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (username) REFERENCES users (username) ON DELETE CASCADE ON UPDATE CASCADE
+        )
+        """)
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS zotero_links (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            entity_type TEXT NOT NULL,
+            local_id TEXT NOT NULL,
+            zotero_library TEXT NOT NULL,
+            zotero_key TEXT NOT NULL,
+            last_synced_version INTEGER NOT NULL DEFAULT 0,
+            base_snapshot_json TEXT NOT NULL DEFAULT '{}',
+            local_hash TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (username) REFERENCES users (username) ON DELETE CASCADE ON UPDATE CASCADE,
+            UNIQUE(username, entity_type, local_id),
+            UNIQUE(username, entity_type, zotero_library, zotero_key)
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_zotero_links_user_type "
+            "ON zotero_links(username, entity_type)"
+        )
+
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS zotero_conflicts (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            entity_type TEXT NOT NULL,
+            local_id TEXT NOT NULL,
+            zotero_library TEXT NOT NULL,
+            zotero_key TEXT NOT NULL,
+            conflict_kind TEXT NOT NULL,
+            base_json TEXT NOT NULL,
+            local_json TEXT NOT NULL,
+            remote_json TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            resolution TEXT,
+            created_at TEXT NOT NULL,
+            resolved_at TEXT,
+            FOREIGN KEY (username) REFERENCES users (username) ON DELETE CASCADE ON UPDATE CASCADE
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_zotero_conflicts_user_status "
+            "ON zotero_conflicts(username, status, created_at DESC)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_zotero_conflicts_user_entity "
+            "ON zotero_conflicts(username, entity_type, local_id, status)"
+        )
+
         # foreign_keys 설정이 꺼진 기존 설치에서 영구 삭제된 논문이나 폴더를
         # 가리키는 매핑이 남을 수 있으므로 시작 시 기존 데이터도 정리한다.
         cursor.execute("DELETE FROM document_folders WHERE doc_id NOT IN (SELECT id FROM documents)")
         cursor.execute(
             "UPDATE document_folders SET folder_id = NULL "
+            "WHERE folder_id IS NOT NULL AND folder_id NOT IN (SELECT id FROM folders)"
+        )
+        cursor.execute(
+            "UPDATE pending_imports SET folder_id = NULL "
             "WHERE folder_id IS NOT NULL AND folder_id NOT IN (SELECT id FROM folders)"
         )
         cursor.execute(
@@ -966,37 +1106,40 @@ def update_user_credentials(old_username: str, new_username: str, new_password_h
                 "UPDATE users SET username = ?, password_hash = ? WHERE username = ?",
                 (new_username, new_password_hash, old_username)
             )
-            # 사용자별 데이터 테이블은 SQLite의 ON UPDATE CASCADE에 의존하지
-            # 않고 같은 트랜잭션에서 명시적으로 함께 갱신한다. 그렇지 않으면
-            # 아이디 변경 후 문서, 읽기 기록, EMA 프로필, 비교 세션이 예전
-            # 아이디에 남아 새 아이디로 조회되지 않는다.
+            # 여기까지 왔으면 새 아이디를 쓰는 계정은 없다. 그 아이디로 남아
+            # 있던 행이 겹치면 지금 계정의 행으로 바꾼다.
             if new_username != old_username:
-                for table in (
-                    "documents",
-                    "reading_time",
-                    "reading_time_receipts",
-                    "reading_sessions",
-                    "reading_page_evidence",
-                    "paper_reading_stats",
-                    "user_reading_profiles",
-                    "compare_sessions",
-                    "folders",
-                    "user_workspace_settings",
-                    "user_language_settings",
-                ):
-                    cursor.execute(
-                        f"UPDATE {table} SET username = ? WHERE username = ?",
-                        (new_username, old_username),
-                    )
-                # Keep synchronization identity and checkpoints across account
-                # renames; a new identity would duplicate previously synced data.
-                for table in ('library_sync_ids', 'library_sync_accounts', 'library_sync_peers'):
-                    if cursor.execute('SELECT 1 FROM sqlite_master WHERE type="table" AND name=?', (table,)).fetchone():
-                        cursor.execute(f'UPDATE {table} SET username=? WHERE username=?', (new_username, old_username))
+                move_user_rows(conn, old_username, new_username)
             conn.commit()
             return True
     except Exception:
         return False
+
+
+def move_user_rows(conn: sqlite3.Connection, old_username: str, new_username: str) -> None:
+    """한 아이디의 데이터를 모두 다른 아이디로 옮긴다. users 행과 커밋은 호출하는 쪽이 맡는다.
+
+    사용자별 데이터 테이블은 SQLite의 ON UPDATE CASCADE에 의존하지 않고 같은
+    트랜잭션에서 명시적으로 함께 갱신한다. 대상은 username 열이 있는 모든
+    테이블이다. 손으로 적은 목록에는 나중에 생긴 테이블이 빠져, 아이디 변경 후
+    대화와 화이트보드가 예전 아이디에 남고 새 아이디로 조회되지 않았다.
+    """
+    tables = conn.execute(
+        "SELECT t.name FROM sqlite_master t JOIN pragma_table_info(t.name) c "
+        "WHERE t.type = 'table' AND t.name != 'users' AND c.name = 'username'"
+    ).fetchall()
+    for (table,) in tables:
+        conn.execute(
+            f'UPDATE OR REPLACE "{table}" SET username = ? WHERE username = ?',
+            (new_username, old_username),
+        )
+    # 추천 논문과 인사이트처럼 며칠만 보관하는 결과는 키가 "종류:아이디:..."다.
+    # 다시 만들 수 있으므로 옮기지 않고, 두 아이디로 남은 것을 지운다.
+    for name in (old_username, new_username):
+        conn.execute(
+            "DELETE FROM app_meta WHERE substr(key, instr(key, ':') + 1, length(?1) + 1) = ?1 || ':'",
+            (name,),
+        )
 
 
 # ── 문서 (Documents) ──────────────────────────────────────────────────────────
@@ -1127,31 +1270,41 @@ def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def db_search_documents(username: str, query: str, only_trash: bool = False, document_mode: Optional[str] = None, limit: Optional[int] = None) -> list:
-    """Search metadata, translations, and indexed original page paragraphs."""
+def db_search_documents(username: str, query: str, only_trash: bool = False, document_mode: Optional[str] = None,
+                        limit: Optional[int] = None, body: bool = True) -> list:
+    """Search metadata and, with `body`, translations and indexed original page paragraphs."""
+    from services.context_retrieval import has_spaceless_script, tokenize_multilingual
     is_deleted_val = 1 if only_trash else 0
     like_query = f"%{_escape_like(query)}%"
     fts_doc_ids: list[str] = []
-    tokens = list(dict.fromkeys(re.findall(r"[A-Za-z0-9가-힣_]{2,}", query or "")))[:12]
+    tokens = list(dict.fromkeys(tokenize_multilingual(query)))[:12] if body else []
 
     with get_db() as conn:
         cursor = conn.cursor()
         if tokens:
-            expression = " OR ".join(f'"{token.replace(chr(34), "")}"' for token in tokens)
+            # unicode61 keeps a run of CJK text as one token, so MATCH cannot find words inside it.
+            spaceless = has_spaceless_script(query)
+            condition = "content LIKE ? ESCAPE '\\'" if spaceless else "document_chunks_fts MATCH ?"
+            # A Korean noun is indexed together with its particle ("메커니즘을"), so it is matched as a prefix.
+            expression = like_query if spaceless else " OR ".join(
+                f'"{token}"' + ("*" if "가" <= token[-1] <= "힣" else "") for token in tokens)
             try:
                 fts_doc_ids = [row["doc_id"] for row in cursor.execute(
-                    "SELECT DISTINCT doc_id FROM document_chunks_fts WHERE document_chunks_fts MATCH ? LIMIT 200",
-                    (expression,),
+                    f"""SELECT DISTINCT doc_id FROM document_chunks_fts WHERE {condition}
+                        AND doc_id IN (SELECT id FROM documents WHERE username = ?)""",
+                    (expression, username),
                 ).fetchall()]
             except sqlite3.OperationalError:
                 fts_doc_ids = []
 
         original_clause = ""
-        params: list[Any] = [username, is_deleted_val, document_mode, document_mode, like_query, like_query, like_query]
+        params: list[Any] = [username, is_deleted_val, document_mode, document_mode, like_query, like_query]
+        if body:
+            original_clause = " OR t.translation LIKE ? ESCAPE '\\'"
+            params.append(like_query)
         if fts_doc_ids:
-            placeholders = ",".join("?" for _ in fts_doc_ids)
-            original_clause = f" OR d.id IN ({placeholders})"
-            params.extend(fts_doc_ids)
+            original_clause += " OR d.id IN (SELECT value FROM json_each(?))"
+            params.append(json.dumps(fts_doc_ids))
         cursor.execute(
             f"""
             SELECT DISTINCT d.id, d.username, d.filename, d.pdf_path, d.total_pages,
@@ -1166,7 +1319,6 @@ def db_search_documents(username: str, query: str, only_trash: bool = False, doc
               AND (
                     d.filename LIKE ? ESCAPE '\\'
                  OR d.metadata LIKE ? ESCAPE '\\'
-                 OR t.translation LIKE ? ESCAPE '\\'
                  {original_clause}
               )
             ORDER BY d.created_at DESC LIMIT ?
@@ -1224,6 +1376,18 @@ def db_delete_document(doc_id: str) -> bool:
         except sqlite3.OperationalError:
             pass
         cursor.execute("DELETE FROM translations WHERE doc_id = ?", (doc_id,))
+        # 화면·그래프·화이트보드 대화는 남고, 이 논문을 썼다는 연결(conversation_docs)도 남긴다.
+        # 논문이 사라지면 처리 정책을 알 수 없으므로 이 연결이 있는 대화는 다른 대화의 기억에서 빠진다.
+        # 로컬 전용 논문은 어느 대화에 쓰였는지 기록이 없어 지금 있는 대화 전부에 연결한다.
+        cursor.execute(
+            """INSERT OR IGNORE INTO conversation_docs (conversation_id, doc_id)
+               SELECT cv.id, d.id FROM documents d JOIN conversations cv ON cv.username = d.username
+               WHERE d.id = ? AND cv.kind NOT IN ('document', 'paper2code', 'compare') AND (
+                   d.processing_policy = 'local_only' OR cv.id IN (
+                       SELECT c.conversation_id FROM chats c JOIN chat_evidence e ON e.answer_message_id = c.id
+                       WHERE e.doc_id = d.id))""",
+            (doc_id,),
+        )
         cursor.execute("DELETE FROM chat_evidence WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM chats WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM paper2code_chats WHERE doc_id = ?", (doc_id,))
@@ -1234,7 +1398,6 @@ def db_delete_document(doc_id: str) -> bool:
         cursor.execute(
             "DELETE FROM conversations WHERE kind IN ('document', 'paper2code') AND target = ?", (doc_id,)
         )
-        cursor.execute("DELETE FROM conversation_docs WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM chat_paper_groups WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
         cursor.execute("DELETE FROM document_folders WHERE doc_id = ?", (doc_id,))
@@ -1289,6 +1452,65 @@ def db_save_translation(doc_id: str, page_num: int, translation: str, suffix: st
             (doc_id, page_num, suffix, int(revision), translation, saved_at),
         )
         conn.commit()
+
+def extract_translation_text(raw: Optional[str]) -> str:
+    """translations.translation JSON 래퍼({"translation": ..., "sentences": ...})나
+    잘린 JSON 문자열에서 실제 번역 본문만 꺼낸다."""
+    if not raw:
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    if text.startswith("{"):
+        try:
+            data = json.loads(text)
+            if isinstance(data, dict) and isinstance(data.get("translation"), str):
+                return data["translation"].strip()
+        except Exception:
+            # 과거 chat_evidence.translation_quote에 800자로 잘려 저장된 JSON 래퍼 복구
+            match = re.match(r'^\{\s*"translation"\s*:\s*"', text)
+            if match:
+                body = text[match.end():]
+                out: List[str] = []
+                i = 0
+                n = len(body)
+                while i < n:
+                    ch = body[i]
+                    if ch == '"':
+                        break
+                    if ch == '\\':
+                        if i + 1 >= n:
+                            break
+                        nxt = body[i + 1]
+                        if nxt == 'n':
+                            out.append('\n')
+                            i += 2
+                        elif nxt == 'r':
+                            out.append('\r')
+                            i += 2
+                        elif nxt == 't':
+                            out.append('\t')
+                            i += 2
+                        elif nxt in ('"', '\\', '/'):
+                            out.append(nxt)
+                            i += 2
+                        elif nxt == 'u' and i + 5 < n:
+                            hex_part = body[i + 2:i + 6]
+                            try:
+                                out.append(chr(int(hex_part, 16)))
+                                i += 6
+                            except ValueError:
+                                out.append(nxt)
+                                i += 2
+                        else:
+                            out.append(nxt)
+                            i += 2
+                    else:
+                        out.append(ch)
+                        i += 1
+                return "".join(out).strip()
+    return text
+
 
 def db_get_translation(doc_id: str, page_num: int, suffix: str = "", fallback: bool = True,
                        content_revision: Optional[int] = None) -> Optional[str]:
@@ -1407,6 +1629,17 @@ def db_save_chat_verification(answer_message_id: int, verification: Dict[str, An
         conn.commit()
 
 
+def db_save_chat_ui(answer_message_id: int, ui_payload: Optional[Dict[str, Any]]) -> None:
+    if not answer_message_id or not ui_payload:
+        return
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE chats SET ui_payload = ? WHERE id = ?",
+            (json.dumps(ui_payload, ensure_ascii=False), int(answer_message_id)),
+        )
+        conn.commit()
+
+
 def db_save_chat_evidence(answer_message_id: int, doc_id: str, evidence: List[Dict[str, Any]],
                           verification: Dict[str, Any]) -> None:
     if not answer_message_id or not evidence:
@@ -1419,7 +1652,7 @@ def db_save_chat_evidence(answer_message_id: int, doc_id: str, evidence: List[Di
                 translation_quote, char_start, char_end, occurrence, bbox, verification, created_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [(
-                int(answer_message_id), doc_id, item["evidence_id"],
+                int(answer_message_id), item.get("doc_id") or doc_id, item["evidence_id"],
                 int(item.get("content_revision") or 1), int(item["page_num"]),
                 item.get("section"), item.get("quote") or "",
                 item.get("translation_quote"), item.get("char_start"), item.get("char_end"),
@@ -1434,7 +1667,7 @@ def db_save_chat_evidence(answer_message_id: int, doc_id: str, evidence: List[Di
 def db_get_chat_evidence(answer_message_id: int) -> List[Dict[str, Any]]:
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT evidence_id, content_revision, page_num, section, quote, translation_quote, char_start,
+            """SELECT doc_id, evidence_id, content_revision, page_num, section, quote, translation_quote, char_start,
                       char_end, occurrence, bbox, verification
                FROM chat_evidence WHERE answer_message_id = ? ORDER BY id""",
             (int(answer_message_id),),
@@ -1442,6 +1675,8 @@ def db_get_chat_evidence(answer_message_id: int) -> List[Dict[str, Any]]:
     result = []
     for row in rows:
         item = dict(row)
+        if item.get("translation_quote"):
+            item["translation_quote"] = extract_translation_text(item["translation_quote"])
         item["bbox"] = json.loads(item["bbox"]) if item.get("bbox") else None
         item["verification"] = json.loads(item["verification"]) if item.get("verification") else None
         result.append(item)
@@ -1452,20 +1687,29 @@ def db_get_chat_history(doc_id: str, include_revision: bool = False,
                         conversation_id: Optional[str] = None) -> List[Dict[str, Any]]:
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT c.id, c.role, c.content, c.content_revision, c.evidence_verification,
+            """SELECT c.id, c.role, c.content, c.content_revision, c.evidence_verification, c.ui_payload,
                       COALESCE(d.content_revision, c.content_revision) AS current_revision
                FROM chats c LEFT JOIN documents d ON d.id = c.doc_id
                WHERE c.doc_id = ? AND c.conversation_id IS ? ORDER BY c.id ASC""",
             (doc_id, conversation_id),
         ).fetchall()
         if not include_revision:
-            return [{"role": row["role"], "content": row["content"]} for row in rows]
+            result = []
+            for row in rows:
+                entry: Dict[str, Any] = {"role": row["role"], "content": row["content"]}
+                if row["ui_payload"]:
+                    try:
+                        entry["ui"] = json.loads(row["ui_payload"])
+                    except Exception:
+                        pass
+                result.append(entry)
+            return result
         answer_ids = [int(row["id"]) for row in rows if row["role"] == "assistant"]
         evidence_by_answer = {answer_id: [] for answer_id in answer_ids}
         if answer_ids:
             placeholders = ",".join("?" for _ in answer_ids)
             evidence_rows = conn.execute(
-                f"""SELECT answer_message_id, evidence_id, content_revision, page_num, section, quote,
+                f"""SELECT answer_message_id, doc_id, evidence_id, content_revision, page_num, section, quote,
                            translation_quote, char_start, char_end, occurrence, bbox, verification
                     FROM chat_evidence WHERE answer_message_id IN ({placeholders}) ORDER BY id""",
                 answer_ids,
@@ -1473,16 +1717,28 @@ def db_get_chat_history(doc_id: str, include_revision: bool = False,
             for evidence_row in evidence_rows:
                 item = dict(evidence_row)
                 answer_id = int(item.pop("answer_message_id"))
+                if item.get("translation_quote"):
+                    item["translation_quote"] = extract_translation_text(item["translation_quote"])
                 item["bbox"] = json.loads(item["bbox"]) if item.get("bbox") else None
                 item["verification"] = json.loads(item["verification"]) if item.get("verification") else None
                 evidence_by_answer[answer_id].append(item)
-    return [{
-        "id": int(row["id"]), "role": row["role"], "content": row["content"],
-        "content_revision": int(row["content_revision"]),
-        "stale": int(row["content_revision"]) < int(row["current_revision"]),
-        "evidence": evidence_by_answer.get(int(row["id"]), []),
-        "verification": json.loads(row["evidence_verification"]) if row["evidence_verification"] else None,
-    } for row in rows]
+    history = []
+    for row in rows:
+        parsed_ui = None
+        if row["ui_payload"]:
+            try:
+                parsed_ui = json.loads(row["ui_payload"])
+            except Exception:
+                parsed_ui = None
+        history.append({
+            "id": int(row["id"]), "role": row["role"], "content": row["content"],
+            "content_revision": int(row["content_revision"]),
+            "stale": int(row["content_revision"]) < int(row["current_revision"]),
+            "evidence": evidence_by_answer.get(int(row["id"]), []),
+            "verification": json.loads(row["evidence_verification"]) if row["evidence_verification"] else None,
+            "ui": parsed_ui,
+        })
+    return history
 
 def db_clear_chat_history(doc_id: str) -> None:
     with get_db() as conn:
@@ -1569,6 +1825,49 @@ def db_list_page_insights(doc_id: str, page_num: int, kind: str) -> list[tuple[s
             (doc_id, page_num, kind, doc_id),
         ).fetchall()
         return [(row["suffix"], row["content"]) for row in rows]
+
+def db_list_page_insights_for_docs(doc_ids: List[str], kind: str) -> Dict[str, list[tuple[str, str]]]:
+    """여러 문서의 현재 revision 인사이트를 한 번에: {doc_id: [(suffix, content), ...]}, 문서마다 최신순."""
+    if not doc_ids:
+        return {}
+    placeholders = ",".join("?" for _ in doc_ids)
+    with get_db() as conn:
+        rows = conn.execute(
+            f"""SELECT p.doc_id, p.suffix, p.content FROM page_insights p
+                JOIN documents d ON d.id = p.doc_id AND d.content_revision = p.content_revision
+                WHERE p.kind = ? AND p.doc_id IN ({placeholders})
+                ORDER BY p.saved_at DESC""",
+            (kind, *doc_ids),
+        ).fetchall()
+    found: Dict[str, list[tuple[str, str]]] = {}
+    for row in rows:
+        found.setdefault(row["doc_id"], []).append((row["suffix"], row["content"]))
+    return found
+
+def db_has_page_insight(doc_id: str, kind: str, page_num: Optional[int] = None) -> bool:
+    """현재 revision에 지정한 kind의 page_insights 행이 하나 이상 있는지 확인한다."""
+    with get_db() as conn:
+        if page_num is None:
+            row = conn.execute(
+                """SELECT 1 FROM page_insights
+                   WHERE doc_id = ? AND kind = ?
+                     AND content_revision = COALESCE(
+                         (SELECT content_revision FROM documents WHERE id = ?), 1
+                     )
+                   LIMIT 1""",
+                (doc_id, kind, doc_id),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """SELECT 1 FROM page_insights
+                   WHERE doc_id = ? AND page_num = ? AND kind = ?
+                     AND content_revision = COALESCE(
+                         (SELECT content_revision FROM documents WHERE id = ?), 1
+                     )
+                   LIMIT 1""",
+                (doc_id, page_num, kind, doc_id),
+            ).fetchone()
+        return row is not None
 
 def db_clear_page_insights(doc_id: str) -> None:
     with get_db() as conn:
@@ -1674,7 +1973,10 @@ def db_update_folder(folder_id: str, username: str, **updates: Any) -> bool:
         conn.commit()
         return cursor.rowcount == 1
 
-def db_delete_folder(folder_id: str, username: str, delete_papers: bool = False) -> bool:
+def db_delete_folder(folder_id: str, username: str, delete_papers: bool = False,
+                     document_mode: Optional[str] = None) -> bool:
+    """Delete a folder tree. Folders are shared by both workspaces, so
+    ``document_mode`` limits which documents go to the trash; the others move out."""
     with get_db() as conn:
         rows = conn.execute(
             """
@@ -1698,10 +2000,15 @@ def db_delete_folder(folder_id: str, username: str, delete_papers: bool = False)
         # 삭제를 선택한 경우 하위 폴더를 포함한 트리 전체의 논문을 휴지통으로 보낸다.
         if delete_papers:
             conn.execute(
-                f"UPDATE documents SET is_deleted = 1 WHERE username = ? AND id IN (SELECT doc_id FROM document_folders WHERE folder_id IN ({placeholders}))",
-                (username, *folder_ids),
+                f"UPDATE documents SET is_deleted = 1 WHERE username = ? AND (? IS NULL OR document_mode = ?) "
+                f"AND id IN (SELECT doc_id FROM document_folders WHERE folder_id IN ({placeholders}))",
+                (username, document_mode, document_mode, *folder_ids),
             )
         conn.execute(f"UPDATE document_folders SET folder_id = NULL WHERE folder_id IN ({placeholders})", folder_ids)
+        conn.execute(
+            f"UPDATE pending_imports SET folder_id = NULL WHERE username = ? AND folder_id IN ({placeholders})",
+            (username, *folder_ids),
+        )
         conn.execute(f"DELETE FROM folders WHERE username = ? AND id IN ({placeholders})", (username, *folder_ids))
         conn.commit()
         return True
@@ -1794,29 +2101,92 @@ def db_upsert_workspace_settings(username: str, onboarding_version: int, preferr
 def db_get_language_settings(username: str) -> dict:
     with get_db() as conn:
         row = conn.execute(
-            "SELECT ui_locale, default_source_language, target_language, updated_at "
+            "SELECT ui_locale, default_source_language, target_language, default_reading_mode, updated_at "
             "FROM user_language_settings WHERE username = ?", (username,),
         ).fetchone()
     if not row:
-        return {"ui_locale": None, "default_source_language": "auto", "target_language": "ko"}
-    return dict(row)
+        return {
+            "ui_locale": None,
+            "default_source_language": "auto",
+            "target_language": None,
+            "default_reading_mode": "bilingual",
+        }
+    # Empty: the row exists only for the glossary and no language was chosen yet.
+    return {**dict(row), "target_language": row["target_language"] or None}
 
 
-def db_upsert_language_settings(username: str, ui_locale: Optional[str],
-                                default_source_language: str, target_language: str) -> dict:
+def db_upsert_language_settings(
+    username: str,
+    ui_locale: Optional[str],
+    default_source_language: str,
+    target_language: Optional[str],
+    default_reading_mode: Optional[str] = None,
+) -> dict:
     updated_at = datetime.now(timezone.utc).isoformat()
     with get_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            "SELECT target_language, default_reading_mode FROM user_language_settings WHERE username = ?",
+            (username,),
+        ).fetchone()
+        resolved_target = (
+            target_language
+            if target_language is not None
+            else (existing["target_language"] if existing and existing["target_language"] else (ui_locale or "en"))
+        )
+        resolved_reading_mode = (
+            default_reading_mode
+            if default_reading_mode is not None
+            else (existing["default_reading_mode"] if existing and existing["default_reading_mode"] else "bilingual")
+        )
         conn.execute(
             """INSERT INTO user_language_settings
-               (username, ui_locale, default_source_language, target_language, updated_at)
-               VALUES (?, ?, ?, ?, ?)
+               (username, ui_locale, default_source_language, target_language, default_reading_mode, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)
                ON CONFLICT(username) DO UPDATE SET ui_locale=excluded.ui_locale,
                  default_source_language=excluded.default_source_language,
-                 target_language=excluded.target_language, updated_at=excluded.updated_at""",
-            (username, ui_locale, default_source_language, target_language, updated_at),
+                 target_language=excluded.target_language,
+                 default_reading_mode=excluded.default_reading_mode,
+                 updated_at=excluded.updated_at""",
+            (username, ui_locale, default_source_language, resolved_target, resolved_reading_mode, updated_at),
         )
         conn.commit()
     return db_get_language_settings(username)
+
+
+def db_get_glossary(username: str) -> Dict[str, List[Dict[str, str]]]:
+    """The user's own translation terms by target language."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT glossary FROM user_language_settings WHERE username = ?", (username,)).fetchone()
+    return json.loads(row["glossary"]) if row and row["glossary"] else {}
+
+
+def db_write_glossary(conn, username: str, glossary: Dict[str, List[Dict[str, str]]]) -> None:
+    conn.execute(
+        """INSERT INTO user_language_settings (username, target_language, glossary, updated_at)
+           VALUES (?, '', ?, ?)
+           ON CONFLICT(username) DO UPDATE SET glossary=excluded.glossary, updated_at=excluded.updated_at""",
+        (username, json.dumps(glossary, ensure_ascii=False), datetime.now(timezone.utc).isoformat()),
+    )
+
+
+def db_set_glossary(username: str, target_lang: str, terms: List[Dict[str, str]],
+                    base: Optional[List[Dict[str, str]]] = None) -> List[Dict[str, str]]:
+    """Save one language and return what is stored. `base` is the list the edit started from:
+    with it, terms that arrived since (a sync, another tab) are kept."""
+    with get_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT glossary FROM user_language_settings WHERE username = ?", (username,)).fetchone()
+        glossary = json.loads(row["glossary"]) if row and row["glossary"] else {}
+        if base is not None:
+            stored = {target_lang: glossary.get(target_lang, [])}
+            terms = merge_glossary({target_lang: base}, {target_lang: terms}, stored).get(target_lang, [])
+        glossary[target_lang] = terms
+        db_write_glossary(conn, username, glossary)
+        conn.commit()
+    return terms
 
 
 def db_update_document_languages(doc_id: str, source_language: str,
@@ -3224,6 +3594,9 @@ def db_update_whiteboard(
 ) -> tuple[Optional[Dict[str, Any]], bool]:
     """Update a whiteboard and atomically increment version.
 
+    Moving the view alone is not an edit: it leaves the version and the
+    modified time as they are.
+
     Returns ``(record, conflict)``. When the whiteboard does not exist or is
     owned by another user, returns ``(None, False)``. When ``expected_version``
     is provided and differs from the stored version, returns ``(current, True)``
@@ -3249,6 +3622,8 @@ def db_update_whiteboard(
         next_viewport = viewport_json if viewport_json is not None else current["viewport_json"]
         next_state = state_json if state_json is not None else current["state_json"]
         next_version = int(current["version"]) + 1
+        if title is None and state_json is None:
+            next_version, now = int(current["version"]), current["updated_at"]
 
         if expected_version is not None:
             cur = conn.execute(
@@ -3882,3 +4257,571 @@ def db_recover_stale_paper2code_projects() -> int:
         )
         conn.commit()
     return cur.rowcount
+
+
+# ── Track 2: Pending Imports & Zotero Sync State ─────────────────────────────
+
+def _workflow_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _workflow_json_dumps(value: Any, default_json: str) -> str:
+    if value is None:
+        return default_json
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _workflow_json_loads(raw: Optional[str], default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+def _decode_pending_import(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": data["id"],
+        "username": data["username"],
+        "source": data["source"],
+        "external_key": data.get("external_key"),
+        "title": data["title"],
+        "bibliography": _workflow_json_loads(data.get("bibliography_json"), {}),
+        "bibliography_json": data.get("bibliography_json") or "{}",
+        "folder_id": data.get("folder_id"),
+        "tags": _workflow_json_loads(data.get("tags_json"), []),
+        "tags_json": data.get("tags_json") or "[]",
+        "note_html": data.get("note_html"),
+        "pdf_url": data.get("pdf_url"),
+        "status": data["status"],
+        "error_code": data.get("error_code"),
+        "created_at": data["created_at"],
+        "updated_at": data["updated_at"],
+    }
+
+
+def db_create_pending_import(
+    username: str,
+    source: str,
+    title: str,
+    bibliography: Any = None,
+    *,
+    pending_id: Optional[str] = None,
+    external_key: Optional[str] = None,
+    folder_id: Optional[str] = None,
+    tags: Any = None,
+    note_html: Optional[str] = None,
+    pdf_url: Optional[str] = None,
+    status: str = "awaiting_pdf",
+    error_code: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Create a pending_imports queue entry awaiting PDF attachment or OA retry."""
+    now = _workflow_now()
+    row_id = pending_id or f"pend_{uuid.uuid4().hex[:12]}"
+    bib_json = _workflow_json_dumps(bibliography, "{}")
+    tags_json = _workflow_json_dumps(tags, "[]")
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO pending_imports (
+                id, username, source, external_key, title, bibliography_json,
+                folder_id, tags_json, note_html, pdf_url, status, error_code,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                row_id, username, source, external_key, title, bib_json,
+                folder_id, tags_json, note_html, pdf_url, status, error_code,
+                now, now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM pending_imports WHERE id = ?", (row_id,)).fetchone()
+    return _decode_pending_import(row)
+
+
+def db_list_pending_imports(username: str, *, status: Optional[str] = None) -> List[Dict[str, Any]]:
+    """List pending imports owned by username, newest first."""
+    with get_db() as conn:
+        if status is not None:
+            rows = conn.execute(
+                "SELECT * FROM pending_imports WHERE username = ? AND status = ? ORDER BY created_at DESC, id DESC",
+                (username, status),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM pending_imports WHERE username = ? ORDER BY created_at DESC, id DESC",
+                (username,),
+            ).fetchall()
+    return [_decode_pending_import(row) for row in rows]
+
+
+def db_get_pending_import(pending_id: str, username: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Fetch a single pending import row (optionally scoped to username)."""
+    with get_db() as conn:
+        if username is not None:
+            row = conn.execute(
+                "SELECT * FROM pending_imports WHERE id = ? AND username = ?",
+                (pending_id, username),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM pending_imports WHERE id = ?",
+                (pending_id,),
+            ).fetchone()
+    return _decode_pending_import(row) if row else None
+
+
+def db_update_pending_import(
+    pending_id: str,
+    username: Optional[str] = None,
+    **fields: Any,
+) -> Optional[Dict[str, Any]]:
+    """Partially update a pending_imports row and return the updated record."""
+    allowed = {
+        "source", "external_key", "title", "bibliography", "bibliography_json",
+        "folder_id", "tags", "tags_json", "note_html", "pdf_url", "status", "error_code",
+    }
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unsupported pending_imports fields: {sorted(unknown)}")
+
+    updates: Dict[str, Any] = {}
+    for key, value in fields.items():
+        if key == "bibliography":
+            updates["bibliography_json"] = _workflow_json_dumps(value, "{}")
+        elif key == "bibliography_json":
+            updates.setdefault("bibliography_json", _workflow_json_dumps(value, "{}"))
+        elif key == "tags":
+            updates["tags_json"] = _workflow_json_dumps(value, "[]")
+        elif key == "tags_json":
+            updates.setdefault("tags_json", _workflow_json_dumps(value, "[]"))
+        else:
+            updates[key] = value
+
+    now = _workflow_now()
+    where_sql = "id = ? AND username = ?" if username is not None else "id = ?"
+    where_params = [pending_id, username] if username is not None else [pending_id]
+
+    with get_db() as conn:
+        existing = conn.execute(f"SELECT 1 FROM pending_imports WHERE {where_sql}", where_params).fetchone()
+        if not existing:
+            return None
+        if updates:
+            assignments = [f"{col} = ?" for col in updates] + ["updated_at = ?"]
+            conn.execute(
+                f"UPDATE pending_imports SET {', '.join(assignments)} WHERE {where_sql}",
+                [*updates.values(), now, *where_params],
+            )
+            conn.commit()
+        row = conn.execute(f"SELECT * FROM pending_imports WHERE {where_sql}", where_params).fetchone()
+    return _decode_pending_import(row) if row else None
+
+
+def db_delete_pending_import(pending_id: str, username: Optional[str] = None) -> bool:
+    """Delete a pending_imports row (optionally scoped to username)."""
+    with get_db() as conn:
+        if username is not None:
+            cur = conn.execute(
+                "DELETE FROM pending_imports WHERE id = ? AND username = ?",
+                (pending_id, username),
+            )
+        else:
+            cur = conn.execute("DELETE FROM pending_imports WHERE id = ?", (pending_id,))
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def _decode_zotero_connection(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "username": data["username"],
+        "user_id": data["user_id"],
+        "library_type": data["library_type"],
+        "group_ids": _workflow_json_loads(data.get("group_ids_json"), []),
+        "group_ids_json": data.get("group_ids_json") or "[]",
+        "allow_group_folder_push": bool(data["allow_group_folder_push"]),
+        "enabled": bool(data["enabled"]),
+        "auto_sync_interval_min": int(data["auto_sync_interval_min"]),
+        "remote_delete_policy": data["remote_delete_policy"],
+        "local_delete_policy": data["local_delete_policy"],
+        "prefer_local_api": bool(data["prefer_local_api"]),
+        "sync_notes": bool(data["sync_notes"]),
+        "sync_tags": bool(data["sync_tags"]),
+        "sync_auto_tags": bool(data["sync_auto_tags"]),
+        "push_ai_tags": bool(data["push_ai_tags"]),
+        "sync_collections": bool(data["sync_collections"]),
+        "sync_pdfs": bool(data["sync_pdfs"]),
+        "last_library_version": int(data["last_library_version"]),
+        "group_versions": _workflow_json_loads(data.get("group_versions_json"), {}),
+        "group_versions_json": data.get("group_versions_json") or "{}",
+        "last_synced_at": data.get("last_synced_at"),
+        "last_status": data.get("last_status"),
+        "last_error": data.get("last_error"),
+        "backoff_until": data.get("backoff_until"),
+        "updated_at": data["updated_at"],
+    }
+
+
+def db_get_zotero_connection(username: str) -> Optional[Dict[str, Any]]:
+    """Fetch Zotero sync configuration for username (never contains API keys)."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM zotero_connections WHERE username = ?",
+            (username,),
+        ).fetchone()
+    return _decode_zotero_connection(row) if row else None
+
+
+def db_upsert_zotero_connection(username: str, **fields: Any) -> Dict[str, Any]:
+    """Create or partially update a user's Zotero connection config. Never accepts API keys."""
+    bool_cols = {
+        "allow_group_folder_push", "enabled", "prefer_local_api",
+        "sync_notes", "sync_tags", "sync_auto_tags", "push_ai_tags",
+        "sync_collections", "sync_pdfs",
+    }
+    int_cols = {"auto_sync_interval_min", "last_library_version"}
+    json_aliases = {
+        "group_ids": ("group_ids_json", "[]"),
+        "group_versions": ("group_versions_json", "{}"),
+    }
+    raw_json_cols = {"group_ids_json", "group_versions_json"}
+    scalar_cols = {
+        "user_id", "library_type", "remote_delete_policy", "local_delete_policy",
+        "last_synced_at", "last_status", "last_error", "backoff_until",
+    }
+    allowed = bool_cols | int_cols | set(json_aliases) | raw_json_cols | scalar_cols
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"Unsupported zotero_connections fields: {sorted(unknown)}")
+
+    updates: Dict[str, Any] = {}
+    for key, value in fields.items():
+        if key in json_aliases:
+            col, default_json = json_aliases[key]
+            updates[col] = _workflow_json_dumps(value, default_json)
+        elif key in raw_json_cols:
+            default_json = "[]" if key == "group_ids_json" else "{}"
+            updates.setdefault(key, _workflow_json_dumps(value, default_json))
+        elif key in bool_cols:
+            updates[key] = int(bool(value))
+        elif key in int_cols:
+            updates[key] = int(value)
+        else:
+            updates[key] = value
+
+    now = _workflow_now()
+    defaults: Dict[str, Any] = {
+        "library_type": "user",
+        "group_ids_json": "[]",
+        "allow_group_folder_push": 0,
+        "enabled": 0,
+        "auto_sync_interval_min": 15,
+        "remote_delete_policy": "trash",
+        "local_delete_policy": "unlink_only",
+        "prefer_local_api": 1,
+        "sync_notes": 1,
+        "sync_tags": 1,
+        "sync_auto_tags": 0,
+        "push_ai_tags": 0,
+        "sync_collections": 1,
+        "sync_pdfs": 1,
+        "last_library_version": 0,
+        "group_versions_json": "{}",
+        "last_synced_at": None,
+        "last_status": None,
+        "last_error": None,
+        "backoff_until": None,
+    }
+
+    with get_db() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM zotero_connections WHERE username = ?",
+            (username,),
+        ).fetchone()
+        if exists:
+            assignments = [f"{col} = ?" for col in updates] + ["updated_at = ?"]
+            conn.execute(
+                f"UPDATE zotero_connections SET {', '.join(assignments)} WHERE username = ?",
+                [*updates.values(), now, username],
+            )
+        else:
+            if not updates.get("user_id"):
+                raise ValueError("user_id is required when creating a zotero_connections row")
+            row_data = {**defaults, **updates, "username": username, "updated_at": now}
+            cols = list(row_data.keys())
+            placeholders = ", ".join("?" for _ in cols)
+            conn.execute(
+                f"INSERT INTO zotero_connections ({', '.join(cols)}) VALUES ({placeholders})",
+                [row_data[c] for c in cols],
+            )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM zotero_connections WHERE username = ?",
+            (username,),
+        ).fetchone()
+    return _decode_zotero_connection(row)
+
+
+def db_delete_zotero_connection(username: str, *, delete_links: bool = False) -> bool:
+    """Delete a user's Zotero connection row (and optionally their links/conflicts)."""
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM zotero_connections WHERE username = ?", (username,))
+        if delete_links:
+            conn.execute("DELETE FROM zotero_links WHERE username = ?", (username,))
+            conn.execute("DELETE FROM zotero_conflicts WHERE username = ?", (username,))
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def db_list_enabled_zotero_connections() -> List[Dict[str, Any]]:
+    """List all Zotero connections with enabled = 1 for the periodic sync scheduler."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM zotero_connections WHERE enabled = 1 ORDER BY username ASC"
+        ).fetchall()
+    return [_decode_zotero_connection(row) for row in rows]
+
+
+def _decode_zotero_link(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": data["id"],
+        "username": data["username"],
+        "entity_type": data["entity_type"],
+        "local_id": data["local_id"],
+        "zotero_library": data["zotero_library"],
+        "zotero_key": data["zotero_key"],
+        "last_synced_version": int(data["last_synced_version"]),
+        "base_snapshot": _workflow_json_loads(data.get("base_snapshot_json"), {}),
+        "base_snapshot_json": data.get("base_snapshot_json") or "{}",
+        "local_hash": data.get("local_hash") or "",
+        "updated_at": data["updated_at"],
+    }
+
+
+def db_get_zotero_link_by_local(
+    username: str, entity_type: str, local_id: str
+) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        row = conn.execute(
+            """SELECT * FROM zotero_links
+               WHERE username = ? AND entity_type = ? AND local_id = ?""",
+            (username, entity_type, local_id),
+        ).fetchone()
+    return _decode_zotero_link(row) if row else None
+
+
+def db_get_zotero_link_by_remote(
+    username: str, entity_type: str, zotero_library: str, zotero_key: str
+) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        row = conn.execute(
+            """SELECT * FROM zotero_links
+               WHERE username = ? AND entity_type = ? AND zotero_library = ? AND zotero_key = ?""",
+            (username, entity_type, zotero_library, zotero_key),
+        ).fetchone()
+    return _decode_zotero_link(row) if row else None
+
+
+def db_list_zotero_links(
+    username: str,
+    *,
+    entity_type: Optional[str] = None,
+    zotero_library: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    conditions = ["username = ?"]
+    params: List[Any] = [username]
+    if entity_type is not None:
+        conditions.append("entity_type = ?")
+        params.append(entity_type)
+    if zotero_library is not None:
+        conditions.append("zotero_library = ?")
+        params.append(zotero_library)
+    with get_db() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM zotero_links WHERE {' AND '.join(conditions)} ORDER BY updated_at DESC, id ASC",
+            params,
+        ).fetchall()
+    return [_decode_zotero_link(row) for row in rows]
+
+
+def db_upsert_zotero_link(
+    username: str,
+    entity_type: str,
+    local_id: str,
+    zotero_library: str,
+    zotero_key: str,
+    *,
+    link_id: Optional[str] = None,
+    last_synced_version: int = 0,
+    base_snapshot: Any = None,
+    base_snapshot_json: Optional[str] = None,
+    local_hash: str = "",
+) -> Dict[str, Any]:
+    """Update an existing identical link pair in place, or insert a new link enforcing both UNIQUE constraints."""
+    now = _workflow_now()
+    snap_json = (
+        _workflow_json_dumps(base_snapshot, "{}")
+        if base_snapshot is not None
+        else _workflow_json_dumps(base_snapshot_json, "{}")
+    )
+    with get_db() as conn:
+        existing = conn.execute(
+            """SELECT id FROM zotero_links
+               WHERE username = ? AND entity_type = ? AND local_id = ?
+                 AND zotero_library = ? AND zotero_key = ?""",
+            (username, entity_type, local_id, zotero_library, zotero_key),
+        ).fetchone()
+        if existing:
+            row_id = existing["id"]
+            conn.execute(
+                """UPDATE zotero_links
+                   SET last_synced_version = ?, base_snapshot_json = ?, local_hash = ?, updated_at = ?
+                   WHERE id = ?""",
+                (int(last_synced_version), snap_json, local_hash, now, row_id),
+            )
+        else:
+            row_id = link_id or f"zlink_{uuid.uuid4().hex[:12]}"
+            conn.execute(
+                """INSERT INTO zotero_links (
+                    id, username, entity_type, local_id, zotero_library, zotero_key,
+                    last_synced_version, base_snapshot_json, local_hash, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    row_id, username, entity_type, local_id, zotero_library, zotero_key,
+                    int(last_synced_version), snap_json, local_hash, now,
+                ),
+            )
+        conn.commit()
+        row = conn.execute("SELECT * FROM zotero_links WHERE id = ?", (row_id,)).fetchone()
+    return _decode_zotero_link(row)
+
+
+def db_delete_zotero_link(link_id: str, username: Optional[str] = None) -> bool:
+    with get_db() as conn:
+        if username is not None:
+            cur = conn.execute(
+                "DELETE FROM zotero_links WHERE id = ? AND username = ?",
+                (link_id, username),
+            )
+        else:
+            cur = conn.execute("DELETE FROM zotero_links WHERE id = ?", (link_id,))
+        conn.commit()
+    return cur.rowcount > 0
+
+
+def _decode_zotero_conflict(row: sqlite3.Row) -> Dict[str, Any]:
+    data = dict(row)
+    return {
+        "id": data["id"],
+        "username": data["username"],
+        "entity_type": data["entity_type"],
+        "local_id": data["local_id"],
+        "zotero_library": data["zotero_library"],
+        "zotero_key": data["zotero_key"],
+        "conflict_kind": data["conflict_kind"],
+        "base": _workflow_json_loads(data.get("base_json"), {}),
+        "base_json": data.get("base_json") or "{}",
+        "local": _workflow_json_loads(data.get("local_json"), {}),
+        "local_json": data.get("local_json") or "{}",
+        "remote": _workflow_json_loads(data.get("remote_json"), {}),
+        "remote_json": data.get("remote_json") or "{}",
+        "status": data["status"],
+        "resolution": data.get("resolution"),
+        "created_at": data["created_at"],
+        "resolved_at": data.get("resolved_at"),
+    }
+
+
+def db_create_zotero_conflict(
+    username: str,
+    entity_type: str,
+    local_id: str,
+    zotero_library: str,
+    zotero_key: str,
+    conflict_kind: str,
+    base: Any,
+    local: Any,
+    remote: Any,
+    *,
+    conflict_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Record an open Zotero sync conflict for interactive user resolution."""
+    now = _workflow_now()
+    row_id = conflict_id or f"zconf_{uuid.uuid4().hex[:12]}"
+    with get_db() as conn:
+        conn.execute(
+            """INSERT INTO zotero_conflicts (
+                id, username, entity_type, local_id, zotero_library, zotero_key,
+                conflict_kind, base_json, local_json, remote_json,
+                status, resolution, created_at, resolved_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, NULL)""",
+            (
+                row_id, username, entity_type, local_id, zotero_library, zotero_key,
+                conflict_kind,
+                _workflow_json_dumps(base, "{}"),
+                _workflow_json_dumps(local, "{}"),
+                _workflow_json_dumps(remote, "{}"),
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM zotero_conflicts WHERE id = ?", (row_id,)).fetchone()
+    return _decode_zotero_conflict(row)
+
+
+def db_list_zotero_conflicts(username: str, *, status: Optional[str] = None) -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        if status is not None:
+            rows = conn.execute(
+                "SELECT * FROM zotero_conflicts WHERE username = ? AND status = ? ORDER BY created_at DESC, id DESC",
+                (username, status),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM zotero_conflicts WHERE username = ? ORDER BY created_at DESC, id DESC",
+                (username,),
+            ).fetchall()
+    return [_decode_zotero_conflict(row) for row in rows]
+
+
+def db_get_zotero_conflict(conflict_id: str, username: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        if username is not None:
+            row = conn.execute(
+                "SELECT * FROM zotero_conflicts WHERE id = ? AND username = ?",
+                (conflict_id, username),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM zotero_conflicts WHERE id = ?",
+                (conflict_id,),
+            ).fetchone()
+    return _decode_zotero_conflict(row) if row else None
+
+
+def db_resolve_zotero_conflict(
+    conflict_id: str,
+    resolution: str,
+    *,
+    username: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Mark a Zotero conflict resolved and record the chosen resolution."""
+    now = _workflow_now()
+    where_sql = "id = ? AND username = ?" if username is not None else "id = ?"
+    where_params = [conflict_id, username] if username is not None else [conflict_id]
+    with get_db() as conn:
+        cur = conn.execute(
+            f"UPDATE zotero_conflicts SET status = 'resolved', resolution = ?, resolved_at = ? WHERE {where_sql}",
+            [resolution, now, *where_params],
+        )
+        if cur.rowcount == 0:
+            return None
+        conn.commit()
+        row = conn.execute(f"SELECT * FROM zotero_conflicts WHERE {where_sql}", where_params).fetchone()
+    return _decode_zotero_conflict(row) if row else None

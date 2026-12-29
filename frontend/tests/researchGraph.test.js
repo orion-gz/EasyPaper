@@ -19,6 +19,7 @@ import {
   computeTagFilteredSubgraphIds,
   categorizePaperRelations,
   buildRecommendationGhostElements,
+  buildRelatedReferenceGhostElements,
   collectGapNodeIds,
   collectGraphChatContext,
   computeSearchSubgraph,
@@ -425,6 +426,33 @@ test('categorizePaperRelations distinguishes cites, citedBy, sharedTopic, concep
   assert.equal(rel.tags.length, 1)
 })
 
+test('related work outside the library becomes temporary nodes linked to the citing paper', () => {
+  const item = (rank, score, text, extra) => ({ rank, score, text, relation: 'uses', reason: `Reason ${rank}`, concepts: ['attention'], ...extra })
+  const { nodes, edges } = buildRelatedReferenceGhostElements('paper:p1', {
+    top: ['3', '1'],
+    items: {
+      1: item(2, 80, '[1] J. Ba, "Layer Normalization," 2016.', { library_doc_id: 'p9' }),
+      2: { rank: null, score: 10, text: undefined },
+      3: item(1, 92, '[3] A. Vaswani and N. Shazeer, "Attention Is All You Need," NeurIPS, 2017.'),
+    },
+  })
+  assert.deepEqual(nodes.map(node => node.id), ['ref:p1:3'])
+  assert.deepEqual(
+    (({ type, isGhost, label, rank, relevance, relation, reason, concepts, refKey, sourceDocId, url, year }) =>
+      ({ type, isGhost, label, rank, relevance, relation, reason, concepts, refKey, sourceDocId, url, year }))(nodes[0]),
+    {
+      type: 'recommendation', isGhost: true, label: 'Attention Is All You Need', rank: 1, relevance: 92, relation: 'uses',
+      reason: 'Reason 1', concepts: ['attention'], refKey: '3', sourceDocId: 'p1', url: '', year: '2017',
+    },
+  )
+  assert.equal(edges.length, 1)
+  assert.deepEqual(
+    (({ source, target, type, isGhost, ref_num, relevance }) => ({ source, target, type, isGhost, ref_num, relevance }))(edges[0]),
+    { source: 'paper:p1', target: 'ref:p1:3', type: 'citation', isGhost: true, ref_num: '3', relevance: 92 },
+  )
+  assert.deepEqual(buildRelatedReferenceGhostElements('paper:p1', { status: 'not_analyzed' }), { nodes: [], edges: [] })
+})
+
 test('buildRecommendationGhostElements, collectGapNodeIds, and pushNavHistory work cleanly', () => {
   const graph = {
     nodes: [
@@ -668,6 +696,9 @@ test('collectGraphChatContext ranks related papers and gathers paper, concept, n
     paperCtx.relatedPapers.map(p => p.docId),
     ['p2', 'p3', 'p4', 'p5'],
   )
+  const withoutCited = collectGraphChatContext(graph, 'paper:p1', { excluded: new Set(['p3']) })
+  assert.deepEqual(withoutCited.relatedPapers.map(p => p.docId), ['p2', 'p4', 'p5'])
+  assert.doesNotMatch(withoutCited.graphContextText, /Cited Foundation/)
   assert.equal(paperCtx.relatedPapers[0].relationType, 'user_link')
   assert.equal(paperCtx.relatedPapers[1].relationType, 'cites')
   assert.equal(paperCtx.concepts.length, 1)

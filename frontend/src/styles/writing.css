@@ -1,0 +1,207 @@
+/* ============================================================
+   Writing assistant: evidence, citation check, related-work draft
+
+   Results read like an annotated printout: the verdict stands in the margin and
+   the deciding words are marked in the paper's own text, in the same colour.
+   Two text sizes: 13px for the interface, 15px for what is read.
+   ============================================================ */
+
+.wr-page {
+  --wr-margin: 112px;
+  max-width: 1080px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  color: var(--text-primary);
+  font: 13px/1.6 var(--font-body);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.wr-page:lang(ko) { word-break: keep-all; }
+:where(.wr-page) :is(h3, h4) { font: inherit; font-weight: 600; }
+
+.wr-tabs {
+  align-self: flex-start;
+  max-width: 100%;
+  display: flex;
+  gap: var(--seg-gap);
+  padding: var(--seg-pad);
+  border: 1px solid var(--seg-border);
+  border-radius: var(--seg-radius);
+  background: var(--seg-bg);
+}
+.wr-tab {
+  min-height: var(--seg-item-h);
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--seg-item-radius);
+  background: transparent;
+  color: var(--text-secondary);
+  font: 600 13px var(--font-body);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.wr-tab:hover { color: var(--text-primary); }
+.wr-tab[aria-selected="true"] { background: var(--seg-active-bg); border-color: var(--seg-active-border); color: var(--seg-active-fg); }
+
+.wr-panel { display: flex; flex-direction: column; gap: 32px; }
+.wr-panel[hidden] { display: none; }
+
+/* ── input ── */
+.wr-form { display: flex; flex-direction: column; gap: 16px; }
+.wr-hint { max-width: 72ch; color: var(--text-secondary); }
+.wr-field { display: flex; flex-direction: column; }
+.wr-field > :is(label, span),
+.wr-picker > legend { padding: 0; font-weight: 600; }
+.wr-field > :is(textarea, select, .custom-select),
+.wr-field > span + * { margin-top: 8px; }
+.wr-input {
+  width: 100%;
+  min-height: var(--field-h);
+  padding: 8px 12px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--field-radius);
+  background: var(--field-bg);
+  color: var(--text-primary);
+  font: 13px/1.6 var(--font-body);
+}
+textarea.wr-input { padding-block: 12px; font: 15px/1.6 var(--font-reading); resize: vertical; }
+.wr-input::placeholder { color: var(--text-tertiary); }
+.wr-input:focus { outline: none; border-color: var(--control-accent); box-shadow: var(--field-focus-ring); }
+
+/* What the tool is doing stands next to the button that started it. */
+.wr-submit { display: flex; align-items: flex-start; gap: 16px; }
+.wr-run { flex-shrink: 0; min-width: 112px; }
+.wr-status { min-height: var(--control-h-lg); display: flex; flex-direction: column; justify-content: center; gap: 4px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.wr-error { display: flex; align-items: flex-start; gap: 8px; color: var(--danger-text); }
+.wr-error svg { flex-shrink: 0; margin-top: 4px; }
+
+.wr-draft-form { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; }
+.wr-draft-options { display: flex; flex-direction: column; gap: 16px; }
+.wr-picker { min-width: 0; margin: 0; padding: 0; border: 0; }
+.wr-pick-count { margin-left: 4px; color: var(--text-tertiary); font-weight: 400; font-variant-numeric: tabular-nums; }
+.wr-picks { height: 248px; margin-top: 8px; padding: 4px; overflow-y: auto; border: 1px solid var(--field-border); border-radius: var(--field-radius); }
+.wr-picker > .wr-input { margin-top: 8px; }
+.wr-picks .skel-stack { padding: 12px; }
+.wr-pick { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-radius: var(--radius-sm); cursor: pointer; }
+.wr-pick + .wr-pick { margin-top: 2px; }
+.wr-pick:hover,
+.wr-pick:has(:checked) { background: var(--bg-elevated); }
+.wr-pick:has(:disabled) { opacity: 0.5; cursor: not-allowed; }
+.wr-pick input { flex-shrink: 0; margin: 4px 0 0; accent-color: var(--control-accent); }
+.wr-pick :is(strong, small) { display: block; font-size: 13px; font-weight: 400; }
+.wr-pick small { color: var(--text-secondary); }
+.wr-empty { padding: 8px 0; color: var(--text-secondary); }
+.wr-picks .wr-empty { padding: 8px; }
+
+/* ── verdicts: margin, text, actions ── */
+.wr-results { display: flex; flex-direction: column; gap: 24px; }
+.wr-items { list-style: none; margin: 0; padding: 0; }
+.wr-item {
+  display: grid;
+  grid-template-columns: var(--wr-margin) minmax(0, 1fr) auto;
+  column-gap: 24px;
+  padding: 24px 0;
+  border-top: 1px solid var(--border-strong);
+}
+.wr-item-body { max-width: 680px; display: flex; flex-direction: column; gap: 12px; }
+.wr-title { font: 600 15px/1.5 var(--font-body); }
+.wr-meta { color: var(--text-tertiary); }
+.wr-meta code { margin-right: 8px; color: var(--text-secondary); font: 13px var(--font-mono); }
+.wr-meta:empty { display: none; }
+.wr-sentence { font: 15px/1.6 var(--font-reading); }
+.wr-sentence code { color: var(--text-tertiary); font: 13px var(--font-mono); }
+.wr-reason { color: var(--text-secondary); }
+
+[data-verdict="supports"] { --tone: var(--success); }
+[data-verdict="partial"] { --tone: var(--warning); }
+[data-verdict="contradicts"] { --tone: var(--error); }
+.wr-verdict { font-weight: 600; line-height: 24px; }
+.wr-verdict:is([data-verdict="pending"], [data-verdict="unverified"]) { color: var(--text-secondary); }
+/* The marker: the same stroke on the verdict and on the words that decided it. */
+.wr-verdict:is([data-verdict="supports"], [data-verdict="partial"], [data-verdict="contradicts"]),
+.wr-excerpt mark {
+  padding: 2px 4px;
+  margin-inline: -4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tone) 28%, transparent);
+  color: var(--text-primary);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.wr-item > .wr-verdict { justify-self: start; align-self: start; padding-block: 0; }
+.wr-excerpt mark { margin-inline: -2px; padding-inline: 2px; }
+.wr-excerpt { color: var(--text-tertiary); font: 15px/1.75 var(--font-reading); }
+
+.wr-item-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.wr-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 13px/24px var(--font-body);
+  text-decoration: underline;
+  text-decoration-color: var(--border-control);
+  text-underline-offset: 4px;
+  cursor: pointer;
+  transition: color var(--dur-fast) ease;
+}
+.wr-link:hover { color: var(--text-primary); text-decoration-color: currentColor; }
+
+.wr-page summary { display: flex; align-items: center; gap: 4px; width: fit-content; color: var(--text-secondary); list-style: none; cursor: pointer; }
+.wr-page summary::-webkit-details-marker { display: none; }
+.wr-page summary:hover { color: var(--text-primary); }
+.wr-page summary svg { transition: transform var(--dur-fast) ease; }
+.wr-page details[open] > summary svg { transform: rotate(90deg); }
+.wr-passage { margin-top: 12px; }
+.wr-passage p { color: var(--text-secondary); white-space: pre-line; }
+.wr-unrelated .wr-items { margin-top: 16px; }
+
+.wr-summary { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 15px; }
+.wr-count { display: inline-flex; align-items: center; gap: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wr-notice { color: var(--text-secondary); }
+.wr-foot { max-width: 72ch; color: var(--text-tertiary); }
+
+/* Before the first run the results' own layout explains the verdicts. */
+.wr-legend { padding-top: 24px; border-top: 1px solid var(--border-strong); }
+.wr-legend dl { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.wr-legend dl > div { display: grid; grid-template-columns: var(--wr-margin) minmax(0, 1fr); column-gap: 24px; }
+.wr-legend dd { color: var(--text-secondary); line-height: 24px; }
+
+/* ── the draft ── */
+.wr-draft-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.wr-draft-bar .btn { min-height: var(--control-h); padding: 0 12px; }
+.wr-draft-bar .btn:disabled { opacity: 0.45; cursor: default; }
+.wr-draft-bar [data-action="verify-draft"] { margin-left: auto; }
+.wr-draft-layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+.wr-draft-text { font: 15px/1.85 var(--font-reading); }
+.wr-draft-text p + p { margin-top: 16px; }
+.wr-draft-sentence { border-radius: 2px; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background-color var(--dur-fast) ease; }
+.wr-draft-sentence:hover { background: var(--bg-hover); }
+.wr-draft-sentence[aria-pressed="true"] { background: color-mix(in srgb, var(--control-accent) 28%, transparent); }
+.wr-draft-sentence.no-evidence { text-decoration: underline dotted var(--warning); text-underline-offset: 4px; }
+.wr-keys { color: var(--text-tertiary); font: 13px var(--font-mono); }
+.wr-draft-sentence[aria-pressed="true"] .wr-keys { color: inherit; }
+.wr-draft-evidence { position: sticky; top: 0; display: flex; flex-direction: column; gap: 16px; max-height: 70vh; overflow-y: auto; }
+.wr-draft-evidence .wr-title { font-size: 13px; }
+.wr-draft-evidence .wr-passage { margin-top: 4px; }
+
+:is(.wr-tab, .wr-link, .wr-page summary, .wr-draft-sentence, .wr-page .btn):focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; border-radius: 4px; }
+
+@media (max-width: 860px) {
+  .wr-draft-form { grid-template-columns: minmax(0, 1fr); }
+  .wr-item { grid-template-columns: minmax(0, 1fr); row-gap: 12px; padding: 20px 0; }
+  .wr-item > .wr-verdict { margin-left: 0; }
+  .wr-item-actions { flex-direction: row; gap: 16px; }
+  /* One column: the evidence stays at the bottom edge while the draft scrolls (a grid cell would not let it stick). */
+  .wr-draft-layout { display: block; }
+  .wr-draft-evidence { top: auto; bottom: -32px; max-height: 38vh; margin-top: 16px; padding: 12px 0; border-top: 1px solid var(--border-strong); background: var(--bg-base); } /* -32px: the page outlet's bottom padding */
+  .wr-draft-bar [data-action="verify-draft"] { margin-left: 0; }
+}
+@media (max-width: 560px) {
+  .wr-page { --wr-margin: 88px; }
+  .wr-tabs { align-self: stretch; }
+  .wr-tab { flex: 1 1 0; padding-inline: 4px; }
+  .wr-legend dl > div { column-gap: 12px; }
+}

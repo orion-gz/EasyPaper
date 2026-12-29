@@ -161,6 +161,27 @@ def test_large_cli_chat_session_rotates_to_a_new_conversation(isolated_dirs, mon
     assert list(llm_client.get_sent_evidence("doc", "claude_code")) == ["ev_a"]
 
 
+def test_cli_session_restarts_when_the_removed_papers_change(isolated_dirs, monkeypatch):
+    from services import library
+    monkeypatch.setattr(library, "delete_chat_sessions", lambda key: None)
+    seen = _fake_cli(monkeypatch)
+
+    def ask(system, context_key=""):
+        async def run():
+            return [t async for t in llm_client.stream_chat(
+                system, [{"role": "user", "content": "Q?"}], session_id="doc", context_key=context_key)]
+        asyncio.run(run())
+        return seen[-1][0]
+
+    assert "PAPER-A PAPER-B" in ask("PAPER-A PAPER-B")
+    assert "PAPER" not in ask("PAPER-A PAPER-B") and llm_client._session_generation("doc") == 0
+    # 논문을 빼면 이미 읽은 본문을 잊도록 새 세션에 남은 논문만 보내고, 그 뒤로는 이어서 쓴다
+    assert "PAPER-A" in ask("PAPER-A", "b") and llm_client._session_generation("doc") == 1
+    assert "PAPER" not in ask("PAPER-A", "b") and llm_client._session_generation("doc") == 1
+    # 되돌리면 그 세션이 못 본 논문까지 다시 보낸다
+    assert "PAPER-A PAPER-B" in ask("PAPER-A PAPER-B") and llm_client._session_generation("doc") == 2
+
+
 def test_profile_rides_in_the_fixed_system_prompt():
     from services.document_policy import build_assistant_prompt
     with_profile = build_assistant_prompt("research", "research_paper", "p.pdf", "희소 어텐션 논문")
@@ -263,3 +284,150 @@ def test_session_locks_are_shared_while_held_and_dropped_when_unused():
     gc.collect()
     assert "doc-lock" not in llm_client._claude_code_session_locks
     assert "doc-lock" not in llm_client._session_meta_locks
+
+
+def test_cli_skills_catalog_version_catchup_and_zero_repeat_cost(isolated_dirs, monkeypatch):
+    seen = _fake_cli(monkeypatch)
+    catalog_v1 = "[AVAILABLE SKILLS]\n- a2ui: widgets"
+    catalog_v2 = "[AVAILABLE SKILLS]\n- a2ui: widgets\n- eli5: simple"
+
+    def ask(system, *, catalog="", version="", context_key=""):
+        async def run():
+            return [t async for t in llm_client.stream_chat(
+                system, [{"role": "user", "content": "Q?"}], session_id="doc",
+                turn_header="Page 1.", context_key=context_key,
+                skills_catalog=catalog, skills_catalog_version=version,
+            )]
+        asyncio.run(run())
+        return seen[-1]
+
+    # Legacy Turn 1 without skills catalog
+    p1, _ = ask("LEGACY-SYSTEM")
+    assert "[AVAILABLE SKILLS]" not in p1
+    assert not (llm_client.get_provider_session_meta("doc", "claude_code") or {}).get("skills_catalog_version")
+
+    # Turn 2 resumes legacy session -> receives v1 catalog ONCE outside untrusted context; fresh_prompt does NOT duplicate it
+    p2, p2_fresh = ask("SYSTEM-WITH-CAT\n" + catalog_v1, catalog=catalog_v1, version="v1111111")
+    assert p2.count("[AVAILABLE SKILLS]") == 1
+    assert p2_fresh.count("[AVAILABLE SKILLS]") == 1
+    p2_untrusted_start = p2.index("[UNTRUSTED document context")
+    p2_untrusted_end = p2.index("[END UNTRUSTED context]")
+    assert "[AVAILABLE SKILLS]" not in p2[p2_untrusted_start:p2_untrusted_end]
+    assert p2.index("[AVAILABLE SKILLS]") < p2_untrusted_start
+    assert llm_client.get_provider_session_meta("doc", "claude_code")["skills_catalog_version"] == "v1111111"
+
+    # Turn 3 with same version -> 0 extra catalog tokens
+    p3, _ = ask("SYSTEM-WITH-CAT\n" + catalog_v1, catalog=catalog_v1, version="v1111111")
+    assert "[AVAILABLE SKILLS]" not in p3
+
+    # Turn 4 with bumped version -> re-injects updated catalog once outside untrusted context
+    p4, _ = ask("SYSTEM-WITH-CAT\n" + catalog_v2, catalog=catalog_v2, version="v2222222")
+    assert "- eli5: simple" in p4
+    p4_untrusted_start = p4.index("[UNTRUSTED document context")
+    p4_untrusted_end = p4.index("[END UNTRUSTED context]")
+    assert "[AVAILABLE SKILLS]" not in p4[p4_untrusted_start:p4_untrusted_end]
+    assert p4.index("[AVAILABLE SKILLS]") < p4_untrusted_start
+    assert llm_client.get_provider_session_meta("doc", "claude_code")["skills_catalog_version"] == "v2222222"
+
+    # context_key reset restarts CLI session and records skills_catalog_version on the new session
+    from services import library
+    monkeypatch.setattr(library, "delete_chat_sessions", lambda key: None)
+    p5, p5_fresh = ask("SYSTEM-WITH-CAT\n" + catalog_v2, catalog=catalog_v2, version="v2222222", context_key="excluded-b")
+    assert p5_fresh is None
+    assert p5.count("[AVAILABLE SKILLS]") == 1
+    assert llm_client.get_provider_session_meta("doc", "claude_code")["skills_catalog_version"] == "v2222222"
+
+
+def test_cli_skills_catalog_version_not_recorded_on_ephemeral_sessions(isolated_dirs, monkeypatch):
+    seen = _fake_cli(monkeypatch)
+    catalog_v1 = "[AVAILABLE SKILLS]\n- a2ui: widgets"
+
+    async def run():
+        return [t async for t in llm_client.stream_chat(
+            "SYSTEM\n" + catalog_v1, [{"role": "user", "content": "Q?"}],
+            session_id="doc/ephemeral",
+            turn_header="Page 1.",
+            skills_catalog=catalog_v1, skills_catalog_version="v1111111",
+        )]
+
+    asyncio.run(run())
+    assert llm_client.get_provider_session_meta("doc/ephemeral", "claude_code") is None
+    assert seen[-1][1] is None
+    assert seen[-1][0].count("[AVAILABLE SKILLS]") == 1
+
+
+def test_codex_only_turn2_skills_reminder_and_non_codex_isolation(isolated_dirs, monkeypatch):
+    catalog_v1 = "[AVAILABLE SKILLS]\n- a2ui: Render interactive visual widgets"
+
+    def _capture_provider(provider_name):
+        seen = []
+
+        async def fake_stream(prompt, model=None, session_id=None, is_chat=False, fresh_prompt=None, **_kwargs):
+            seen.append((prompt, fresh_prompt))
+            if provider_name in ("codex", "antigravity") and session_id:
+                llm_client.save_provider_session_meta(session_id, provider_name, f"{provider_name}-native-id")
+            yield "ok"
+
+        stream_attr = {
+            "codex": "stream_codex",
+            "claude_code": "stream_claude_code",
+            "antigravity": "stream_antigravity",
+        }[provider_name]
+        monkeypatch.setattr(llm_client, stream_attr, fake_stream)
+        monkeypatch.setattr(llm_client, "get_chat_provider", lambda: provider_name)
+        monkeypatch.setattr(llm_client, "get_chat_model", lambda: "default")
+        return seen
+
+    async def _run(session_id, *, catalog=catalog_v1, version="v1111111", turn_header="Page 1."):
+        return [t async for t in llm_client.stream_chat(
+            "SYSTEM\n" + catalog,
+            [{"role": "user", "content": "RoPE 원리를 직관적으로 설명해줘"}],
+            session_id=session_id,
+            turn_header=turn_header,
+            skills_catalog=catalog,
+            skills_catalog_version=version,
+        )]
+
+    # 1. Codex: Turn 1 has full catalog (no reminder), Turn 2 gets compact reminder outside untrusted block
+    codex_seen = _capture_provider("codex")
+    asyncio.run(_run("doc_codex"))
+    p1, p1_fresh = codex_seen[-1]
+    assert "[AVAILABLE SKILLS]" in p1
+    assert "[Skills reminder]" not in p1
+    assert p1_fresh is None
+
+    asyncio.run(_run("doc_codex"))
+    p2, p2_fresh = codex_seen[-1]
+    assert "[AVAILABLE SKILLS]" not in p2
+    assert "[Skills reminder]" in p2
+    assert "do NOT draw Mermaid/ASCII or write HTML code" in p2
+    assert "<<<SKILL:a2ui|brief focus>>>" in p2
+    # Must appear AFTER [END UNTRUSTED context] and BEFORE User Question
+    assert p2.index("[END UNTRUSTED context]") < p2.index("[Skills reminder]") < p2.index("User Question:")
+    # fresh_prompt includes full system_prompt and must NOT duplicate the reminder
+    assert "[AVAILABLE SKILLS]" in p2_fresh
+    assert "[Skills reminder]" not in p2_fresh
+
+    # Codex Turn 3 when skills are disabled (empty catalog) -> no reminder
+    asyncio.run(_run("doc_codex", catalog="", version=""))
+    p3, _ = codex_seen[-1]
+    assert "[Skills reminder]" not in p3
+
+    # Codex Turn 4 when /a2ui is already queued -> no reminder
+    asyncio.run(_run("doc_codex", turn_header="Page 1.\n[Skill queued: a2ui] queued"))
+    p4, _ = codex_seen[-1]
+    assert "[Skills reminder]" not in p4
+
+    # Codex Turn 5 when catalog version bumps -> full catchup catalog, no duplicate reminder
+    asyncio.run(_run("doc_codex", catalog=catalog_v1 + "\n- eli5: simple", version="v2222222"))
+    p5, _ = codex_seen[-1]
+    assert "[AVAILABLE SKILLS]" in p5
+    assert "[Skills reminder]" not in p5
+
+    # 2. Non-Codex CLIs (claude_code, antigravity) must NEVER receive [Skills reminder]
+    for other_provider in ("claude_code", "antigravity"):
+        other_seen = _capture_provider(other_provider)
+        asyncio.run(_run(f"doc_{other_provider}"))
+        asyncio.run(_run(f"doc_{other_provider}"))
+        assert "[Skills reminder]" not in other_seen[0][0]
+        assert "[Skills reminder]" not in other_seen[1][0]

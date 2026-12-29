@@ -402,3 +402,58 @@ def test_unrelated_unlabeled_regions_are_not_merged(tmp_path):
     result = extract_pdf_images(str(path))
     unlabeled = [r for r in result if not r.get("label")]
     assert len(unlabeled) == 2
+
+
+@pytest.mark.parametrize("rotation", [90, 180, 270])
+def test_rotated_page_regions_match_the_displayed_page(tmp_path, rotation):
+    """Rotated pages (landscape tables, scans) must report regions in the
+    displayed orientation: the overlay and the crop both use it."""
+    # The displayed page is upright; its stored content is turned the other way.
+    upright = fitz.open()
+    page = upright.new_page(width=600, height=800)
+    pixmap = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 50, 50), 0)
+    pixmap.clear_with(90)
+    page.insert_image(fitz.Rect(80, 100, 280, 250), pixmap=pixmap)
+    page.insert_text((80, 268), "Figure 1: A rotated sample caption.", fontsize=10)
+    page.insert_text((80, 400), "y = a + b", fontsize=10)
+    page.insert_text((300, 400), "(3)", fontsize=10)
+    upright_path = tmp_path / "upright.pdf"
+    upright.save(str(upright_path))
+
+    rotated = fitz.open()
+    swap = rotation in (90, 270)
+    stored = rotated.new_page(width=800 if swap else 600, height=600 if swap else 800)
+    stored.show_pdf_page(stored.rect, upright, 0, rotate=rotation)
+    stored.set_rotation(rotation)
+    rotated_path = tmp_path / "rotated.pdf"
+    rotated.save(str(rotated_path))
+
+    def regions(path):
+        return {item["label"]: tuple(round(item[key]) for key in ("left", "top", "width", "height"))
+                for item in extract_pdf_images(str(path), "pymupdf") if item["label"]}
+
+    assert set(regions(upright_path)) == {"Figure 1", "Equation 3"}
+    assert regions(rotated_path) == regions(upright_path)
+
+
+def test_equation_context_on_a_rotated_page_comes_from_the_displayed_page(tmp_path):
+    from services.figure_explanation import collect_equation_surrounding_context
+
+    upright = fitz.open()
+    page = upright.new_page(width=600, height=800)
+    page.insert_text((80, 360), "Prose just above the equation.", fontsize=10)
+    page.insert_text((80, 400), "y = a + b", fontsize=10)
+    page.insert_text((300, 400), "(3)", fontsize=10)
+    page.insert_text((80, 440), "Prose just below the equation.", fontsize=10)
+    rotated = fitz.open()
+    stored = rotated.new_page(width=800, height=600)
+    stored.show_pdf_page(stored.rect, upright, 0, rotate=90)
+    stored.set_rotation(90)
+    path = tmp_path / "rotated.pdf"
+    rotated.save(str(path))
+
+    region = next(item for item in extract_pdf_images(str(path), "pymupdf") if item["label"] == "Equation 3")
+    before, after = collect_equation_surrounding_context(str(path), 1, region)
+
+    assert "just above" in before
+    assert "just below" in after

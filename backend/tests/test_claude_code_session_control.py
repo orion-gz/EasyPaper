@@ -53,7 +53,7 @@ def install_fake_cli(monkeypatch, processes, read_chunk=None):
         calls.append({"args": args, "kwargs": kwargs, "process": process})
         return process
 
-    async def read(process, label=None):
+    async def read(process, label=None, timeout=None):
         if read_chunk is not None:
             return await read_chunk(process)
         return process.chunks.pop(0)
@@ -278,3 +278,25 @@ def test_lost_conversation_restarts_with_fresh_prompt_and_drops_flags(cli_env, m
     assert "FULL-PROMPT" in sent and "SHORT-PROMPT" not in sent
     assert calls[1]["args"][-2] == "--session-id"
     assert not llm_client._session_flag("doc", "claude_code", "chat_context_sent")
+
+
+def test_a_long_answer_is_not_cut_off_while_claude_code_stays_silent(cli_env, monkeypatch):
+    # text 모드는 답을 다 만든 뒤 한 번에 출력하므로, 침묵은 멈춘 것이 아니라 생성 중이라는 뜻이다.
+    real_read = llm_client._read_chunk_with_timeout
+    monkeypatch.setattr(llm_client, "CLI_STALL_TIMEOUT_SECONDS", 0.01)
+    process = FakeProcess(chunks=[])
+    install_fake_cli(monkeypatch, [process])
+    monkeypatch.setattr(llm_client, "_read_chunk_with_timeout", real_read)
+
+    async def run():
+        process.stdout = asyncio.StreamReader()
+
+        async def answer_late():
+            await asyncio.sleep(0.2)
+            process.stdout.feed_data(b"long answer")
+            process.stdout.feed_eof()
+        writer = asyncio.create_task(answer_late())
+        parts = [part async for part in llm_client.stream_claude_code("hello", session_id=str(uuid.uuid4()))]
+        await writer
+        return parts
+    assert asyncio.run(run()) == ["long answer"]

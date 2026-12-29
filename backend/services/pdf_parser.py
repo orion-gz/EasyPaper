@@ -1,9 +1,22 @@
 import base64
 import fitz  # PyMuPDF
+import itertools
+import math
 import os
 import re
+import unicodedata
 from functools import lru_cache
+from html import unescape
 from typing import List, Dict, Any, Optional, Sequence, Tuple
+
+from services.pdf_figures import surroundings, with_labels
+from services.pdf_layout import EQUATION_TAG_RE, ascii_forms, normalized
+from services.pdf_korean import read_text
+from services.pdf_paragraphs import flow_text, is_mark, join_caption_columns, join_lines, line_break, line_text, on_one_row, prose_rows, texts_in_boxes
+from services.pdf_readable import readable
+from services.pdf_tables import find_table_boxes, page_table_bboxes, ruled_tables, visible_drawings, visible_pictures
+
+_TEXT_FLAGS = fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES  # Large pictures take minutes to decode.
 
 
 def extract_pages(
@@ -38,9 +51,10 @@ def extract_pages(
     if not normalize_layout:
         for page in pages:
             page.pop("_layout_native", None)
-            if page.get("parser_engine") == "mineru":
-                page["blocks"] = [b for b in page["blocks"] if b.get("role") != "footnote" and b.get("include_in_translation", True)]
-                page["text"] = clean_text_for_translation("\n\n".join(b["text"] for b in page["blocks"]))
+            page.pop("_formulas", None)
+            if turn := page.pop("_turn", None):
+                from services.pdf_text_recovery import turn_boxes
+                page["blocks"] = turn_boxes(page["blocks"], ~turn)
         return pages
     return normalize_document(pages, pdf_path, on_progress=on_progress)
 
@@ -113,20 +127,28 @@ def _extract_pages_pdfplumber(pdf_path: str, *, on_progress: Optional[Any] = Non
 
 def _extract_pages_marker(pdf_path: str) -> List[Dict[str, Any]]:
     try:
-        from marker.renderers.json import JSONRenderer
+        from services.pdf_text_recovery import needs_text_recovery
 
-        document, converter = _build_marker_document(pdf_path)
-        json_output = converter.resolve_dependencies(JSONRenderer)(document)
+        page_trees, converter = _marker_json_pages(pdf_path)
+        ocr_off = bool((converter.config or {}).get("disable_ocr"))
+        recovery_context = {}
 
         pages = []
-        for idx, page_json in enumerate(json_output.children):
-            text_content = clean_text_for_translation(_marker_page_text(page_json))
-            pages.append({
-                "page_num": idx + 1,
-                "text": text_content,
-                "blocks": _marker_layout_blocks(page_json),
-                "parser_engine": "marker"
-            })
+        with fitz.open(pdf_path) as source:
+            for idx, page_json in enumerate(page_trees):
+                if ocr_off and needs_text_recovery(source[idx]):
+                    # Without its OCR, Marker returns a scanned page as one empty figure.
+                    # Read it like the other parsers do, or report why that failed.
+                    recovered = _extract_page(source[idx], idx + 1, recovery_context)
+                    recovered["parser_engine"] = "marker"
+                    pages.append(recovered)
+                    continue
+                pages.append({
+                    "page_num": idx + 1,
+                    "text": clean_text_for_translation(_marker_page_text(page_json)),
+                    "blocks": _marker_layout_blocks(page_json),
+                    "parser_engine": "marker"
+                })
         if not pages:
             raise RuntimeError("Marker returned no pages")
         return pages
@@ -159,12 +181,42 @@ def normalize_with_offsets(text: str) -> List[_TextToken]:
     return tokens
 
 
+def _line_ends(page_text: str) -> Tuple[str, List[int]]:
+    """The letters of a page and the places between its lines."""
+    lines = [normalized(line)[0] for line in page_text.splitlines()]
+    return "".join(lines), [0, *itertools.accumulate(map(len, lines))]
+
+
+def _cut_at_page_end(text: str, page_text: str, next_text: str) -> Optional[Tuple[str, str]]:
+    """Cut a paragraph at the letter where the last line of one page meets the first line of the next."""
+    letters, offsets = normalized(text)
+    page, ends = _line_ends(page_text)
+    following, starts = _line_ends(next_text)
+    line_ends = {page[end - 10:end] for end in ends if end >= 10}
+    line_starts = {following[start:start + size] for start in starts for size in range(1, 11)}
+    for i in range(10, len(letters)):
+        if letters[i - 10:i] in line_ends and letters[i:i + 10] in line_starts and letters[i - 10:i + 10] not in page:
+            break
+    else:
+        return None
+    cut = offsets[i]
+    if text.count("$", 0, cut) % 2:
+        cut = text.rindex("$", 0, cut)  # a formula goes to the next page as a whole
+    while text[cut - 1] in "([{「『（［【〈《“‘":
+        cut -= 1
+    divided = text[cut - 1:cut + 1].isalpha() and not _CJK_LETTER_RE.search(text[cut - 1:cut + 1])
+    return text[:cut].strip() + "-" * divided, text[cut:].strip()
+
+
 def _find_cross_page_split(item_text: str, current_fitz_text: str, next_fitz_text: str) -> Optional[Tuple[str, str]]:
     """MinerU가 다음 페이지로 이어진 문단을 현재 페이지 블록에 조기 병합해버린 경우,
     실제 PDF 텍스트 레이어(PyMuPDF)와 대조하여 분할 지점(part_curr, part_next)을 찾습니다."""
     if not item_text or not next_fitz_text:
         return None
+    if parts := _cut_at_page_end(item_text, current_fitz_text, next_fitz_text):
+        return parts
 
+    # A line that begins or ends with a formula is not spelled as printed: compare words.
     def _norm_words(text: str) -> List[str]:
         t = re.sub(r'-\s*\n\s*', '', text)
         t = re.sub(r'[^a-zA-Z0-9\u3131-\uD79D\u4e00-\u9fff]+', ' ', t)
@@ -179,18 +231,20 @@ def _find_cross_page_split(item_text: str, current_fitz_text: str, next_fitz_tex
     if len(next_words) < 5:
         return None
 
-    next_head_words = next_words[:200]
-    next_head_str = ' '.join(next_head_words)
     curr_norm_str = ' '.join(_norm_words(current_fitz_text))
 
-    window = 4
-    found_split_word_idx = -1
-    for i in range(5, len(item_words) - window + 1):
-        probe = ' '.join(item_words[i:i + window])
-        if probe in next_head_str:
-            if probe not in curr_norm_str:
-                found_split_word_idx = i
-                break
+    def first_continuation(next_str: str, window: int) -> int:
+        for i in range(5, len(item_words) - window + 1):
+            probe = ' '.join(item_words[i:i + window])
+            if probe in next_str and probe not in curr_norm_str:
+                return i
+        return -1
+
+    found_split_word_idx = first_continuation(' '.join(next_words[:200]), 4)
+    if found_split_word_idx == -1:
+        # The next page may draw a figure or table first, pushing the continuation past
+        # its first 200 words. Anywhere on that page, demand a stricter 8-word match.
+        found_split_word_idx = first_continuation(' '.join(next_words), 8)
 
     if found_split_word_idx == -1:
         return None
@@ -226,10 +280,10 @@ def sanitize_mineru_pages(pages: List[Dict[str, Any]], pdf_path: str) -> List[Di
         for block in curr_p.get("blocks", []):
             txt = block.get("text", "")
             b_type = block.get("type", 0)
-            bbox = block.get("bbox", [0.0, 0.0, 1000.0, 1000.0])
+            bbox = block.get("bbox")  # None: 위치를 모르는 문단이므로 여백으로 보지 않는다
 
             # 헤더/푸터 및 저널 메타데이터 블록 정제
-            if b_type == 0 and len(txt) < 120 and (bbox[1] < 75.0 or bbox[3] > 905.0):
+            if bbox and b_type == 0 and len(txt) < 120 and (bbox[1] < 75.0 or bbox[3] > 905.0):
                 if re.search(r'\b(?:Volume\s*\d+|Article\s*[a-z]?\d+|doi:|http[s]?://|www\.|Check\s+for\s+updates|esa|ECOSPHERE)\b', txt, re.IGNORECASE):
                     continue
                 if txt.startswith("<sub>") and txt.endswith("</sub>"):
@@ -245,7 +299,7 @@ def sanitize_mineru_pages(pages: List[Dict[str, Any]], pdf_path: str) -> List[Di
 
                     b_next = dict(block)
                     b_next["text"] = part_next
-                    b_next["bbox"] = [100.0, 100.0, 900.0, 300.0]
+                    b_next["bbox"] = None  # layout matches the real glyphs on the next page
                     spillover_blocks.append(b_next)
                     continue
             new_curr_blocks.append(block)
@@ -274,13 +328,12 @@ def _build_mineru_pages(content_list: Any, total_pages: int = 0, pdf_path: Optio
                 fitz_page_texts = [d[p].get_text() for p in range(len(d))]
                 if total_pages <= 0:
                     total_pages = len(d)
+                content_list = [_mineru_code_from_pdf(item, d) for item in content_list]
         except Exception:
             pass
 
     adjusted_items: List[Dict[str, Any]] = []
-    for item in content_list:
-        if not isinstance(item, dict):
-            continue
+    for item in [part for item in content_list if isinstance(item, dict) for part in _mineru_item_parts(item)]:
         p_idx = item.get("page_idx", 0)
         t = item.get("type")
         raw_txt = _mineru_item_text(item)
@@ -305,7 +358,7 @@ def _build_mineru_pages(content_list: Any, total_pages: int = 0, pdf_path: Optio
                 item_next = dict(item)
                 item_next["page_idx"] = p_idx + 1
                 item_next["text"] = part_next
-                item_next["bbox"] = [100.0, 100.0, 900.0, 300.0]
+                item_next["bbox"] = None  # layout matches the real glyphs on the next page
                 adjusted_items.append(item_next)
                 continue
 
@@ -336,11 +389,13 @@ def _build_mineru_pages(content_list: Any, total_pages: int = 0, pdf_path: Optio
             raw_bbox = item.get("bbox")
             if raw_bbox and len(raw_bbox) == 4:
                 bbox = [float(c) for c in raw_bbox]
+            elif "bbox" in item and raw_bbox is None:
+                bbox = None  # cross-page spillover: position comes from the PDF text layer
             else:
                 bbox = [0.0, 0.0, 1000.0, 1000.0]
 
-            # 저널 메타데이터/여백 헤더-푸터 추가 방어 (패턴 매칭)
-            if (bbox[1] < 75.0 or bbox[3] > 905.0) and len(txt) < 120:
+            # 저널 메타데이터/여백 헤더-푸터 추가 방어 (패턴 매칭). 참고문헌의 doi/URL은 본문이다.
+            if t != "list" and bbox and (bbox[1] < 75.0 or bbox[3] > 905.0) and len(txt) < 120:
                 if re.search(r'\b(?:Volume\s*\d+|Article\s*[a-z]?\d+|doi:|http[s]?://|www\.|Check\s+for\s+updates|esa|ECOSPHERE)\b', txt, re.IGNORECASE):
                     excluded = True
                 if txt.startswith("<sub>") and txt.endswith("</sub>"):
@@ -407,6 +462,7 @@ def _extract_pages_mineru(pdf_path: str) -> List[Dict[str, Any]]:
 
 def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict[str, Any]:
     """단일 페이지에서 텍스트를 추출합니다."""
+    readable(page)
     page_width = page.rect.width
 
     # matplotlib 등으로 그려 PDF에 벡터 그래픽(선/도형)으로 삽입된 차트/다이어그램은
@@ -414,50 +470,64 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
     # 존재해서 get_text()에 본문 블록과 구분 없이 그대로 섞여 나온다. 이를 걸러내기
     # 위해 벡터 그림 영역을 먼저 찾아두고, 아래에서 이 영역과 대부분 겹치는 텍스트
     # 블록은 본문에서 제외한다.
-    figure_rects = _find_vector_figure_rects(page)
+    drawings, _ = visible_drawings(page)
+    figure_rects = _find_vector_figure_rects(page, drawings)
 
     # "dict" 모드로 추출해야 줄/글자 단위 상세 정보(볼드 여부, 줄별 x좌표)에
     # 접근할 수 있다 - "blocks" 모드는 블록의 좌표+텍스트만 주고 스타일 정보를
     # 전부 버린다. 블록 분할/정렬 결과는 "blocks" 모드와 동일함을 확인했으므로
     # (같은 sort=True 옵션, 같은 bbox), 기존 2단 레이아웃 감지/정렬 함수는
     # bbox 튜플 형태만 맞춰주면 그대로 재사용할 수 있다.
-    from services.pdf_text_recovery import needs_text_recovery, recover_text, TextRecoveryError
-    recovery = {}
+    from services.pdf_text_recovery import is_stamped_scan, needs_text_recovery, recover_text, text_layer, turn_upright, TextRecoveryError
+    extra, names = {}, []
     if needs_text_recovery(page):
         try:
             raw = recover_text(page, recovery_context if recovery_context is not None else {})
             from services.pdf_layout import native_blocks
-            recovery = {"text_recovery": "ocr", "_layout_native": native_blocks(page, raw), "text_layer": [
-                {"text": span["text"], "bbox": list(span["bbox"]),
-                 "hasEOL": index == len(line["spans"]) - 1}
-                for block in raw["blocks"] for line in block.get("lines", [])
-                for index, span in enumerate(line["spans"]) if span["text"].strip()
-            ]}
+            extra = {"text_recovery": "ocr", "text_layer": text_layer(raw)}
+            full = page.rect * page.derotation_matrix
+            if turn := turn_upright(raw, full):
+                extra["_turn"], page_width = turn, (full * turn).width
+            extra["_layout_native"] = native_blocks(page, raw)
             figure_rects = []
         except TextRecoveryError as exc:
-            return {"page_num": page_num, "text": "", "blocks": [], "word_count": 0,
-                    "text_recovery": "failed", "text_recovery_error": str(exc), "text_layer": []}
-    else:
-        raw = page.get_text("dict", sort=True, flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
+            if not is_stamped_scan(page):
+                return {"page_num": page_num, "text": "", "blocks": [], "word_count": 0,
+                        "text_recovery": "failed", "text_recovery_error": str(exc), "text_layer": []}
+    if not extra:
+        raw = read_text(page, sort=True, flags=_TEXT_FLAGS & ~fitz.TEXT_CID_FOR_UNKNOWN_UNICODE)
+        if not page.rotation:
+            extra["_formulas"] = _find_page_equations(page)
+            extra["_formulas"] += _find_formula_pieces(page, extra["_formulas"], figure_rects)
+            raw["blocks"], names = _labels_apart(_formulas_apart(raw["blocks"], extra["_formulas"]),
+                                                 _find_figure_labels(page, drawings, extra["_formulas"], figure_rects))
+        raw["blocks"] = join_caption_columns(join_lines(raw["blocks"])) + names
     blocks = []
     preserved = []
-    for b in raw["blocks"]:
+    # A legend can stand in one row across several charts.
+    drawn = {at: rect for at, b in enumerate(raw["blocks"]) if b.get("lines") for rect in figure_rects
+             if _rect_mostly_inside_any(*b["bbox"], [rect]) or _rect_mostly_inside_any(*b["lines"][0]["bbox"], [rect])
+             and all(_rect_mostly_inside_any(*ln["bbox"], figure_rects) for ln in b["lines"])}
+    labels = set(drawn) - texts_in_boxes(raw["blocks"], drawn, page_width) if drawn else set()
+    for at, b in enumerate(raw["blocks"]):
         if "lines" not in b or not b["lines"]:
             continue
         text, is_indented = _build_block_text_and_indent(b)
-        if not text.strip():
+        if not text.strip() or "\ufffd" in text and not re.search(r"[^\W_]", text):  # empty, or nothing of it can be read
             continue
         x0, y0, x1, y1 = b["bbox"]
-        if figure_rects and _rect_mostly_inside_any(x0, y0, x1, y1, figure_rects):
+        if at in labels or b.get("role") == "figure":
             preserved.append({"bbox": [x0, y0, x1, y1], "text": text, "type": 0,
                               "role": "figure", "include_in_translation": False})
             continue
-        blocks.append((x0, y0, x1, y1, text, is_indented))
+        role = b.get("role")
+        blocks.append((x0, y0, x1, y1, text, is_indented and not role, role))
 
     # Preserve legacy three-column order for existing documents and fallback.
     # New uploads subsequently use common layout normalization.
-    column_starts = _detect_three_columns(blocks, page_width)
-    is_two_column = not column_starts and _detect_two_column(blocks, page_width)
+    prose = [b for b in blocks if not b[6]]
+    column_starts = _detect_three_columns(prose, page_width)
+    is_two_column = not column_starts and _detect_two_column(prose, page_width)
 
     if column_starts:
         sorted_blocks = _sort_three_columns(blocks, page_width, column_starts)
@@ -471,14 +541,14 @@ def _extract_page(page: fitz.Page, page_num: int, recovery_context=None) -> Dict
 
     return {
         "page_num": page_num,
-        **recovery,
+        **extra,
         "text": text_content,
         "is_two_column": is_two_column,
         "column_count": 3 if column_starts else (2 if is_two_column else 1),
         "word_count": len(text_content.split()),
         "blocks": [
             {"bbox": [b[0], b[1], b[2], b[3]], "text": b[4], "type": 0,
-             "is_indented": b[5]}
+             "is_indented": b[5], **({"role": b[6]} if b[6] else {})}
             for b in sorted_blocks
         ] + preserved,
     }
@@ -508,13 +578,12 @@ def _spans_to_bold_markdown(spans: List[dict]) -> str:
     """한 줄(line)의 span 목록을 이어붙이되, 볼드로 표시된 구간은 마크다운
     (**...**)으로 감싼다. 본문 텍스트(_build_block_text_and_indent)뿐 아니라
     Figure/Table 캡션 추출(_find_page_captions)에서도 원문의 볼드 서식을
-    그대로 프론트엔드까지 전달하기 위해 공용으로 쓰인다."""
+    그대로 프론트엔드까지 전달하기 위해 공용으로 쓰인다. 작은 대문자나 첨자처럼 크기나
+    폰트가 바뀌면 span이 나뉘므로, 이어진 볼드 span은 한 구간으로 본다."""
     parts = []
-    for span in spans:
-        t = span.get("text", "")
-        if not t:
-            continue
-        if _is_bold_span(span) and t.strip():
+    for bold, group in itertools.groupby((span for span in spans if span.get("text")), key=_is_bold_span):
+        t = "".join(span["text"] for span in group)
+        if bold and t.strip():
             # 앞뒤 공백은 마크다운 표시 밖으로 빼서 "** text **"처럼 어색해지지 않게 함
             lead = t[:len(t) - len(t.lstrip())]
             trail = t[len(t.rstrip()):]
@@ -529,7 +598,7 @@ def _build_block_text_and_indent(block: dict) -> tuple[str, bool]:
     """dict 모드 블록 하나에서 줄 단위로 텍스트를 조립합니다.
     볼드로 표시된 글자 구간은 번역 후에도 살아남도록 마크다운(**...**)으로 감싸고,
     이 블록이 원문에서 첫 줄 들여쓰기가 적용된 문단인지 함께 판별합니다."""
-    line_texts = []
+    text, last = "", None
     line_x0s = []
     for line in block["lines"]:
         spans = line.get("spans", [])
@@ -537,10 +606,9 @@ def _build_block_text_and_indent(block: dict) -> tuple[str, bool]:
             continue
         line_text = _spans_to_bold_markdown(spans)
         if line_text.strip():
-            line_texts.append(line_text)
+            text += line_break(last, line) + line_text if last else line_text
+            last = line
             line_x0s.append(line["bbox"][0])
-
-    text = "\n".join(line_texts)
 
     is_indented = False
     if len(line_x0s) >= 2:
@@ -677,17 +745,14 @@ def _build_text(blocks: list) -> str:
         if len(block) < 5:
             continue
         text = block[4].strip()
-        if not text or len(text) < 3:
+        if is_mark(text):
             continue
         is_indented = block[5] if len(block) > 5 else False
         # 하이픈으로 끊긴 단어 복원 (줄 끝/시작이 볼드 마커(**)로 감싸져 있어도 병합됨 -
         # 볼드 단어가 하이픈으로 줄바꿈되면 "**Perfor-**\n**mance**"처럼 되는데, 이 경우
         # 이음매의 마커만 제거해도 각 줄이 자기 완결적으로 감싸져 있었으므로 최종적으로
         # "**Performance**"로 올바르게 합쳐진다)
-        text = re.sub(r'-\*{0,2}\n\*{0,2}(\w)', r'\1', text)
-        # 단일 줄바꿈은 공백으로 (단락 내)
-        text = re.sub(r'(?<!\n)\n(?!\n)', ' ', text)
-        text = re.sub(r'\s+', ' ', text).strip()
+        text = flow_text(text)
         if text:
             if is_indented:
                 text = _INDENT_SENTINEL + text
@@ -751,9 +816,9 @@ def _extract_paper_title(doc: fitz.Document) -> str:
         return ""
 
     try:
-        page = doc[0]
+        page = readable(doc[0])
         height = page.rect.height
-        blocks = page.get_text("dict")["blocks"]
+        blocks = page.get_text("dict", flags=_TEXT_FLAGS)["blocks"]
         spans_info = []
         for block in blocks:
             for line in block.get("lines", []):
@@ -1021,13 +1086,19 @@ def merge_bboxes(rects: list, threshold: float = 15.0) -> list:
 # 구분선 등)은 실제 그림이 아니라 장식 요소로 보고 텍스트 필터링 대상에서 제외한다.
 _VECTOR_FIGURE_MIN_SIZE = 60.0
 
+# A smaller group of drawings is mostly a box around a note or an example, so it hides no text and is no
+# figure by itself. Next to a caption it is a panel of that figure.
+_FIGURE_PANEL_MIN_SIZE = 25.0
+
 # 텍스트 블록이 그림 영역에 "속한다"고 판단하는 최소 겹침 비율. 그림 바로 옆/아래에
 # 붙어 시작하는 본문 문단이 가장자리만 살짝 겹치는 경우까지 오탐하지 않도록 과반
 # 이상 겹칠 때만 그림 내부 텍스트로 간주한다.
 _FIGURE_OVERLAP_RATIO = 0.6
 
 
-def _find_vector_figure_rects(page: "fitz.Page", drawings: Optional[list] = None) -> List[List[float]]:
+def _find_vector_figure_rects(
+    page: "fitz.Page", drawings: Optional[list] = None, min_size: float = _VECTOR_FIGURE_MIN_SIZE,
+) -> List[List[float]]:
     """
     페이지에서 벡터 그래픽(선/도형)만으로 그려진 다이어그램/차트 영역을 찾습니다.
 
@@ -1038,17 +1109,14 @@ def _find_vector_figure_rects(page: "fitz.Page", drawings: Optional[list] = None
     쓰이고(extract_pages 경로), 그림 오버레이용 bbox 후보 수집(extract_pdf_images
     경로)에도 재사용된다.
 
-    drawings를 미리 계산해 둔 경우(호출부가 이미 page.get_drawings()를 호출했다면)
+    drawings를 미리 계산해 둔 경우(호출부가 이미 visible_drawings()를 호출했다면)
     인자로 넘겨 중복 호출을 피할 수 있다.
     """
     page_width = page.rect.width
     page_height = page.rect.height
 
     if drawings is None:
-        try:
-            drawings = page.get_drawings()
-        except Exception:
-            return []
+        drawings, _ = visible_drawings(page)
 
     vector_rects = []
     for d in drawings:
@@ -1073,10 +1141,7 @@ def _find_vector_figure_rects(page: "fitz.Page", drawings: Optional[list] = None
         return []
 
     merged = merge_bboxes(vector_rects, threshold=10.0)
-    return [
-        r for r in merged
-        if (r[2] - r[0]) >= _VECTOR_FIGURE_MIN_SIZE and (r[3] - r[1]) >= _VECTOR_FIGURE_MIN_SIZE
-    ]
+    return [r for r in merged if min(r[2] - r[0], r[3] - r[1]) >= min_size]
 
 
 def _rect_mostly_inside_any(x0: float, y0: float, x1: float, y1: float, rects: List[List[float]]) -> bool:
@@ -1135,6 +1200,7 @@ def render_image_crop_bytes(
     zoom: float = 2.0,
     min_output_width: Optional[int] = None,
     max_zoom: float = 6.0,
+    max_dimension: Optional[int] = None,
 ) -> Optional[bytes]:
     """render_image_crop과 동일한 크롭 결과를 디스크에 저장하지 않고 PNG 바이트로
     반환합니다. 지식 그래프의 Figure/Table 노드 상세보기처럼, 캐시 파일 없이
@@ -1145,16 +1211,21 @@ def render_image_crop_bytes(
     max_zoom). 상세 패널에서 이미지를 패널 폭(width:100%)에 맞춰 확대
     표시하는데 원본 해상도가 낮으면 작은 영역일수록 더 심하게 흐려 보이기
     때문 - 큰 그림/표는 애초에 zoom=2.0로도 충분히 선명해 영향이 없다.
+    max_dimension이 주어지면 긴 변이 해당 픽셀 수를 넘지 않도록 zoom 상한을
+    제한해 Vision LLM 입력 토큰 소모를 제어한다.
     """
     doc = fitz.open(pdf_path)
     try:
         if page_num < 1 or page_num > doc.page_count:
             return None
+        page_rect = doc[page_num - 1].rect
+        crop_width_pt = page_rect.width * (bbox_percent["width"] / 100)
+        crop_height_pt = page_rect.height * (bbox_percent["height"] / 100)
         effective_zoom = zoom
-        if min_output_width:
-            crop_width_pt = doc[page_num - 1].rect.width * (bbox_percent["width"] / 100)
-            if crop_width_pt > 0:
-                effective_zoom = max(zoom, min(max_zoom, min_output_width / crop_width_pt))
+        if min_output_width and crop_width_pt > 0:
+            effective_zoom = max(zoom, min(max_zoom, min_output_width / crop_width_pt))
+        if max_dimension and max(crop_width_pt, crop_height_pt) > 0:
+            effective_zoom = min(effective_zoom, max_dimension / max(crop_width_pt, crop_height_pt))
         pix = _crop_page_pixmap(doc, page_num, bbox_percent, effective_zoom)
         if pix is None:
             return None
@@ -1219,20 +1290,42 @@ _ROMAN_NUMERAL_RE = r"(?=[MDCLXVI])M{0,4}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:
 # "Table N"으로 시작하는 문장(번호 뒤에 소문자 동사가 곧장 이어짐)은 캡션이
 # 아니므로 걸러내야 한다. re.IGNORECASE가 걸린 상태에서도 이 판별만은
 # 대소문자를 구분해야 하므로 (?-i:...)로 지역 범위에서 대소문자 구분을 켠다.
-_CAPTION_FOLLOW_RE = r"(?=\s*(?:[:.\-–—*|♦]|$|(?-i:[A-Z0-9])))"
+# 한국어 캡션은 구두점 없이 한글 제목이 이어지거나("표 1 실험 결과") 번호를 괄호로
+# 감싼다("[표 1] 실험 결과", "<그림 2-1> 모형"). 번호 뒤에 조사가 오면 본문 문장이다
+# ("표 1은 ...", "[그림 1]과 같이"). 일본어·중국어 캡션도 같은 규칙을 따른다("図１　提案手法",
+# "图 1 网络结构"). 번호 뒤의 히라가나와 "给出", "所示" 같은 말은 본문 문장이라는 뜻이다.
+# 둥근 괄호는 본문 참조 "(Figure 1)"과 구분되지 않으므로, 한·중·일 논문에서 괄호 바로 뒤에
+# 제목이 이어질 때("(그림 1) 시스템 구조")만 인정한다.
+_CAPTION_PARTICLE_RE = (
+    r"(?:(?:(?:에서|에|까지|부터|으로|로|과|와|보다|처럼)(?:은|는|도|만|의)?"
+    r"|은|는|이|가|을|를|의|도|만|및|참[조고])(?![가-힣])"
+    r"|[所给給为為是和与與及的]|中[的,给給展显顯列可]|展示|[显顯]示|列出|表[示明]|[描概]述|反映|可[以知见見]|参[照考])"
+)
+_CAPTION_TITLE_RE = rf"(?:(?-i:[A-Z0-9])|(?!{_CAPTION_PARTICLE_RE})[가-힣\u30a1-\u30ff\u3400-\u9fff])"
+_CAPTION_FOLLOW_RE = (
+    r"(?=\s*(?:[:.\-–—*|♦]|$|(?-i:[A-Z0-9]))"
+    rf"|\s+{_CAPTION_TITLE_RE}"
+    rf"|\s*[\]>〉》】]\s*(?:[:.\-–—*|♦]|$|{_CAPTION_TITLE_RE}))"
+)
 # Keep appendix identifiers distinct from subfigure suffixes and Roman numerals.
-_CAPTION_NUMBER_RE = rf"(?:(?:[A-Z][.．\-‐‑–—−:_]?)?\d+(?:[.．\-‐‑–—−:_]\d+)*|{_ROMAN_NUMERAL_RE}(?![A-Z]))"
+_CAPTION_NUMBER_RE = rf"(?:(?:{_ROMAN_NUMERAL_RE}[.．\-‐‑–—−:_]|[A-Z][.．\-‐‑–—−:_]?)?\d+(?:[.．\-‐‑–—−:_]\d+)*|{_ROMAN_NUMERAL_RE}(?![A-Z]))"
 _CAPTION_SUBFIG_RE = r"(?:[A-Z](?![A-Z0-9]|\.\d)|\s*\(\s*[A-Z](?:\s*[-–—,]\s*[A-Z])*\s*\))"
 _CAPTION_RE = re.compile(
-    rf"^\s*(Fig(?:ure)?|그림|Tab(?:le)?)[.．]?\s*({_CAPTION_NUMBER_RE})(?![.．‐‑–—−:_-]\d)"
+    rf"^\s*(?:[\[<〈《【]\s*)?(Fig(?:ure)?|그림|[図图圖]|Tab(?:le)?|[표表])[.．]?\s*({_CAPTION_NUMBER_RE})(?![.．‐‑–—−:_-]\d)"
     rf"(?:{_CAPTION_SUBFIG_RE})?(?![A-Z0-9]|[.．‐‑–—−:_-]\d){_CAPTION_FOLLOW_RE}", re.IGNORECASE
 )
+_ROUND_CAPTION_RE = re.compile(rf"^\s*\(\s*((?:그림|[図图圖표表])[^()]*)\)(?=\s*{_CAPTION_TITLE_RE})")
 # 수식 번호: 줄 끝에 "(3)"처럼 소괄호 숫자(또는 로마 숫자)만 단독으로 오는 경우만
 # 인정한다. 인용 연도("...(2020)")와 헷갈리지 않도록 자릿수를 1~3자리로 제한한다
 # (수식 번호가 999개를 넘는 논문은 사실상 없음. 반면 연도는 항상 4자리라 자동으로
 # 배제됨). 로마 숫자는 대문자만 인정한다(re.IGNORECASE를 안 씀) - 본문에
 # 흔한 "(i)", "(ii)" 같은 소문자 열거 표기를 수식 번호로 오인하지 않기 위함이다.
-_EQUATION_LINE_RE = re.compile(rf"\((\d{{1,3}}|{_ROMAN_NUMERAL_RE})\)\s*$")
+# 책과 학위논문, 부록의 번호에는 장이 붙고("(1.4)", "(2-1)", "(A.3)") 한 수식을 나눈 번호에는
+# 글자가 붙는다("(3a)").
+_EQUATION_NUMBER_RE = (
+    rf"(?:(?:{_ROMAN_NUMERAL_RE}[.\-‐‑–—−]|[A-Z][.\-‐‑–—−]?)?\d{{1,3}}(?:[.\-‐‑–—−]\d{{1,3}})*[a-z]?|{_ROMAN_NUMERAL_RE})"
+)
+_EQUATION_LINE_RE = re.compile(rf"\(\s*({_EQUATION_NUMBER_RE})\s*\)\s*$")
 
 
 # ── Marker 엔진 연동 ──────────────────────────────────────────────────────
@@ -1254,43 +1347,103 @@ def _get_marker_artifacts():
 
 
 def _marker_ocr_backend_unavailable() -> bool:
-    """surya 0.22+ VLM OCR on CPU/MPS requires an external llama-server binary
-    (or SURYA_INFERENCE_URL). When neither is present, disable VLM OCR upfront so
-    Marker uses its RF-DETR layout model + pdftext without raising SpawnError."""
-    import shutil
-    try:
-        from surya.inference import _autodetect_backend
-        from surya.settings import settings as surya_settings
-        if getattr(surya_settings, "SURYA_INFERENCE_URL", None):
-            return False
-        if _autodetect_backend() == "llamacpp":
-            binary = getattr(surya_settings, "LLAMA_CPP_BINARY", None) or "llama-server"
-            if not (os.path.isfile(binary) or shutil.which(binary)):
-                return True
-    except Exception:
-        pass
-    return False
+    """surya 0.22+ serves its OCR model from an external program. When that is missing,
+    disable OCR upfront so Marker uses its RF-DETR layout model + pdftext without
+    raising SpawnError. Settings show the same check to the user."""
+    from venv_manager import marker_ocr_missing_tool
+    return marker_ocr_missing_tool() is not None
+
+
+# OCR이 없으면 Marker의 글자 품질 검사는 쪽을 OCR로 넘기지 못하고 원문만 버린다. 수식 글자가 많은 쪽이
+# 통째로 비지 않도록 검사 기준을 모두 끈다.
+_MARKER_WITHOUT_OCR = {"disable_ocr": True, "ocr_invalid_chars": (), "ocr_space_threshold": 1,
+                       "ocr_newline_threshold": 1, "ocr_alphanum_threshold": 0}
 
 
 @lru_cache(maxsize=2)
 def _build_marker_document(pdf_path: str):
     from marker.converters.pdf import PdfConverter
     artifacts = _get_marker_artifacts()
-    config = {"disable_ocr": True} if _marker_ocr_backend_unavailable() else None
+    config = dict(_MARKER_WITHOUT_OCR) if _marker_ocr_backend_unavailable() else None
     converter = PdfConverter(artifact_dict=artifacts, **({"config": config} if config else {}))
     try:
         document = converter.build_document(pdf_path)
     except Exception as exc:
         if "llama-server" not in str(exc) or (config and config.get("disable_ocr")):
             raise
-        converter = PdfConverter(artifact_dict=artifacts, config={"disable_ocr": True})
+        converter = PdfConverter(artifact_dict=artifacts, config=dict(_MARKER_WITHOUT_OCR))
         document = converter.build_document(pdf_path)
     return document, converter
 
 
+_ASTRAL_CHAR = "[\U00010000-\U0010ffff]"
+_BROKEN_ASTRAL_RE = re.compile("(?:\ufffd\ufffd)+")
+
+
+def _restore_astral_symbols(block_html: str, page_text: str) -> str:
+    """Put back symbols such as 𝜆 that pdftext turns into two U+FFFD.
+
+    PDFium hands out characters beyond U+FFFF as two UTF-16 halves and pdftext replaces
+    each half. page_text is PDFium's own, correctly decoded text of the same page, so the
+    characters around the gap identify the symbol. An ambiguous gap stays as it is."""
+    def compact(text):
+        # Marker rewrites quotes, line-end hyphens and spaces.
+        return re.sub(r"[\s\-‐‑'‘’]+", "", text)
+
+    def context(part):
+        plain = compact(unescape(re.sub(r"<[^>]*>", "", part)))
+        return [_ASTRAL_CHAR if unit == "\ufffd\ufffd" else re.escape(unit)
+                for unit in re.findall("\ufffd\ufffd|.", plain, re.S)]
+
+    source = compact(page_text)
+
+    def restore(match):
+        before, after = context(block_html[:match.start()]), context(block_html[match.end():])
+        symbols = f"({_ASTRAL_CHAR}{{{len(match.group()) // 2}}})"
+        for size in (12, 6, 3):
+            left, right = before[-size:], after[:size]
+            if sum(unit != _ASTRAL_CHAR for unit in left + right) < 3:
+                break
+            found = set(re.findall("".join(left) + symbols + "".join(right), source))
+            if len(found) == 1:
+                return found.pop()
+            if found:
+                break
+        return match.group()
+
+    return _BROKEN_ASTRAL_RE.sub(restore, block_html)
+
+
+def _pdfium_page_texts(pdf_path: str) -> List[str]:
+    import pypdfium2 as pdfium  # installed with marker-pdf
+    doc = pdfium.PdfDocument(pdf_path)
+    try:
+        return [page.get_textpage().get_text_range() for page in doc]
+    finally:
+        doc.close()
+
+
+def _marker_json_pages(pdf_path: str) -> tuple:
+    """Marker's page trees with broken symbols restored, and the converter that built them."""
+    from marker.renderers.json import JSONRenderer
+    document, converter = _build_marker_document(pdf_path)
+    pages = converter.resolve_dependencies(JSONRenderer)(document).children
+    texts = None
+    for index, page in enumerate(pages):
+        pending = [page]
+        while pending:
+            block = pending.pop()
+            pending.extend(block.children or [])
+            if "\ufffd\ufffd" in (block.html or ""):
+                if texts is None:
+                    texts = _pdfium_page_texts(pdf_path)
+                block.html = _restore_astral_symbols(block.html, texts[index])
+    return pages, converter
+
+
 # 텍스트 스트림에서 제외할 블록 타입 - 이미지 자체는 텍스트가 아니므로 번역
 # 대상에서 빠지는 게 맞다(pymupdf 경로의 벡터 그림 필터링과 같은 의도).
-_MARKER_SKIP_TEXT_TYPES = {"Figure", "Picture", "Diagram", "FigureGroup", "PictureGroup"}
+_MARKER_SKIP_TEXT_TYPES = {"Figure", "Picture", "Diagram"}
 # 오버레이 후보로 그대로 쓸 그룹 타입 - marker가 이미지/표와 그 캡션을 하나로
 # 묶어서 감지해주므로, 우리가 직접 캡션-도형 거리 매칭을 할 필요가 없다.
 _MARKER_GROUP_REGION_TYPES = {"FigureGroup", "TableGroup", "PictureGroup"}
@@ -1299,10 +1452,16 @@ _MARKER_LEAF_REGION_TYPES = {"Table", "Figure", "Picture", "Diagram"}
 
 def _marker_html_to_text(block_html: str) -> str:
     """marker 블록의 html 조각을 일반 텍스트로 변환한다. 볼드(<strong>/<b>)는
-    pymupdf 경로와 동일하게 마크다운(**...**)으로 남겨 서식 정보를 보존한다."""
+    pymupdf 경로와 동일하게 마크다운(**...**)으로 남겨 서식 정보를 보존한다.
+    OCR이 만든 <math>는 MinerU와 같은 $...$ / $$...$$ 표기로 남긴다."""
     from bs4 import BeautifulSoup
     marked = re.sub(r"<(strong|b)\b[^>]*>(.*?)</\1>", r"**\2**", block_html or "", flags=re.S | re.I)
-    return BeautifulSoup(marked, "html.parser").get_text(" ", strip=True)
+    soup = BeautifulSoup(marked, "html.parser")
+    for math in soup.find_all("math"):
+        latex = math.get_text().strip()
+        display = math.get("display") == "block"
+        math.replace_with((f"$$\n{latex}\n$$" if display else f"${latex}$") if latex else "")
+    return soup.get_text(" ", strip=True)
 
 
 def _marker_collect_text(block, parts: List[str], blocks: list | None = None) -> None:
@@ -1322,16 +1481,20 @@ def _marker_collect_text(block, parts: List[str], blocks: list | None = None) ->
 
 def _marker_page_text(page_json) -> str:
     parts: List[str] = []
+    captions: List[str] = []  # after the body, so a figure never splits a paragraph
     blocks = []
     for child in page_json.children or []:
-        _marker_collect_text(child, parts, blocks)
+        if child.block_type in {"FigureGroup", "PictureGroup"}:
+            _marker_collect_text(child, captions)
+        else:
+            _marker_collect_text(child, parts, blocks)
     bbox = getattr(page_json, "bbox", None)
     if bbox and len(blocks) == len(parts):
         width = bbox[2] - bbox[0]
         starts = _detect_three_columns(blocks, width)
         if starts:
             parts = [b[4] for b in _sort_three_columns(blocks, width, starts)]
-    return "\n\n".join(parts)
+    return "\n\n".join(parts + captions)
 
 
 def _marker_layout_blocks(page_json) -> List[Dict[str, Any]]:
@@ -1352,6 +1515,10 @@ def _marker_layout_blocks(page_json) -> List[Dict[str, Any]]:
                 walk(child, group, excluded)
             return
         text = _marker_html_to_text(block.html)
+        if not text and block.children:  # a table without recognised cells holds its lines
+            lines: List[str] = []
+            _marker_collect_text(block, lines)
+            text = "\n\n".join(lines)
         if not text and kind not in _MARKER_LEAF_REGION_TYPES:
             return
         box = block.bbox
@@ -1382,20 +1549,39 @@ def _normalize_caption_number(number: str) -> str:
     return re.sub("[‐‑–—−]", "-", number.upper()).replace("．", ".")
 
 
-def _match_label_from_caption_text(caption_text: Optional[str]) -> "tuple[Optional[str], Optional[str]]":
-    if not caption_text:
-        return None, None
-    m = _CAPTION_RE.match(re.sub(r"\*+", "", caption_text))
+def _caption_label(text: str) -> Optional[str]:
+    """The label of the caption that begins with this text, "Figure 1" for "그림 1. ...", "[図１] ..." and "(图1) ..."."""
+    m = _CAPTION_RE.match(_ROUND_CAPTION_RE.sub(r"[\1]", ascii_forms(re.sub(r"\*+", "", text))))
+    # 로마 숫자 대안 분기(_ROMAN_NUMERAL_RE)는 lookahead만으로는 빈 문자열
+    # 매칭을 완전히 막지 못한다 - "Table Introduction..."처럼 로마 숫자
+    # 글자(I/V/X/L/C/D/M)로 시작하는 일반 단어가 뒤따르면 숫자 그룹이
+    # 빈 문자열로 매칭되고도 \b 경계 조건은 통과해버린다. group(2)가
+    # 비어 있으면 실제 캡션이 아니므로 명시적으로 걸러낸다.
     if not m or not m.group(2):
-        return None, None
-    kind = "Figure" if m.group(1).lower() in {"fig", "figure", "그림"} else "Table"
-    return f"{kind} " + _normalize_caption_number(m.group(2)), caption_text[:600]
+        return None
+    # 로마 숫자는 대소문자 상관없이 매칭되지만("fig. iv"도 허용), 프론트엔드의
+    # 본문 참조 매칭과 항상 같은 대문자 표기로 라벨을 맞춰야 한다(대문자
+    # 로마 숫자가 관례이므로 digit은 그대로 두고 로마 숫자만 사실상 영향받음).
+    kind = "Table" if re.match("tab|[표表]", m.group(1), re.I) else "Figure"
+    return f"{kind} {_normalize_caption_number(m.group(2))}"
+
+
+def _match_label_from_caption_text(caption_text: Optional[str]) -> "tuple[Optional[str], Optional[str]]":
+    label = _caption_label(caption_text or "")
+    return label, caption_text[:2000] if label else None
+
+
+def _equation_label(text: str) -> Optional[str]:
+    """Label of a displayed equation. MinerU writes its number as "\\tag{2}", Marker as "(2)"."""
+    tag = EQUATION_TAG_RE.search(text)
+    m = _EQUATION_LINE_RE.search("(" + re.sub(r"[\s()]", "", tag.group(1)) + ")" if tag else text)
+    return "Equation " + re.sub("[‐‑–—−]", "-", m.group(1)) if m and m.group(1) else None
 
 
 def _marker_page_regions(page_json) -> List[Dict[str, Any]]:
     """marker의 JSON 블록 트리를 훑어 fig/table/equation 오버레이 후보를 만든다.
-    marker가 이미 정확한 레이아웃 bbox와 (그룹인 경우) 캡션까지 함께 감지해주므로,
-    pymupdf 경로의 벡터-그림 휴리스틱/캡션 거리 매칭이 전혀 필요 없다."""
+    그룹에는 바로 앞 그림의 캡션이 함께 묶이기도 하므로 그룹 전체가 아니라 그 안의
+    그림/표 상자를 쓰고, 그룹의 캡션은 _label_engine_regions가 확인할 때까지 후보로 둔다."""
     px0, py0, px1, py1 = page_json.bbox
     page_w, page_h = px1 - px0, py1 - py0
     if page_w <= 0 or page_h <= 0:
@@ -1414,24 +1600,19 @@ def _marker_page_regions(page_json) -> List[Dict[str, Any]]:
 
     def walk(block) -> None:
         bt = block.block_type
-        if bt in _MARKER_GROUP_REGION_TYPES:
+        if bt in _MARKER_GROUP_REGION_TYPES or bt in _MARKER_LEAF_REGION_TYPES:
             label, caption = _match_label_from_caption_text(_marker_find_caption_text(block))
-            pct = to_percent(block.bbox)
-            if pct["width"] >= 2 and pct["height"] >= 2:
-                regions.append({**pct, "label": label, "caption": caption, "_figure": bt != "TableGroup"})
-            return
-        if bt in _MARKER_LEAF_REGION_TYPES:
-            pct = to_percent(block.bbox)
-            if pct["width"] >= 2 and pct["height"] >= 2:
-                regions.append({**pct, "label": None, "caption": None, "_figure": bt != "Table"})
+            bodies = [child for child in block.children or [] if child.block_type in _MARKER_LEAF_REGION_TYPES]
+            for body in bodies if bt in _MARKER_GROUP_REGION_TYPES and bodies else [block]:
+                pct = to_percent(body.bbox)
+                if pct["width"] >= 2 and pct["height"] >= 2:
+                    regions.append({**pct, "label": label, "caption": caption, "_equation": False})
             return
         if bt == "Equation":
-            eq_text = re.sub(r"\*+", "", _marker_html_to_text(block.html))
-            m = _EQUATION_LINE_RE.search(eq_text)
-            label = f"Equation {m.group(1)}" if m and m.group(1) else None
+            label = _equation_label(re.sub(r"[*$]+", "", _marker_html_to_text(block.html)))
             pct = to_percent(block.bbox)
             if pct["width"] >= 1 and pct["height"] >= 1:
-                regions.append({**pct, "label": label, "caption": None})
+                regions.append({**pct, "label": label, "caption": None, "_equation": True})
             return
         for child in block.children or []:
             walk(child)
@@ -1456,13 +1637,19 @@ def _run_mineru(pdf_path: str) -> tuple:
     with open(pdf_path, "rb") as f:
         pdf_bytes = f.read()
 
+    # reparse._worker_command picks the model for the document's language, except for a scan.
+    language = os.environ.get("EASYPAPER_MINERU_LANGUAGE") or "en"
+    if language == "auto":
+        from services.ocr_language import scan_model
+        language = scan_model(pdf_path)
+
     pdf_file_name = "doc"
     with tempfile.TemporaryDirectory() as tmp_dir:
         do_parse(
             output_dir=tmp_dir,
             pdf_file_names=[pdf_file_name],
             pdf_bytes_list=[pdf_bytes],
-            p_lang_list=["en"],
+            p_lang_list=[language],
             backend="pipeline",
             f_draw_layout_bbox=False,
             f_draw_span_bbox=False,
@@ -1476,6 +1663,37 @@ def _run_mineru(pdf_path: str) -> tuple:
         with open(content_list_path, "r", encoding="utf-8") as f:
             content_list = json.load(f)
     return tuple(content_list)
+
+
+def _mineru_code_from_pdf(item: Any, doc: fitz.Document) -> Any:
+    """알고리즘/코드 본문을 PDF 원문으로 바꾼다. MinerU는 여기서 행과 수식 글자를 자주 잃는다. 그림으로 들어간
+    코드는 다른 그림 속 글자처럼 제외되고, 원문이 없는 스캔 쪽과 좌표가 다른 회전된 쪽은 MinerU가 읽은 글자를 그대로 쓴다."""
+    if not isinstance(item, dict) or item.get("type") != "code" or not item.get("bbox"):
+        return item
+    page = doc[item.get("page_idx", 0)]
+    if page.rotation or not page.get_text().strip():
+        return item
+    x0, y0, x1, y1 = item["bbox"]
+    width, height = page.rect.width / 1000, page.rect.height / 1000
+    return {**item, "code_body": page.get_text(clip=(x0 * width, y0 * height, x1 * width, y1 * height)).strip()}
+
+
+def _mineru_item_parts(item: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """content_list 항목을 문단 단위 항목으로 펼친다. MinerU는 참고문헌, 코드/알고리즘, 표·그림 각주를
+    "text"가 아닌 별도 키에 담는다. 항목의 bbox가 가리키지 않는 문단은 bbox를 None으로 두어 PDF 텍스트
+    레이어에서 위치를 찾게 한다."""
+    t = item.get("type")
+    if t == "list":
+        # 이어진 참고문헌은 한 항목으로 합쳐지고 bbox는 그중 첫 문헌만 가리킨다.
+        parts = [{**item, "text": text, "bbox": None if index else item.get("bbox")}
+                 for index, text in enumerate(item.get("list_items") or [])]
+    elif t == "code":
+        body = re.sub(r"\A```\w*\n|\n```\Z", "", item.get("code_body") or "")
+        parts = [{**item, "text": text} for text in [*(item.get("code_caption") or []), body]]
+    else:
+        parts = [item]
+    return parts + [{**item, "text": note, f"{t}_caption": [note], "bbox": None}
+                    for note in item.get(f"{t}_footnote") or []]
 
 
 def _mineru_item_text(item: Dict[str, Any]) -> str:
@@ -1510,9 +1728,7 @@ def _mineru_page_regions(content_list: tuple) -> Dict[int, List[Dict[str, Any]]]
         elif t == "table":
             label, caption = _match_label_from_caption_text(" ".join(item.get("table_caption") or []).strip() or None)
         else:
-            eq_text = item.get("text") or ""
-            m = _EQUATION_LINE_RE.search(eq_text)
-            label = f"Equation {m.group(1)}" if m and m.group(1) else None
+            label = _equation_label(item.get("text") or "")
 
         x0, y0, x1, y1 = bbox
         left, top = x0 / 10.0, y0 / 10.0
@@ -1523,7 +1739,7 @@ def _mineru_page_regions(content_list: tuple) -> Dict[int, List[Dict[str, Any]]]
         page_idx = item.get("page_idx", 0)
         regions_by_page.setdefault(page_idx, []).append({
             "left": left, "top": top, "width": width, "height": height,
-            "label": label, "caption": caption, "_figure": t in ("image", "chart"),
+            "label": label, "caption": caption, "_equation": t == "equation",
         })
     return regions_by_page
 
@@ -1541,9 +1757,19 @@ def _page_dict_blocks(page: "fitz.Page") -> list:
     cached = _dict_cache
     if cached[0] is doc and cached[1] == page.number:
         return cached[2]
-    blocks = page.get_text("dict")["blocks"]
+    blocks = read_text(page, flags=_TEXT_FLAGS)["blocks"]
     _dict_cache = (doc, page.number, blocks)
     return blocks
+
+
+def _text_lines(page: "fitz.Page") -> list:
+    """The boxes of the lines of text on a page."""
+    return [line["bbox"] for block in _page_dict_blocks(page) for line in block.get("lines", [])]
+
+
+# "... as shown in / Fig. 2(c). A qualitative ..." is a sentence that wraps, not a caption.
+_SENTENCE_BEFORE_REFERENCE_RE = re.compile(
+    r"\b(?:in|of|to|by|from|through|see|and|with|on|at|for|than)$", re.IGNORECASE)
 
 
 def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
@@ -1563,31 +1789,28 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
     실패하므로, 매칭 전용으로 별표를 제거한 버전을 따로 만들어 사용한다.
     """
     captions = []
-    blocks = _page_dict_blocks(page)
-    for b in blocks:
+    for b in join_caption_columns(join_lines(_page_dict_blocks(page))):
         lines = b.get("lines")
         if not lines:
             continue
         line_texts = [_spans_to_bold_markdown(ln.get("spans", [])).strip() for ln in lines]
         plain_line_texts = [re.sub(r"\*+", "", t) for t in line_texts]
+        starts = []
         for i, plain_text in enumerate(plain_line_texts):
-            if not plain_text:
+            label = _caption_label(plain_text)
+            if not label:
                 continue
-            m = _CAPTION_RE.match(plain_text)
-            # 로마 숫자 대안 분기(_ROMAN_NUMERAL_RE)는 lookahead만으로는 빈 문자열
-            # 매칭을 완전히 막지 못한다 - "Table Introduction..."처럼 로마 숫자
-            # 글자(I/V/X/L/C/D/M)로 시작하는 일반 단어가 뒤따르면 숫자 그룹이
-            # 빈 문자열로 매칭되고도 \b 경계 조건은 통과해버린다. group(2)가
-            # 비어 있으면 실제 캡션이 아니므로 명시적으로 걸러낸다.
-            if not m or not m.group(2):
+            if i and (_SENTENCE_BEFORE_REFERENCE_RE.search(plain_line_texts[i - 1]) or plain_text[0] in "(（"
+                      or not starts and on_one_row(lines[i - 1], lines[i])):  # a link at the end of a row of text
                 continue
-            kind = "Figure" if m.group(1).lower() in {"fig", "figure", "그림"} else "Table"
-            # 로마 숫자는 대소문자 상관없이 매칭되지만("fig. iv"도 허용), 프론트엔드의
-            # 본문 참조 매칭과 항상 같은 대문자 표기로 라벨을 맞춰야 한다(대문자
-            # 로마 숫자가 관례이므로 digit은 그대로 두고 로마 숫자만 사실상 영향받음).
-            number = _normalize_caption_number(m.group(2))
-            caption_lines = lines[i:]
-            caption_text = " ".join(t for t in line_texts[i:] if t).strip()
+            # 한 블록에서 캡션은 한 번만 인정한다(이후 줄은 그 캡션의 본문). 나란히 놓인 두 그림의
+            # 한 줄짜리 캡션만은 같은 높이에서 시작하면서 한 블록으로 묶여 나온다.
+            if starts and abs(lines[i]["bbox"][1] - lines[starts[0][0]]["bbox"][1]) > 3:
+                continue
+            starts.append((i, label))
+        for (i, label), end in zip(starts, [i for i, _ in starts[1:]] + [len(lines)]):
+            caption_lines = lines[i:end]
+            caption_text = flow_text(_build_block_text_and_indent({"lines": caption_lines})[0])
             # bbox는 매칭된 첫 줄이 아니라, caption_text와 마찬가지로 블록 끝까지
             # 이어지는 캡션 전체 줄들의 합집합으로 잡는다 - 캡션이 여러 줄에 걸쳐
             # 길게 줄바꿈되는 경우(실제 관찰됨: 설명이 긴 Table 캡션이 6~7줄까지
@@ -1601,27 +1824,40 @@ def _find_page_captions(page: "fitz.Page") -> List[Dict[str, Any]]:
             bx1 = max(ln["bbox"][2] for ln in caption_lines)
             by1 = max(ln["bbox"][3] for ln in caption_lines)
             captions.append({
-                "label": f"{kind} {number}",
+                "label": label,
                 "bbox": (bx0, by0, bx1, by1),
-                "text": caption_text[:600],
+                "text": caption_text[:2000],
             })
-            break  # 한 블록에서 캡션은 한 번만 인정 (이후 줄은 caption_text에 이미 포함됨)
     return captions
 
 
+_CAPTION_MAX_GAP = 50.0
+
+
+def _caption_distance(rect: list, box: Sequence[float], above: bool) -> Optional[float]:
+    """How far a caption stands above or below a rectangle, None if it does not belong there.
+
+    It can be a little inside at this edge: the hidden background of a drawing can reach over the caption, and some
+    papers print the caption in the box of the figure."""
+    if min(rect[2], box[2]) <= max(rect[0], box[0]):
+        return None
+    gap = rect[1] - box[3] if above else box[1] - rect[3]
+    return gap if -min(30.0, (rect[3] - rect[1]) * 0.35) <= gap <= _CAPTION_MAX_GAP else None
+
+
 def _match_caption_for_rect(
-    rect: list, captions: List[Dict[str, Any]], table_caption_below: bool = False
+    rect: list, captions: List[Dict[str, Any]], table_caption_below: bool = False,
+    figure_caption_above: bool = False,
 ) -> Dict[str, Any]:
     """
     주어진 이미지/테이블 사각형과 가장 가까운 캡션을 찾아 라벨+전문을 반환합니다.
-    캡션은 보통 그림 바로 아래에 위치하므로(Figure는 항상 이 방향으로 고정),
-    표는 문서 전체에서 통일된 한쪽 방향(table_caption_below로 결정)에 있다고
-    보고, 상하 인접 캡션 중 그 방향에 맞고 가로 범위가 겹치는 것들 가운데
+    그림과 표의 캡션은 각각 문서 전체에서 통일된 한쪽 방향에 있다고 보고,
+    상하 인접 캡션 중 그 방향에 맞고 가로 범위가 겹치는 것들 가운데
     세로 거리가 가장 짧은 것을 채택합니다.
 
-    Table 방향은 이 함수를 사각형 하나하나에 대해 호출할 때마다 다시 판단하지
-    않고, extract_pdf_images가 문서 전체를 훑어 _resolve_table_caption_direction()으로
-    미리 확정한 값을 table_caption_below로 넘겨받아 고정으로 쓴다. 사각형 단위로
+    방향은 이 함수를 사각형 하나하나에 대해 호출할 때마다 다시 판단하지
+    않고, extract_pdf_images가 문서 전체를 훑어 _caption_sides()로 미리 확정한
+    값을 넘겨받아 고정으로 쓴다. 사각형 단위로
     "관례 방향 우선 시도 후 실패하면 반대 방향도 허용" 식으로 처리했던 이전
     구현은, 표가 여러 개 연속으로 배치된 문서(캡션이 표 아래에 오는 문서)에서
     특정 표(예: Table 9)가 자기 위에 있는 "이전 표(Table 8)의 캡션"을 - 그
@@ -1645,63 +1881,30 @@ def _match_caption_for_rect(
     보고 인정하되, 이후 크롭 시 캡션 줄을 침범하지 않도록 clip_y0/clip_y1로
     잘라낼 경계를 함께 반환한다.
     """
-    x0, y0, x1, y1 = rect
-    edge_margin = min(30.0, (y1 - y0) * 0.35)
     best = None
     for cap in captions:
-        cx0, cy0, cx1, cy1 = cap["bbox"]
-        # 가로 방향 겹침 여부 확인 (캡션이 그림/표 폭 범위와 어느 정도 겹쳐야 함)
-        overlap = min(x1, cx1) - max(x0, cx0)
-        if overlap <= 0:
-            continue
-        is_table_caption = cap["label"].startswith("Table")
-        # 이 캡션 종류가 이 방향(위/아래)에서 유효한지 여부. Table은 확정된
-        # 문서 전체 관례(table_caption_below)를 따르고, Figure는 항상 "아래"만 허용한다.
-        valid_above = (not table_caption_below) if is_table_caption else False
-        valid_below = table_caption_below if is_table_caption else True
-        clip_y0 = None
-        clip_y1 = None
-        if cy1 <= y0:
-            # 캡션이 사각형 위에 있는 경우
-            if not valid_above:
-                continue
-            dist = y0 - cy1
-        elif cy0 >= y1:
-            # 캡션이 사각형 아래에 있는 경우
-            if not valid_below:
-                continue
-            dist = cy0 - y1
-        elif cy1 <= y0 + edge_margin:
-            # 사각형 상단 가장자리 부근까지 캡션이 파고든 경우 - 사실상 바로
-            # 위에 있는 캡션으로 보고 인정하되, 캡션 끝 지점에서 잘라낸다
-            if not valid_above:
-                continue
-            dist = 0.0
-            clip_y0 = cy1
-        elif cy0 >= y1 - edge_margin:
-            if not valid_below:
-                continue
-            dist = 0.0
-            clip_y1 = cy0
-        else:
-            continue  # 사각형 중심부까지 깊이 겹치는 캡션은 대상에서 제외
-        if dist > 40.0:
-            continue
-        if best is None or dist < best["dist"]:
+        # Table은 확정된 문서 전체 관례(table_caption_below)를 따르고, Figure는 "위"라고
+        # 확인된 문서(figure_caption_above)가 아니면 "아래"만 허용한다.
+        above = (not table_caption_below) if cap["label"].startswith("Table") else figure_caption_above
+        dist = _caption_distance(rect, cap["bbox"], above)
+        if dist is not None and (best is None or dist < best["dist"]):
+            _, top, _, bottom = cap["bbox"]
             best = {
                 "label": cap["label"],
                 "text": cap["text"],
                 "dist": dist,
-                "clip_y0": clip_y0,
-                "clip_y1": clip_y1,
+                "clip_y0": bottom if above and bottom > rect[1] else None,
+                "clip_y1": top if not above and top < rect[3] else None,
             }
     if best is None:
         return {"label": None, "text": None, "clip_y0": None, "clip_y1": None}
     return best
 
 
-def _resolve_table_caption_direction(pages_data: "List[tuple[List[Dict[str, Any]], List[list]]]") -> bool:
-    """문서 전체에서 Table 캡션이 표 "아래"(True)에 있는 관례인지, 기본값인
+def _resolve_table_caption_direction(
+    pages_data: "List[tuple[List[Dict[str, Any]], List[list]]]", kind: str = "Table"
+) -> bool:
+    """문서 전체에서 Table(또는 kind로 지정한 Figure) 캡션이 표 "아래"(True)에 있는 관례인지, 기본값인
     "위"(False)에 있는 관례인지 판별한다.
 
     판별 방법: 두 가설("위" / "아래") 각각에 대해, 페이지별로 Table 캡션과
@@ -1722,26 +1925,12 @@ def _resolve_table_caption_direction(pages_data: "List[tuple[List[Dict[str, Any]
     def count_matches(prefer_below: bool) -> "tuple[int, float]":
         candidates = []  # (dist, page_idx, cap_idx, rect_idx)
         for page_idx, (page_captions, merged_rects) in enumerate(pages_data):
-            table_caps = [c for c in page_captions if c["label"].startswith("Table")]
+            table_caps = [c for c in page_captions if c["label"].startswith(kind)]
             for ci, cap in enumerate(table_caps):
-                cx0, cy0, cx1, cy1 = cap["bbox"]
                 for ri, r in enumerate(merged_rects):
-                    rx0, ry0, rx1, ry1 = r
-                    overlap = min(cx1, rx1) - max(cx0, rx0)
-                    if overlap <= 0:
-                        continue
-                    if prefer_below:
-                        # 캡션이 사각형 아래 => 사각형이 캡션보다 위
-                        if ry1 > cy0:
-                            continue
-                        dist = cy0 - ry1
-                    else:
-                        if ry0 < cy1:
-                            continue
-                        dist = ry0 - cy1
-                    if dist > 40.0:
-                        continue
-                    candidates.append((dist, page_idx, ci, ri))
+                    dist = _caption_distance(r, cap["bbox"], not prefer_below)
+                    if dist is not None:
+                        candidates.append((dist, page_idx, ci, ri))
 
         candidates.sort(key=lambda t: t[0])
         used_caps = set()
@@ -1762,11 +1951,20 @@ def _resolve_table_caption_direction(pages_data: "List[tuple[List[Dict[str, Any]
     below_matched, below_dist = count_matches(True)
     above_matched, above_dist = count_matches(False)
 
+    if kind == "Figure":
+        # 그림 캡션은 "위"가 두 번 이상, 그리고 더 많이 맞는 문서가 아니면 아래로 본다
+        return above_matched < 2 or below_matched >= above_matched
     if below_matched != above_matched:
         return below_matched > above_matched
     if below_matched == 0:
         return False  # 판단 근거가 전혀 없으면 기본값(위쪽) 유지
     return below_dist < above_dist
+
+
+def _caption_sides(pages_data: "List[tuple[List[Dict[str, Any]], List[list]]]") -> Dict[str, bool]:
+    """On which side of its tables and figures a paper prints the captions."""
+    return {"table_caption_below": _resolve_table_caption_direction(pages_data),
+            "figure_caption_above": not _resolve_table_caption_direction(pages_data, "Figure")}
 
 
 # 수식 번호가 매겨진 텍스트 줄을 중심으로 같은 수식에 속할 만한 이웃 줄을
@@ -1807,7 +2005,7 @@ _EQ_ABSORB_MAX_TOTAL_WIDTH_RATIO = 0.95
 # 오탐지 "(MI)" 같은 의사 수식 번호에서 관찰됨). 진짜 여러 행짜리 수식은
 # 아무리 커도 이 값보다 훨씬 작으므로, 이 상한은 정상적인 수식은 절대 자르지
 # 않으면서 폭주만 막는다.
-_EQ_ABSORB_MAX_TOTAL_HEIGHT = 120.0
+_EQ_ABSORB_MAX_TOTAL_HEIGHT = 260.0
 
 # 흡수 후보 줄의 텍스트가 "일반 산문 문장"처럼 보이면(도입/설명 문장 등)
 # 흡수 대상에서 제외한다. 공백으로 나눈 토큰이 일정 개수 이상이고 그중
@@ -1825,6 +2023,7 @@ _EQ_ABSORB_MAX_TOTAL_HEIGHT = 120.0
 # 문장이 폭 비율 가드(아래 _EQ_ABSORB_MAX_WIDTH_RATIO)만으로는 걸러지지
 # 않고 거의 항상 흡수되는 문제를 이 판별로 막는다.
 _PROSE_WORD_RE = re.compile(r"^[A-Za-z]+$")
+_CJK_LETTER_RE = re.compile("[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]")
 _EQ_PROSE_MIN_WORDS = 3
 _EQ_PROSE_MIN_ALPHA_RATIO = 0.6
 _EQ_PROSE_MIN_LONG_WORD_RATIO = 0.5
@@ -1836,6 +2035,9 @@ _EQ_PROSE_MIN_LONG_WORD_RATIO = 0.5
 # 수식 바로 아래에 함께 캡처됨). 표 구분선 탐지에 이미 쓰이고 있는 동일
 # 관례(페이지 상/하단 65pt 이내 = 헤더/푸터 영역)를 그대로 재사용한다.
 _EQ_PAGE_MARGIN_EXCLUDE = 65.0
+
+# Columns of text stand at least 12pt apart. Pieces of one row are closer.
+_COLUMN_MIN_GAP = 10.0
 
 
 _MATH_OPERATOR_RE = re.compile(r"[=≈≠≤≥±∑∫∏√∇∂∈∉⊂⊆∪∩→⇒↦]")
@@ -1849,8 +2051,12 @@ def _looks_like_prose(text: str) -> bool:
     # 만족해 산문으로 오판되고, 정작 그 줄에 붙어야 할 수식 번호 "(9)"만
     # 따로 떨어져 나가 번호 하나만 확대된 아주 작은 오버레이가 되던 문제가
     # 실제 논문 PDF에서 재현됨.
-    if _MATH_OPERATOR_RE.search(text):
-        return False
+    return not _MATH_OPERATOR_RE.search(text) and _is_wordy(text)
+
+
+def _is_wordy(text: str) -> bool:
+    if len(_CJK_LETTER_RE.findall(text)) > max(4, len(re.findall(r"[^\W\d_]", text)) / 2):
+        return True
     words = text.split()
     if len(words) < _EQ_PROSE_MIN_WORDS:
         return False
@@ -1860,6 +2066,141 @@ def _looks_like_prose(text: str) -> bool:
         return False
     long_words = [w for w in alpha_words if len(w) >= 3]
     return len(long_words) >= len(alpha_words) * _EQ_PROSE_MIN_LONG_WORD_RATIO
+
+
+# 수식 번호 판정에만 쓰는 넓은 연산자 집합(∼, ⟨부등호⟩, + 등 포함).
+_EQ_BODY_OPERATOR_RE = re.compile(r"[=<>+~\u2200-\u22ff]")
+_EQ_MARGIN_TOLERANCE = 4.0
+
+
+# "0.41**", "-0.31", "(1.15)"
+_TABLE_VALUE_RE = re.compile(r"\(?[-+−–]?\d*\.\d+\)?[%*†‡]*")
+
+
+def _is_equation_number(bbox: tuple, number: str, body: str, lines: List[tuple], prose_rights: List[float]) -> bool:
+    """줄 끝의 "(3)"이 수식 번호인지, 표 칸("Few-Shot (8)")·본문("... and (3)")·
+    위첨자("h(2)")인지 가린다. body는 같은 줄에서 번호 앞에 있는 텍스트다."""
+    def is_math(text: str) -> bool:
+        return bool(_EQ_BODY_OPERATOR_RE.search(text) and re.search(r"[^\W\d_]", text)) and not _is_wordy(text)
+
+    height = bbox[3] - bbox[1]
+    at_edge = any(abs(bbox[2] - right) <= _EQ_MARGIN_TOLERANCE for right in prose_rights)
+    beside = [(ln, text) for ln, text in lines
+              if ln != bbox and text and _vertical_overlap_ratio(bbox, ln) >= _EQ_ABSORB_MIN_VOVERLAP]
+    if body.strip():
+        if any(ln[0] < bbox[2] + height / 2 and ln[2] > bbox[2] + 2 for ln, _ in beside):
+            return False  # 수식이 오른쪽으로 이어지면 "h⁽²⁾ + ..."의 위첨자다.
+        # 번호는 수식과 떨어져 있다. 붙어 있으면 "f(1)" 같은 인자나 위첨자다. 단을 꽉 채운 수식은 "(10.23)"에 닿기도 한다.
+        return (body[-1].isspace() or at_edge and "." in number) and (
+            is_math(body) or not re.search(r"\w", body)
+            # "∑ P[r|s] log2 P[r|s] . (4.7)"처럼 등호가 앞 조각에 있을 수 있다.
+            or not re.search(rf"\b{_WORD}\b", body) and any(is_math(text) and ln[0] < bbox[0] for ln, text in beside)
+        )
+
+    row = [(ln, text) for ln, text in beside if ln[2] <= bbox[0] + 2]
+    gap = bbox[0] - max((ln[2] for ln, _ in row), default=float("-inf"))
+    if any(_is_wordy(text) and bbox[0] - ln[2] < height for ln, text in row):
+        return False  # 문장이 "(3)"으로 끝난 줄
+    # 표는 값 뒤나 아래에 오차를 괄호로 적는다("0.41 (2.15)"). 장 번호는 0부터 세지 않는다.
+    if "." in number and (number.startswith("0") or row and _TABLE_VALUE_RE.fullmatch(max(row, key=lambda part: part[0][2])[1])):
+        return False
+    # 번호는 단의 오른쪽 끝에 맞춰 놓인다.
+    if at_edge:
+        return True
+    # 본문 줄이 없으면 그 끝도, 낱말처럼 생긴 변수명과 문장의 차이도 알 수 없어 연산자만 본다.
+    return gap >= height and any(is_math(text) if prose_rights else _EQ_BODY_OPERATOR_RE.search(text) for _, text in row)
+
+
+# Three words in a row. Inside a formula only the conditions of its cases have that many.
+_WORD = r"(?!(?:log|ln|exp|arg|max|min|sup|inf|lim|sin|cos|tan|softmax|sigmoid)\b)[^\W\d_ˆ]{2,}"
+_PHRASE_RE = re.compile(rf"(?:{_WORD}[\s,-]+){{2,}}{_WORD}", re.I)
+_CJK_PHRASE_RE = re.compile(r"(?:[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3].*?){5}")
+
+
+# "where k(0) = 1.", but not "loss = " or "Attention(Q".
+_SENTENCE_START_RE = re.compile(rf"(?=[^\W\d_]{{3}}){_WORD}[,:]?\s+[^\W_]", re.I)
+# "and", "is given by", "(by equation 2.49)"
+_BETWEEN_FORMULAS_RE = re.compile(
+    rf"{_CJK_LETTER_RE.pattern}|\(?(?=[^\W\d_]{{3}}|(?:as|by|if|in|is|of|or|so|to|we)\b){_WORD}(?:[,:;.]?\s+[^\W_]|[,:;.)]*$)", re.I)
+_LIST_MARKER_RE = re.compile(r"(?:[•◦▪‣–-]|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)])\s", re.I)
+
+
+def _has_phrase(text: str) -> bool:
+    """Whether a line holds a part of a sentence. Variables with an index ("xi yj zk") look like short words."""
+    return bool(_CJK_PHRASE_RE.search(text)) or "\\" not in text and any(
+        len(re.findall(r"[^\W\d_]{3,}", match.group())) > 1 for match in _PHRASE_RE.finditer(text))
+
+
+def _printed_box(page: "fitz.Page", line: dict) -> tuple:
+    """The box of a line without the empty room that TeX's symbol fonts declare below their glyphs."""
+    from services.pdf_layout import _drawn_heights, _oversized, printed_height
+    if line["dir"][0] <= .99 or not any(map(_oversized, line["spans"])):
+        return tuple(line["bbox"])
+    heights = _drawn_heights(page)
+    tops, bottoms = zip(*(printed_height(span, span["origin"], heights) if _oversized(span) else span["bbox"][1::2] for span in line["spans"]))
+    return line["bbox"][0], min(tops), line["bbox"][2], max(bottoms)
+
+
+def _is_formula_row(text: str) -> bool:
+    """Whether a line is as wide as running text only because its formula is long."""
+    has_operator = _MATH_OPERATOR_RE.search(text) or _EQ_BODY_OPERATOR_RE.search(text)
+    return bool(has_operator) and not re.search(rf"{_WORD}\s+{_WORD}", text, re.I)
+
+
+def _row_span(ln: tuple, lines: List[tuple], max_gap: float) -> Tuple[float, float]:
+    """Where the row of text begins and ends that a line is a piece of. An index cuts a row in two."""
+    row = [other for other in lines if _vertical_overlap_ratio(ln, other) >= 0.5]
+    left, right = ln[0], ln[2]
+    for other in sorted(row, key=lambda other: -other[2]):
+        if other[0] < left <= other[2] + max_gap:
+            left = other[0]
+    for other in sorted(row):
+        if other[2] > right >= other[0] - max_gap:
+            right = other[2]
+    return left, right
+
+
+def _formula_lines(number: tuple, group: set, column: List[tuple], texts: Dict[tuple, str], edges: List[float]) -> List[tuple]:
+    """The lines of a numbered formula, out of the group that stands near its number.
+
+    `column` holds the lines around it, `edges` tells where the lines of running text begin.
+    The group may hold parts of the sentences above and below. A row of prose starts at or left of the formula, "if the neuron
+    spikes" does not. The last line of its paragraph can be too short for a phrase ("as in (a):"),
+    and so can a sentence below the formula ("where k(0) = 1."). They start where the prose starts,
+    or beside the marker of its list item. Everything beyond a row of prose is no part of the
+    formula either."""
+    top, bottom = min(ln[1] for ln in group), max(ln[3] for ln in group)
+    column = [ln for ln in column if ln[3] >= top - 4 and ln[1] <= bottom + 4]
+    middle = {ln: (ln[1] + ln[3]) / 2 for ln in column}
+
+    def beside(a: tuple, b: tuple, share: float = 0.5) -> bool:
+        return _vertical_overlap_ratio(a, b) >= share
+
+    main = [ln for ln in column if beside(number, ln, _EQ_ABSORB_MIN_VOVERLAP)]
+    words = {ln for ln in column if ln not in main and _BETWEEN_FORMULAS_RE.match(texts[ln]) and any(abs(ln[0] - x) <= 2 for x in edges)}
+    first = min(ln[0] for ln in group)
+    left = min(ln[0] for ln in (group.intersection(main) - {number} or set(main) - {number} or group))
+    prose = []
+    for ln in column:
+        if ln not in main and _has_phrase(texts[ln]) and ln[0] < number[2]:
+            begin, end = _row_span(ln, column, ln[3] - ln[1])
+            if begin <= left + 2 and end > first:
+                prose.append(ln)
+    begins = {(other, p) for p in prose for other in column if beside(p, other)}
+    prose += [ln for ln in column if ln not in main and (
+        ln in words and (ln[0] < left - 2 or not any(beside(ln, other) for other in column if other != ln)) or ln[0] < left - 2 and any(
+        -2 <= ln[0] - other[0] <= (30 if _LIST_MARKER_RE.match(texts[other]) else 2)
+        and (_SENTENCE_START_RE.match(texts[ln]) or _vertical_gap(p, ln) <= 4) for other, p in begins))]
+
+    def outside(ln: tuple) -> bool:
+        return ln not in main and any(
+            beside(p, ln) or (middle[p] - middle[number]) * (middle[ln] - middle[p]) > 0 for p in prose)
+
+    lines = [ln for ln in group if not outside(ln)]
+    top, bottom = min(ln[1] for ln in lines), max(ln[3] for ln in lines)
+    # "if the neuron spikes" reads like prose, but it stands between the formula and its number.
+    return lines + [ln for ln in column if ln not in group and not outside(ln)
+                    and left < ln[2] < number[0] and top <= middle[ln] <= bottom]
 
 
 def _vertical_overlap_ratio(a: list, b: list) -> float:
@@ -1899,25 +2240,26 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     blocks = _page_dict_blocks(page)
 
     all_lines = []  # (x0, y0, x1, y1) - 페이지 내 모든 텍스트 줄
+    sources: Dict[tuple, tuple] = {}  # 그 줄의 원래 bbox
     line_texts: Dict[tuple, str] = {}  # bbox -> 그 줄의 텍스트 (산문 판별용)
-    candidates = []  # (line_bbox, number)
+    numbered = {}  # line_bbox -> (number, 번호 앞 텍스트). 겹쳐 찍힌 같은 줄은 하나로 센다.
     column_blocks = []  # _detect_two_column이 기대하는 (x0,y0,x1,y1,text) 블록 목록
     for b in blocks:
         block_text_parts = []
         body_bbox = None  # 번호가 붙은 줄을 제외한 "본문" 줄들의 합집합 bbox
         for ln in b.get("lines", []):
-            bbox = ln.get("bbox")
-            if not bbox:
+            # 중국과 일본의 논문은 수식과 번호를 전각 글자로 쓰기도 한다: "ｙ＝ａｘ （３）"
+            line_text = unicodedata.normalize("NFKC", "".join(span.get("text", "") for span in ln.get("spans", []))).strip()
+            if not line_text or not ln.get("bbox"):
                 continue
+            bbox = _printed_box(page, ln)
+            sources[bbox] = tuple(ln["bbox"])
             all_lines.append(bbox)
-            line_text = "".join(span.get("text", "") for span in ln.get("spans", [])).strip()
-            line_texts[tuple(bbox)] = line_text
+            line_texts[bbox] = line_text
             block_text_parts.append(line_text)
-            if not line_text:
-                continue
             m = _EQUATION_LINE_RE.search(line_text)
             if m and m.group(1):
-                candidates.append((bbox, m.group(1)))
+                numbered[bbox] = (m.group(1), line_text[:m.start()])
                 continue  # 번호 붙은 줄 자신은 아래 본문 bbox 계산에서 제외
             if body_bbox is None:
                 body_bbox = list(bbox)
@@ -1943,6 +2285,13 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
         if body_bbox is not None:
             column_blocks.append((body_bbox[0], body_bbox[1], body_bbox[2], body_bbox[3], "".join(block_text_parts)))
 
+    texts = [(ln, line_texts[ln]) for ln in all_lines]
+    prose = [ln for ln, text in texts if ln[2] - ln[0] >= page_width * 0.2 and _is_wordy(text)]
+    candidates = [
+        (bbox, number) for bbox, (number, body) in numbered.items()
+        if _is_equation_number(bbox, number, body, texts, [ln[2] for ln in prose])
+    ]  # (line_bbox, number)
+
     # 2단 레이아웃인 페이지에서만 좌/우 컬럼을 구분해 흡수를 제한한다(아래
     # same_column 헬퍼). 1단 레이아웃 논문은 수식 본문이 왼쪽에서 시작해
     # 오른쪽 끝 번호까지 페이지 중앙(page_width/2)을 자연스럽게 넘나들 수
@@ -1953,10 +2302,30 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     # 컬럼의 문단 텍스트를 통째로 삼켜버리는 문제가 있었다.
     is_two_column = _detect_two_column(column_blocks, page_width)
 
-    def _same_column(a_center_x: float, ln: tuple) -> bool:
-        if not is_two_column:
+    def _in_full_width_text(number: tuple) -> bool:
+        """번호 위아래의 가장 가까운 본문 줄이 페이지 중앙을 가로지르는지 본다.
+        나란히 놓인 캡션이나 표 때문에 2단으로 본 페이지도 그런 자리는 1단이다."""
+        lines = [ln for ln in prose if ln[0] < number[2] and ln[2] > number[0]]
+        nearest = sorted((ln for ln in lines if ln[3] <= number[3]), key=lambda ln: ln[3])[-1:]
+        nearest += sorted((ln for ln in lines if ln[1] >= number[1]), key=lambda ln: ln[1])[:1]
+        spans = [_row_span(ln, all_lines, _COLUMN_MIN_GAP) for ln in nearest]
+        return bool(spans) and all(left < page_width * 0.4 and right > page_width * 0.6 for left, right in spans)
+
+    in_column = {bbox for bbox, _ in candidates if is_two_column and not _in_full_width_text(bbox)}
+
+    def _same_column(number: tuple, ln: tuple) -> bool:
+        if ln[0] >= number[2]:
+            return False
+        if number not in in_column:
             return True
-        return ((ln[0] + ln[2]) / 2 < page_width / 2) == (a_center_x < page_width / 2)
+        return (ln[0] + ln[2] < page_width) == (number[0] + number[2] < page_width)
+
+    # 여백에 찍힌 줄 번호나 주석, 맨 아래 가운데의 쪽수는 행이 겹치거나 가까워도 수식의 일부가 아니다.
+    if prose:
+        text_left, text_right = min(ln[0] for ln in prose), max(ln[2] for ln in prose)
+        lowest = max(all_lines, key=lambda ln: ln[1] + ln[3])
+        all_lines = [ln for ln, text in texts if ln[2] > text_left - _COLUMN_MIN_GAP and not (text.isdigit() and (
+            ln[2] <= text_left or ln[0] >= text_right or ln == lowest and abs(ln[0] + ln[2] - text_left - text_right) < 4))]
 
     # 다른 번호 매겨진 수식 줄 자신은 절대 흡수 대상이 되면 안 된다 - 안 그러면
     # (22)/(23)/(24)처럼 촘촘히 쌓인 서로 다른 수식들이 gap 임계값 안에 들어와
@@ -1976,16 +2345,14 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     row_groups: List[set] = []
     row_rects: List[list] = []
     for cbbox, _ in candidates:
-        lx0, ly0, lx1, ly1 = cbbox
-        eq_center_x = (lx0 + lx1) / 2
-        rect = [lx0, ly0, lx1, ly1]
+        rect = list(cbbox)
         group = {cbbox}
         for _ in range(_EQ_ABSORB_MAX_ITERATIONS):
             absorbed_any = False
             for ln in all_lines:
                 if ln in group or ln in candidate_bboxes:
                     continue
-                if not _same_column(eq_center_x, ln):
+                if not _same_column(cbbox, ln):
                     continue
                 # 전체 폭(컬럼 마진-투-마진)에 가까운 줄은 justified 문단
                 # 특유의 폭이지 같은 행에서 쪼개진 수식 조각일 수 없다. 이
@@ -1995,7 +2362,7 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
                 # 임계값을 넘겨버려 다음 반복에서 또 흡수되는 도미노가
                 # 실제 논문 PDF에서 재현되었다(문단+섹션 제목까지 통째로
                 # 캡처됨).
-                if ln[2] - ln[0] >= page_width * _WIDE_BLOCK_RATIO:
+                if ln[2] - ln[0] >= page_width * _WIDE_BLOCK_RATIO and not _is_formula_row(line_texts[ln]):
                     continue
                 if _looks_like_prose(line_texts.get(tuple(ln), "")):
                     continue
@@ -2052,16 +2419,15 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
     # 다른 수식의 행(1단계에서 이미 확정된 row_groups)에 속한 줄은 절대
     # 건드리지 않는다 - 안 그러면 촘촘히 쌓인 서로 다른 수식끼리 다리처럼
     # 이어붙는 문제가 생긴다.
-    equations = []
+    claims = []
     for idx, (cbbox, number) in enumerate(candidates):
-        eq_center_x = (cbbox[0] + cbbox[2]) / 2
-        own_group = row_groups[idx]
+        own_group = set(row_groups[idx])
         other_groups_union = set().union(*(g for i, g in enumerate(row_groups) if i != idx)) if len(row_groups) > 1 else set()
         rect = list(row_rects[idx])
         remaining = [
             list(ln) for ln in all_lines
             if ln not in own_group and ln not in other_groups_union and ln not in candidate_bboxes
-            and _same_column(eq_center_x, ln)
+            and _same_column(cbbox, ln)
         ]
         # 문단 본문 줄의 전형적인 폭 추정치 - 반드시 이 수식과 같은 컬럼(2단
         # 레이아웃이면 좌/우 중 한쪽, 1단이면 페이지 전체)에서 관찰된 "진짜
@@ -2118,12 +2484,15 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
                 # v_gap < 0은 이미 겹친다는 뜻(1단계 겹침 비율 임계값에는 못
                 # 미쳤지만 어느 정도 겹치는 경우 포함) - "붙어 있다"는 점에서
                 # 작은 양(+) 간격보다 오히려 더 가까우므로 그대로 통과시킨다.
+                # 번호만 따로 있는 줄(수식이 넓거나 여러 행일 때)은 수식까지의 가로 거리를 알려 주지 않는다.
                 same_construct = (
                     v_gap <= _EQ_ABSORB_MAX_GAP
-                    and h_gap <= _EQ_ABSORB_MAX_HGAP
-                    and width <= column_width_estimate * _EQ_ABSORB_MAX_WIDTH_RATIO
+                    and (h_gap <= _EQ_ABSORB_MAX_HGAP or own_group == {cbbox})
+                    and (width <= column_width_estimate * _EQ_ABSORB_MAX_WIDTH_RATIO
+                         or _is_formula_row(line_texts[tuple(ln)]))
                 )
                 if same_construct:
+                    own_group.add(tuple(ln))
                     rect[0] = merged_x0
                     rect[1] = merged_y0
                     rect[2] = merged_x1
@@ -2135,11 +2504,90 @@ def _find_page_equations(page: "fitz.Page") -> List[Dict[str, Any]]:
             if not absorbed_any:
                 break
 
-        equations.append({
-            "label": f"Equation {number}",
-            "bbox": rect,
-        })
+        column = [ln for ln in all_lines if ln not in other_groups_union and _same_column(cbbox, ln)]
+        claims.append(_formula_lines(cbbox, own_group, column, line_texts, [ln[0] for ln in prose]))
+
+    # What stands between two formulas, such as the limit of a sum, belongs to the nearer row. TeX prints the number
+    # of a wide formula on a line of its own below it.
+    rows = {number: {ln for ln in lines if ln != number and _vertical_overlap_ratio(number, ln) >= _EQ_ABSORB_MIN_VOVERLAP} or {
+        ln for ln in lines if 0 < number[1] - (ln[1] + ln[3]) / 2 < 2.5 * (number[3] - number[1])} or {number}
+        for (number, _), lines in zip(candidates, claims)}
+
+    def distance(ln: tuple, number: tuple) -> float:
+        box = _union_box(rows[number])
+        return max(box[1] - ln[3], ln[1] - box[3])  # negative inside the row
+
+    nearest = {}
+    for (cbbox, _), lines in zip(candidates, claims):
+        for ln in lines:
+            if ln not in nearest or distance(ln, cbbox) < distance(ln, nearest[ln]):
+                nearest[ln] = cbbox
+    equations = []
+    for (cbbox, number), lines in zip(candidates, claims):
+        lines = [ln for ln in lines if nearest[ln] == cbbox]
+        equations.append({"label": _equation_label(f"({number})"), "bbox": _union_box(lines), "lines": [sources[ln] for ln in lines]})
     return equations
+
+
+def _union_box(boxes: Sequence[Sequence[float]]) -> List[float]:
+    return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+
+
+# Words of a sentence, not those that formulas have, such as the name of a function.
+_SENTENCE_WORD_RE = re.compile(r"\b(?!(?:where|with|otherwise|else|then|softmax|argmax|argmin|tanh|sigmoid)\b)[A-Za-z][a-z]{3,}\b(?!\()")
+_ALGORITHM_LINE_RE = re.compile(r"\s*\d{1,3}:\s")
+
+
+def _find_formula_pieces(page: "fitz.Page", numbered: List[Dict[str, Any]], figure_rects: List[list]) -> List[Dict[str, Any]]:
+    """The formulas without a number that PDF text blocks tear at every fraction, sum and tall bracket."""
+    taken = {line for formula in numbered for line in formula["lines"]}
+    away = figure_rects + visible_pictures(page)
+    formulas: List[Dict[str, Any]] = []
+    for block in _page_dict_blocks(page):
+        lines = block.get("lines", [])
+        text = " ".join(map(line_text, lines))
+        letters = len(re.sub(r"\s", "", text))
+        if (not letters or any(tuple(line["bbox"]) in taken or line["dir"][0] < .99 for line in lines)
+                or _CJK_LETTER_RE.search(text) or _SENTENCE_WORD_RE.search(text) or _ALGORITHM_LINE_RE.match(text)
+                or sum(map(len, re.findall(r"[A-Za-z]{3,}", text))) > .35 * letters
+                or _rect_mostly_inside_any(*block["bbox"], away)):
+            continue
+        formula = {"bbox": list(block["bbox"]), "lines": [tuple(line["bbox"]) for line in lines], "text": text, "blocks": 1,
+                   "size": max(span["size"] for line in lines for span in line["spans"])}
+        # Side by side on one row. A piece can be close to several others.
+        while near := next((other for other in formulas if _vertical_overlap_ratio(other["bbox"], formula["bbox"]) > _EQ_ABSORB_MIN_VOVERLAP and
+                            _horizontal_gap(other["bbox"], formula["bbox"]) < 1.5 * max(other["size"], formula["size"])), None):
+            formulas.remove(near)
+            formula = {"bbox": _union_box([near["bbox"], formula["bbox"]]), "lines": near["lines"] + formula["lines"],
+                       "text": f"{near['text']} {formula['text']}", "blocks": near["blocks"] + formula["blocks"],
+                       "size": max(near["size"], formula["size"])}
+        formulas.append(formula)
+    # The ticks of an axis can hold signs, too, but no letters. A table has "7.7 ± 0.2".
+    return [formula for formula in formulas if formula["blocks"] > 1 and _MATH_OPERATOR_RE.search(formula["text"].replace("±", ""))
+            and re.search(r"[^\W\d_]", formula["text"])]
+
+
+def _formulas_apart(blocks: List[dict], formulas: List[Dict[str, Any]]) -> List[dict]:
+    """Give each numbered formula a block of its own, with its lines in the order they are printed.
+
+    PDF text blocks tear a formula at every fraction and sum, or join it to the prose around it."""
+    def part(lines: List[dict], **extra) -> dict:
+        return {"lines": lines, "bbox": _union_box([ln["bbox"] for ln in lines]), **extra}
+
+    owner = {ln: index for index, formula in enumerate(formulas) for ln in formula["lines"]}
+    result, pieces = [], [[] for _ in formulas]
+    for block in blocks:
+        lines = block.get("lines", [])
+        if not any(tuple(ln["bbox"]) in owner for ln in lines):
+            result.append(block)
+            continue
+        for index, run in itertools.groupby(lines, key=lambda ln: owner.get(tuple(ln["bbox"]))):
+            if index is None:
+                result.append(part(list(run)))
+            else:
+                pieces[index].append((block["number"], list(run)))
+    return result + [part([ln for _, run in sorted(piece, key=lambda p: p[0]) for ln in run], role="equation", bbox=formula["bbox"])
+                     for formula, piece in zip(formulas, pieces) if piece]
 
 
 def _vertical_gap(a: list, b: list) -> float:
@@ -2167,19 +2615,11 @@ def _horizontal_overlap_ratio(a: list, b: list) -> float:
 # 임계값(40pt)과 동일하게 맞춘다.
 _PANEL_ABSORB_MAX_GAP = 40.0
 _PANEL_ABSORB_MIN_OVERLAP = 0.5
+_PANEL_ABSORB_MAX_SIDE_GAP = 12.0  # 2단 논문의 단 사이 여백(보통 18pt 이상)보다 좁다
 
 
 def _has_caption_between(y0: float, y1: float, captions: List[Dict[str, Any]]) -> bool:
-    """두 y좌표 사이에 캡션 줄(예: "TABLE III")의 중심이 존재하는지 확인합니다.
-
-    booktabs 구분선 체이닝(아래 2-2 섹션)이 표 하나의 top/mid/bottom rule을
-    묶으려는 의도인데, 인접 임계값(100pt)이 표 내부 줄 간격보다 관대해서 캡션
-    하나만 사이에 두고 붙어 있는 서로 다른 두 표까지 하나의 체인으로 묶어버리는
-    경우가 있었다(예: Table II/III/IV가 좁은 컬럼에 촘촘히 이어질 때 셋이
-    하나의 거대한 사각형으로 합쳐져 그중 캡션 하나에만 라벨이 붙고 나머지 표는
-    오버레이가 아예 안 만들어짐). 두 구분선 사이에 캡션이 끼어 있다면 그 지점은
-    항상 표 경계이므로, 체인을 여기서 끊어야 한다.
-    """
+    """두 y좌표 사이에 캡션 줄(예: "TABLE III")의 중심이 있는지 확인합니다. 있으면 그림과 표의 경계입니다."""
     for cap in captions:
         cy0, cy1 = cap["bbox"][1], cap["bbox"][3]
         if y0 < (cy0 + cy1) / 2 < y1:
@@ -2187,40 +2627,387 @@ def _has_caption_between(y0: float, y1: float, captions: List[Dict[str, Any]]) -
     return False
 
 
-def _attach_pdf_figure_captions(pdf_path, regions):
-    """Recover missing engine captions from adjacent PDF text on the same page."""
-    pending = {}
-    known_labels = {}
+def page_tables(page: "fitz.Page", pdf_path: str, drawings: list) -> List[list]:
+    """The boxes of the tables on a page: those with a grid, and those between level rules beside a table caption.
+
+    An abstract or an algorithm often stands between rules, too."""
+    boxes, captions = page_table_bboxes(page, pdf_path), _find_page_captions(page)
+    if any(caption["label"].startswith("Table") for caption in captions):
+        drawn = [*(d["rect"] for d in drawings), *visible_pictures(page)]
+        height = (page.rect * page.derotation_matrix).height
+        for box in ruled_tables(drawn, captions, _text_lines(page), height):
+            gap, label = min(((_vertical_gap(box, caption["bbox"]), caption["label"]) for caption in captions
+                              if _horizontal_overlap_ratio(box, caption["bbox"]) > 0), default=(math.inf, ""))
+            if gap <= _CAPTION_MAX_GAP and label.startswith("Table"):
+                boxes.append(box)
+    return merge_bboxes(boxes, threshold=0)
+
+
+def upright_page(doc, index: int):
+    """Return page ``index`` in its displayed orientation, plus documents to close.
+
+    PyMuPDF reports text, images and drawings of a rotated page in unrotated
+    coordinates while ``page.rect`` is already rotated, so every region of such
+    a page would land in the wrong place. A rotated page is redrawn once,
+    upright; other pages are returned untouched.
+    """
+    page = readable(doc[index])
+    if not page.rotation:
+        return page, ()
+    single = fitz.open()
+    single.insert_pdf(doc, from_page=index, to_page=index)
+    single[0].set_rotation(0)
+    upright = fitz.open()
+    target = upright.new_page(width=page.rect.width, height=page.rect.height)
+    target.show_pdf_page(target.rect, single, 0, rotate=-page.rotation)
+    return target, (upright, single)
+
+
+_ALGORITHM_RE = re.compile(r"\s*(?:algorithm|알고리즘|算法|アルゴリズム)\s*\d", re.IGNORECASE)
+
+
+def _is_running_text(rect: list, blocks: List[dict]) -> bool:
+    """Whether level rules mark off a title, an abstract or references, not a table. An algorithm is a region like a figure."""
+    x0, y0, x1, y1 = rect
+    covered = sum(max(0.0, min(x1, row[2]) - max(x0, row[0])) * max(0.0, min(y1, row[3]) - max(y0, row[1]))
+                  for row in prose_rows(blocks))
+    return covered >= .2 * (x1 - x0) * (y1 - y0) and not _is_algorithm(rect, blocks)
+
+
+def _is_algorithm(rect: list, blocks: List[dict]) -> bool:
+    return any(_ALGORITHM_RE.match("".join(span["text"] for span in line["spans"])) and _rect_mostly_inside_any(*line["bbox"], [rect])
+               for block in blocks for line in block.get("lines", []))
+
+
+def _is_side_panel(rect: list, u: list, caption: Optional[tuple]) -> bool:
+    """캡션과 직접 매칭되지 않은 u가 캡션이 있는 rect와 같은 행의 패널인지 확인합니다.
+
+    패널 제목이 길어 캡션까지 40pt가 넘으면 캡션이 u 아래까지 걸쳐 있는지로 알 수 있다. 캡션을
+    두 단으로 인쇄하는 학술지는 첫 단이 오른쪽 패널에 닿지 않으므로, 바짝 붙어 있거나 아래
+    끝이 나란한지를 본다."""
+    if _vertical_overlap_ratio(rect, u) < _PANEL_ABSORB_MIN_OVERLAP:
+        return False
+    gap = _horizontal_gap(rect, u)
+    return (
+        gap <= _PANEL_ABSORB_MAX_SIDE_GAP
+        or (gap <= _PANEL_ABSORB_MAX_GAP and abs(rect[3] - u[3]) <= 3)
+        or (caption is not None and _horizontal_overlap_ratio(caption, u) >= _PANEL_ABSORB_MIN_OVERLAP)
+    )
+
+
+def _group_rects_by_caption(
+    rects: List[list], captions: List[Dict[str, Any]], *, table_caption_below: bool,
+    figure_caption_above: bool = False, engine_labels: Optional[Dict[tuple, tuple]] = None,
+    lines: Sequence[tuple] = (),
+) -> "tuple[Dict[str, Dict[str, Any]], List[list]]":
+    """그림/표 사각형을 캡션별로 묶어 ({라벨: {"rect", "text"}}, 캡션을 못 찾은 사각형)을 돌려준다.
+
+    engine_labels는 레이아웃 모델이 사각형에 붙인 (라벨, 캡션)이다. PDF 텍스트에서 가까운
+    캡션을 못 찾은 사각형(스캔본, 옆에 놓인 캡션 등)에만 쓴다. lines는 페이지의 텍스트 줄
+    좌표로, 그림과 캡션 사이의 "(a) ..." 패널 제목까지 그림에 넣을 때 쓴다."""
+    # 4. 캡션 매칭 - 그림이 여러 서브플롯(sub-panel)으로 나뉘어 그려진
+    # 경우(예: "왼쪽/오른쪽" 두 그래프로 구성된 Figure), 각 서브플롯이
+    # 독립된 사각형으로 감지되어 같은 캡션 하나에 개별적으로 매칭될 수
+    # 있다. 이걸 그대로 각각 별도 항목으로 내보내면 프론트엔드가 그중
+    # 하나만 골라 써서(예: 왼쪽 패널만 보이고 오른쪽이 통째로 잘려나감)
+    # 오버레이가 실제 그림 전체를 담지 못하는 문제가 있었다. 따라서 같은
+    # 라벨로 매칭된 사각형들은 최종적으로 하나의 bbox로 합친다.
+    label_groups: Dict[str, Dict[str, Any]] = {}
+    unlabeled_rects = []
+
+    for r in rects:
+        # 캡션 매칭은 패딩을 적용하기 전 원본 사각형 기준으로 수행 (더 정확한 인접도 판단)
+        match = _match_caption_for_rect(r, captions, table_caption_below, figure_caption_above)
+
+        # 벡터 다이어그램 등에서 감지된 사각형이 실제 그림 내용보다 아래/위로
+        # 더 뻗어 있어 캡션 줄과 겹쳤던 경우, 캡션 경계에서 잘라내 크롭이
+        # 캡션 텍스트까지 침범하지 않도록 한다.
+        rect_y0, rect_y1 = r[1], r[3]
+        if match.get("clip_y1") is not None:
+            rect_y1 = min(rect_y1, match["clip_y1"])
+        if match.get("clip_y0") is not None:
+            rect_y0 = max(rect_y0, match["clip_y0"])
+        clipped = [r[0], rect_y0, r[2], rect_y1]
+
+        label = match["label"]
+        if not label:
+            unlabeled_rects.append(clipped)
+            continue
+        if label in label_groups:
+            g = label_groups[label]["rect"]
+            g[0] = min(g[0], clipped[0])
+            g[1] = min(g[1], clipped[1])
+            g[2] = max(g[2], clipped[2])
+            g[3] = max(g[3], clipped[3])
+        else:
+            label_groups[label] = {"rect": clipped, "text": match["text"]}
+
+    engine_groups: Dict[str, Dict[str, Any]] = {}
+    for u in list(unlabeled_rects):
+        label, text = (engine_labels or {}).get(tuple(u), (None, None))
+        if label and label not in label_groups:
+            g = engine_groups.setdefault(label, {"rect": list(u), "text": text})
+            g["rect"][:] = [*map(min, g["rect"][:2], u[:2]), *map(max, g["rect"][2:], u[2:])]
+            unlabeled_rects.remove(u)
+    label_groups.update(engine_groups)
+
+    # 4-1. 캡션과 멀리 떨어져 있어(예: 여러 행(row)의 서브패널로 구성된 큰
+    # 그림에서 맨 윗 패널) 라벨 매칭에는 실패했지만, 이미 라벨이 붙은
+    # 사각형과 촘촘히 붙어 있는(세로 간격이 작고 가로로 많이 겹치는)
+    # 미매칭 사각형은 같은 그림의 일부로 보고 흡수한다. 한 번 흡수하면
+    # 그룹의 bbox가 커져 다음 패널과도 새로 인접할 수 있으므로 더 이상
+    # 흡수할 것이 없을 때까지 반복한다.
+    #
+    # Table 흡수는 "위쪽"만 허용한다 - 예를 들어 여러 개의 작은 서브테이블로
+    # 구성된 ablation 표(예: "(a) Structure design", "(b) Tube size" 등을
+    # 하나의 "Table 4" 캡션이 맨 아래에서 묶는 경우)는 캡션과 가장 가까운
+    # 서브테이블만 라벨이 매칭되고, 캡션에서 먼 위쪽 서브테이블은 라벨 없이
+    # 남는다. 이런 경우 라벨이 붙은 뭉치 바로 위에 촘촘히 붙어 있는 미매칭
+    # 사각형은 같은 표의 일부로 보고 흡수해도 안전하다.
+    #
+    # 반대로 "아래쪽" 흡수는 절대 허용하면 안 된다 - 페이지 폭 전체를
+    # 차지하는 표(Table III 등) 바로 아래 40pt 이내에 있는, 전혀 무관한
+    # 다른 표/그림(예: 옆 칸에 나란히 놓인 Table IV의 차트)까지 "가로로
+    # 많이 겹친다"는 이유로 잘못 흡수해버리는 문제가 있었다 - 겹침 비율이
+    # 더 좁은 쪽(흡수 대상) 폭 기준이라, 폭이 넓은 표는 그 아래 있는
+    # 어떤 좁은 요소와도 쉽게 "많이 겹치는" 것으로 계산되기 때문이다.
+    # Figure는 기존과 동일하게 위/아래 양방향 모두 허용한다. 사이에 다른 캡션이 있으면 그 지점이
+    # 그림의 경계이므로 흡수하지 않는다. 옆 패널은 _is_side_panel로 따로 판단한다.
+    caption_boxes = {cap["label"]: cap["bbox"] for cap in reversed(captions)}
+    changed = True
+    while changed and unlabeled_rects:
+        changed = False
+        still_unlabeled = []
+        for u in unlabeled_rects:
+            absorbed = False
+            for label, g in label_groups.items():
+                rect = g["rect"]
+                if label.startswith("Table") and u[3] > rect[1]:
+                    continue
+                gap = _vertical_gap(rect, u)
+                if gap < 0:
+                    if not _is_side_panel(rect, u, caption_boxes.get(label)):
+                        continue
+                elif (
+                    gap > _PANEL_ABSORB_MAX_GAP
+                    or _horizontal_overlap_ratio(rect, u) < _PANEL_ABSORB_MIN_OVERLAP
+                    or _has_caption_between(
+                        min(rect[3], u[3]), max(rect[1], u[1]),
+                        [cap for cap in captions if _horizontal_overlap_ratio(cap["bbox"], u) > 0])
+                ):
+                    continue
+                rect[0] = min(rect[0], u[0])
+                rect[1] = min(rect[1], u[1])
+                rect[2] = max(rect[2], u[2])
+                rect[3] = max(rect[3], u[3])
+                absorbed = True
+                changed = True
+                break
+            if not absorbed:
+                still_unlabeled.append(u)
+        unlabeled_rects = still_unlabeled
+
+    # 4-2. 여백은 캡션에서 끝난다. 아래 캡션과의 사이에 있는 줄은 "(a) ..." 같은 패널 제목이나 표의 주석이다.
+    for label, g in label_groups.items():
+        rect, caption = g["rect"], caption_boxes.get(label)
+        if caption and caption[3] <= rect[1]:
+            g["caption_bottom"] = caption[3]
+        if not caption or caption[1] < rect[3]:
+            continue
+        g["caption_top"] = caption[1]
+        titles = [ln for ln in lines if rect[3] - 2 <= ln[1] and ln[3] <= caption[1] + 2
+                  and _horizontal_overlap_ratio(rect, ln) >= _PANEL_ABSORB_MIN_OVERLAP]
+        if titles:
+            rect[3] = max(rect[3], min(max(ln[3] for ln in titles) + 2, caption[1]))
+    return label_groups, unlabeled_rects
+
+
+def _find_page_visuals(page: "fitz.Page", drawings: List[dict], captions: List[Dict[str, Any]], tables: List[list]) -> tuple:
+    """The boxes of the pictures, tables and drawings of a page, of those too small to be a figure without a caption, of
+    those that hold mere text, and of the pieces outside of them all, each with whether it is a picture."""
+    # 1. 래스터 이미지(Raster Images) 좌표 수집
+    pictures = visible_pictures(page)
+    # 2-1. 내장 테이블 Finder가 찾은 표
+    raw_rects = [list(box) for box in [*pictures, *tables] if box[2] - box[0] >= 15 and box[3] - box[1] >= 15]
+
+    # 2-2. 가로 구분선(booktabs 등) 사이의 테이블
+    drawn = [*(d["rect"] for d in drawings), *pictures]
+    ruled = ruled_tables(drawn, captions, _text_lines(page), page.rect.height)
+
+    # 2-3. 벡터 그래픽으로 그려진 다이어그램/차트 감지. 아키텍처 다이어그램처럼
+    # 래스터 이미지가 아니라 선/도형(벡터 패스)만으로 그려진 그림은
+    # visible_pictures()로 잡히지 않아 이전 단계들을 모두 건너뛴다.
+    vector_rects = _find_vector_figure_rects(page, drawings=drawings, min_size=_FIGURE_PANEL_MIN_SIZE)
+    panels = [r for r in vector_rects if min(r[2] - r[0], r[3] - r[1]) < _VECTOR_FIGURE_MIN_SIZE]
+    raw_rects.extend(r for r in vector_rects if r not in panels)
+
+    # 3. 바운딩 박스 그룹화 (인접 임계값을 4.0포인트로 대폭 좁혀서 과도하게 커지는 현상 방지)
+    merged_rects = merge_bboxes(raw_rects + ruled, threshold=4.0)
+    # Text between level rules is a table only if a caption says so.
+    passages = [r for r in merged_rects if not _rect_mostly_inside_any(*r, raw_rects)
+                and _is_running_text(r, _page_dict_blocks(page))]
+    # Shaded cells belong to their table, a legend to the picture it lies in.
+    panels = [r for r in panels if not _rect_mostly_inside_any(*r, merged_rects)]
+    pieces = [(tuple(box), at >= len(drawings)) for at, box in enumerate(drawn) if not any(
+        r[0] <= box[0] and r[1] <= box[1] and box[2] <= r[2] and box[3] <= r[3] for r in merged_rects)]
+    return merged_rects, panels, passages, pieces
+
+
+def _group_with_labels(rects: List[list], panels: List[list], captions: List[Dict[str, Any]], lines: Sequence[tuple],
+                       around: tuple, sides: Dict[str, bool]) -> tuple:
+    """_group_rects_by_caption() with the labels around each figure, which `around` holds as surroundings() and
+    _find_page_visuals() return them."""
+    labels, walls, pieces = around
+    options = {**sides, "lines": lines}
+    groups, unlabeled = _group_rects_by_caption(rects + panels, captions, **options)
+
+    def grow(boxes):
+        return with_labels(boxes, labels, walls + [g["rect"] for g in groups.values()],
+                           pieces + [(rect, True) for rect in unlabeled])
+
+    def add_labels(names):
+        for name, rect in zip(names, grow([groups[name]["rect"] for name in names])):
+            groups[name]["rect"] = rect
+
+    add_labels([name for name in groups if name.startswith("Figure")])
+    if unlabeled and any(caption["label"].startswith("Figure") and caption["label"] not in groups for caption in captions):
+        # The labels below a figure can keep it far from its caption.
+        found, _ = _group_rects_by_caption(grow(unlabeled), captions, **options)
+        found = {name: g for name, g in found.items() if name.startswith("Figure") and name not in groups}
+        groups.update(found)
+        add_labels(list(found))
+    frames = [g["rect"] for name, g in groups.items() if name.startswith("Figure")]
+    unlabeled = [rect for rect in unlabeled if not _rect_mostly_inside_any(*rect, frames)]
+    # A single caption can stand on the other side than the rest of them.
+    missing = [caption for caption in captions if caption["label"] not in groups]
+    found, unlabeled = _group_rects_by_caption(
+        unlabeled, missing, lines=lines, **{side: not value for side, value in sides.items()})
+    return {**groups, **found}, unlabeled
+
+
+def _find_figure_labels(page: "fitz.Page", drawings: List[dict], formulas: List[Dict[str, Any]],
+                        figure_rects: List[list]) -> set:
+    """The boxes of the lines that label a figure around its drawings (figure_rects) or on its pictures."""
+    captions, name = _find_page_captions(page), page.parent.name
+    if not any(caption["label"].startswith("Figure") for caption in captions):
+        return set()
+    tables = page_table_bboxes(page, name) if name else find_table_boxes(page)
+    rects, panels, _, pieces = _find_page_visuals(page, drawings, captions, tables)
+    labels, walls = surroundings(_page_dict_blocks(page), [item["bbox"] for item in captions + formulas])
+    groups, _ = _group_with_labels(rects, panels, captions, _text_lines(page), (labels, walls, pieces),
+                                   _caption_sides([(captions, rects)]))
+    frames = [g["rect"] for label, g in groups.items() if label.startswith("Figure")]
+    others = figure_rects + [rect for rect in rects if _is_algorithm(rect, _page_dict_blocks(page))]
+    return {box for box, *_ in labels if _rect_mostly_inside_any(*box, frames) and not _rect_mostly_inside_any(*box, others)}
+
+
+def _labels_apart(blocks: List[dict], labels: set) -> "tuple[List[dict], List[dict]]":
+    """Take the labels of the figures out of the paragraphs of a page."""
+    rest, apart = [], []
+    for block in blocks:
+        own, others = [], []
+        for line in block.get("lines", []):
+            (own if tuple(line["bbox"]) in labels else others).append(line)
+        if own:
+            apart.append({"lines": own, "bbox": _union_box([ln["bbox"] for ln in own]), "role": "figure"})
+            block = {**block, "lines": others, "bbox": _union_box([ln["bbox"] for ln in others or own])}
+        if others or not own:
+            rest.append(block)
+    return rest, apart
+
+
+def _label_engine_regions(pdf_path: str, regions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Name the boxes of a layout model after the captions and numbers printed next to them.
+
+    Marker and MinerU return every panel of a figure as its own picture and sometimes pair a
+    body with its neighbour's caption. The PDF text says where each caption stands, so it
+    decides; the model's own label is kept where the PDF has no caption to offer."""
+    by_page: Dict[int, List[Dict[str, Any]]] = {}
     for region in regions:
-        is_figure = region.pop("_figure", False)
-        number = region["page"]
-        if region.get("label"):
-            known_labels.setdefault(number, set()).add(region["label"])
-        elif is_figure:
-            pending.setdefault(number, []).append(region)
-    if not pending:
-        return regions
+        by_page.setdefault(region["page"], []).append(region)
+    pages = []
     with fitz.open(pdf_path) as doc:
-        for number, figures in pending.items():
-            page = doc[number - 1]
-            used = known_labels.get(number, set())
-            captions = [cap for cap in _find_page_captions(page)
-                        if cap["label"].startswith("Figure ") and cap["label"] not in used]
-            candidates = []
-            for figure in figures:
-                x, y = figure["left"], figure["top"]
-                rect = fitz.Rect(x, y, x + figure["width"], y + figure["height"])
-                rect *= fitz.Matrix(page.rect.width / 100, page.rect.height / 100)
-                rect *= page.derotation_matrix
-                for cap in captions:
-                    match = _match_caption_for_rect(rect, [cap])
-                    if match["label"]:
-                        candidates.append((match["dist"], figure, cap))
-            for _, figure, cap in sorted(candidates, key=lambda candidate: candidate[0]):
-                if not figure["label"] and cap["label"] not in used:
-                    figure.update(label=cap["label"], caption=cap["text"])
-                    used.add(cap["label"])
-    return regions
+        for number, items in by_page.items():
+            page, copies = upright_page(doc, number - 1)
+            scale = (page.rect.width / 100, page.rect.height / 100)
+            visuals, equations = {}, []
+            for item in items:
+                x0, y0 = item["left"] * scale[0], item["top"] * scale[1]
+                rect = (x0, y0, x0 + item["width"] * scale[0], y0 + item["height"] * scale[1])
+                if item.pop("_equation"):
+                    equations.append((rect, item))
+                else:
+                    visuals[rect] = (item["label"], item["caption"])
+            # A panel inside a bigger picture is that picture.
+            kept: List[tuple] = []
+            for rect in sorted(visuals, key=lambda r: (r[0] - r[2]) * (r[3] - r[1])):
+                outer = next((r for r in kept if _rect_mostly_inside_any(*rect, [r])), None)
+                if outer is None or visuals[rect][0] not in (None, visuals[outer][0]):
+                    kept.append(rect)
+            rects = [rect for rect in visuals if rect in kept]
+            printed = _find_page_equations(page) if any(not item["label"] for _, item in equations) else []
+            pages.append((number, scale, visuals, rects, equations, printed, _find_page_captions(page),
+                          [ln["bbox"] for block in _page_dict_blocks(page) for ln in block.get("lines", [])]))
+            for copy in copies:
+                copy.close()
+
+    sides = _caption_sides([(captions, rects) for *_, rects, _, _, captions, _ in pages])
+    result = []
+    for number, scale, visuals, rects, equations, printed, captions, lines in pages:
+        groups, unnamed = _group_rects_by_caption(rects, captions, engine_labels=visuals, lines=lines, **sides)
+        engine_captions = dict(visuals.values())
+        for label, rect, text in [*((label, g["rect"], g["text"]) for label, g in groups.items()),
+                                  *((None, rect, None) for rect in unnamed)]:
+            result.append({
+                "page": number, "left": rect[0] / scale[0], "top": rect[1] / scale[1],
+                "width": (rect[2] - rect[0]) / scale[0], "height": (rect[3] - rect[1]) / scale[1],
+                "label": label, "caption": label and (engine_captions.get(label) or text),
+            })
+        for equation in printed:
+            overlaps = [(fitz.Rect(rect).intersect(equation["bbox"]).get_area(), item)
+                        for rect, item in equations if not item["label"]]
+            area, item = max(overlaps, key=lambda entry: entry[0], default=(0, None))
+            if area > 0 and all(other["label"] != equation["label"] for _, other in equations):
+                item["label"] = equation["label"]
+        result.extend(item for _, item in equations)
+    return result
+
+
+def relabel_saved_regions(
+    pdf_path: str, regions: List[Dict[str, Any]], pages: Optional[List[Dict[str, Any]]]
+) -> List[Dict[str, Any]]:
+    """Apply the current label rules to a Marker/MinerU result without running the model again.
+
+    The saved pages still hold what the model read: the text of each equation and caption and,
+    for Marker, the picture inside each group."""
+    blocks: Dict[int, List[tuple]] = {}
+    for page in pages or []:
+        for block in page.get("blocks") or []:
+            box = block.get("parser_bbox") or block.get("bbox")
+            if box and block.get("coordinate_space") != "unrotated-top-left":  # added by PyMuPDF
+                blocks.setdefault(page["page_num"], []).append((box, block))
+    fresh = []
+    for region in regions:
+        left, top = region["left"] * 10, region["top"] * 10
+        right, bottom = left + region["width"] * 10, top + region["height"] * 10
+        near = blocks.get(region["page"], [])
+        text = next((block["text"] for box, block in near
+                     if (block.get("role") == "equation" or block["text"].startswith("$$"))
+                     and all(abs(a - b) < 2 for a, b in zip(box, (left, top, right, bottom)))), None)
+        label = region["label"]
+        if text is not None or not near or (label or "").startswith("Equation"):
+            fresh.append({**region, "label": label or _equation_label(re.sub(r"[*$]+", "", text or "").strip()),
+                          "_equation": True})
+            continue
+        bodies = [box for box, block in near if block.get("role") in ("figure", "table") and block.get("type") == 0
+                  and left <= (box[0] + box[2]) / 2 <= right and top <= (box[1] + box[3]) / 2 <= bottom]
+        caption = region["caption"]
+        if caption and len(caption) == 600:  # the limit when these results were saved
+            caption = next((block["text"][:2000] for _, block in near if block["text"].startswith(caption)), caption)
+        for x0, y0, x1, y1 in bodies or [(left, top, right, bottom)]:
+            fresh.append({**region, "left": x0 / 10, "top": y0 / 10, "width": (x1 - x0) / 10,
+                          "height": (y1 - y0) / 10, "caption": caption, "_equation": False})
+    return _label_engine_regions(pdf_path, fresh)
 
 
 def extract_pdf_images(
@@ -2248,14 +3035,11 @@ def extract_pdf_images(
     # 섞어 쓰면 안 된다. 실패하면 호출자에게 오류를 전달한다.
     if engine == "marker":
         try:
-            from marker.renderers.json import JSONRenderer
-            document, converter = _build_marker_document(pdf_path)
-            json_output = converter.resolve_dependencies(JSONRenderer)(document)
             images_data = []
-            for idx, page_json in enumerate(json_output.children):
+            for idx, page_json in enumerate(_marker_json_pages(pdf_path)[0]):
                 for region in _marker_page_regions(page_json):
                     images_data.append({"page": idx + 1, **region})
-            return _attach_pdf_figure_captions(pdf_path, images_data)
+            return _label_engine_regions(pdf_path, images_data)
         except Exception as e:
             raise RuntimeError(f"Marker 레이아웃 추출 실패: {e}") from e
     elif engine == "mineru":
@@ -2266,7 +3050,7 @@ def extract_pdf_images(
             for page_idx, regions in regions_by_page.items():
                 for region in regions:
                     images_data.append({"page": page_idx + 1, **region})
-            return _attach_pdf_figure_captions(pdf_path, images_data)
+            return _label_engine_regions(pdf_path, images_data)
         except Exception as e:
             raise RuntimeError(f"MinerU 레이아웃 추출 실패: {e}") from e
 
@@ -2312,9 +3096,10 @@ def _extract_pdf_images_impl(
         target_pages = list(range(len(doc)))
 
     # ── 1단계: 대상 페이지의 캡션과 후보 사각형을 먼저 수집 ──
-    pages_data = []
+    from services.pdf_layout import _running_heads
+    pages_data, heads = [], {}
     for page_num in target_pages:
-        page = doc[page_num]
+        page, copies = upright_page(doc, page_num)
         page_width = page.rect.width
         page_height = page.rect.height
         if page_width == 0 or page_height == 0:
@@ -2322,7 +3107,9 @@ def _extract_pdf_images_impl(
             continue
 
         page_captions = _find_page_captions(page)
-        raw_rects = []
+        page_equations = _find_page_equations(page)
+        lines = _text_lines(page)
+        tables = []
 
         # pdfplumber 엔진인 경우 표(Table) 영역 추적 추가
         if pl_pdf is not None:
@@ -2331,241 +3118,59 @@ def _extract_pdf_images_impl(
                     pl_page = pl_pdf.pages[page_num]
                     for tbl in pl_page.find_tables():
                         bbox = tbl.bbox # (x0, top, x1, bottom)
-                        raw_rects.append([bbox[0], bbox[1], bbox[2], bbox[3]])
+                        tables.append([bbox[0], bbox[1], bbox[2], bbox[3]])
                     pl_page.close()
             except Exception:
                 pass
 
-        # 1. 래스터 이미지(Raster Images) 좌표 수집
-        page_imgs = page.get_image_info(xrefs=True)
-        for img in page_imgs:
-            bbox = img.get("bbox")
-            if not bbox:
-                continue
-            x0, y0, x1, y1 = bbox
-            w = x1 - x0
-            h = y1 - y0
-            if w >= 15 and h >= 15:
-                raw_rects.append([x0, y0, x1, y1])
-                
-        # 2-1. 내장 테이블 Finder 감지
         try:
-            from services.pdf_tables import page_table_bboxes
-            for x0, y0, x1, y1 in page_table_bboxes(page, pdf_path):
-                if x1 - x0 >= 15 and y1 - y0 >= 15:
-                    raw_rects.append([x0, y0, x1, y1])
+            # The shared cache holds unrotated coordinates; an upright copy has its own.
+            tables += find_table_boxes(page) if copies else page_table_bboxes(page, pdf_path)
         except Exception:
             pass
+        merged_rects, panels, passages, pieces = _find_page_visuals(
+            page, visible_drawings(page)[0], page_captions, tables)
+        around = [], [], []
+        if any(cap["label"].startswith("Figure") for cap in page_captions):
+            if not heads:
+                near = {m for n in target_pages for m in range(max(n - 5, 0), min(n + 6, len(doc)))}
+                heads = _running_heads(doc, [{"page_num": m + 1} for m in sorted(near)])
+            apart = [item["bbox"] for item in page_captions + page_equations]
+            around = (*surroundings(_page_dict_blocks(page), apart, *heads[page_num + 1][1:]), pieces)
 
-        # 2-2. 가로 테이블 구분선(booktabs 등) 감지 Heuristic
-        drawings = []
-        try:
-            drawings = page.get_drawings()
-            horizontal_lines = []
-            for d in drawings:
-                r = d.get("rect")
-                if not r:
-                    continue
-                w = r.x1 - r.x0
-                h = r.y1 - r.y0
-                if w > 80 and h < 3: # 가로 방향 얇은 선 수집
-                    # running header / footer 필터링: 페이지 상단 65pt 이내 또는 하단 65pt 이내의 선 제외
-                    if r.y0 < 65 or r.y1 > page_height - 65:
-                        continue
-                    horizontal_lines.append([r.x0, r.y0, r.x1, r.y1])
-            
-            if len(horizontal_lines) >= 2:
-                # 가로 정렬도(overlap ratio) 기반의 alignment families 그룹화
-                families = []
-                for line in horizontal_lines:
-                    placed = False
-                    for fam in families:
-                        rep = fam[0] # Family 대표 선
-                        # 두 선의 수평 겹침 비율(overlap ratio) 계산
-                        intersection = max(0.0, min(line[2], rep[2]) - max(line[0], rep[0]))
-                        union = max(line[2], rep[2]) - min(line[0], rep[0])
-                        ratio = intersection / union if union > 0.0 else 0.0
-                        
-                        if ratio > 0.85:
-                            fam.append(line)
-                            placed = True
-                            break
-                    if not placed:
-                        families.append([line])
-                
-                # 각 패밀리 내부에서 세로 방향 인접 선들을 그룹화
-                for fam in families:
-                    if len(fam) < 2:
-                        continue
-                    fam.sort(key=lambda x: x[1])
-                    
-                    table_groups = []
-                    current_group = [fam[0]]
-                    for line in fam[1:]:
-                        last_line = current_group[-1]
-                        y_diff = line[1] - last_line[3]
+        for copy in copies:
+            copy.close()
+        pages_data.append(
+            (page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, passages, lines, around))
 
-                        # 인접 임계값(100pt) 안이어도 두 선 사이에 캡션이 끼어
-                        # 있으면 서로 다른 표의 경계이므로 체인을 끊는다.
-                        if y_diff < 100 and not _has_caption_between(last_line[3], line[1], page_captions):
-                            current_group.append(line)
-                        else:
-                            table_groups.append(current_group)
-                            current_group = [line]
-                    table_groups.append(current_group)
-
-                    # booktabs 스타일 표는 상단 규칙(top rule)-헤더 구분선(header rule)은
-                    # 서로 가까이 붙어 있지만, 데이터 행이 많으면 맨 아래 규칙(bottom
-                    # rule)까지의 거리가 100pt를 훌쩍 넘는 경우가 실제로 있다(실측:
-                    # 데이터 행 없이 top+header rule만 17pt 간격, bottom rule까지는
-                    # 173pt). 이런 경우 위 100pt 임계값 때문에 bottom rule 혼자만의
-                    # group으로 떨어져 나가고, 아래 len(group)>=2 필터에 걸려 완전히
-                    # 버려진다 - 그러면 표의 세로 범위가 top/header rule 사이의
-                    # 얇은 띠 하나로만 잡혀, 실제 표 본문(데이터 행 전체)이 오버레이
-                    # 범위에서 통째로 빠지는 문제가 있었다. 캡션이 사이에 끼지 않은
-                    # (=서로 다른 표의 경계가 아닌) 단독 선 group은 직전 group에
-                    # 이어붙여, 이 단독 선을 "먼 아래쪽 bottom rule"로 인정한다.
-                    merged_groups: list = []
-                    for group in table_groups:
-                        if (
-                            len(group) == 1
-                            and merged_groups
-                            and not _has_caption_between(
-                                merged_groups[-1][-1][3], group[0][1], page_captions
-                            )
-                        ):
-                            merged_groups[-1].append(group[0])
-                        else:
-                            merged_groups.append(group)
-
-                    for group in merged_groups:
-                        if len(group) >= 2:
-                            gx0 = min(l[0] for l in group)
-                            gy0 = min(l[1] for l in group)
-                            gx1 = max(l[2] for l in group)
-                            gy1 = max(l[3] for l in group)
-                            raw_rects.append([gx0, gy0, gx1, gy1])
-        except Exception:
-            pass
-
-        # 2-3. 벡터 그래픽으로 그려진 다이어그램/차트 감지. 아키텍처 다이어그램처럼
-        # 래스터 이미지가 아니라 선/도형(벡터 패스)만으로 그려진 그림은
-        # get_image_info()로 잡히지 않아 이전 단계들을 모두 건너뛴다.
-        raw_rects.extend(_find_vector_figure_rects(page, drawings=drawings))
-
-        # 3. 바운딩 박스 그룹화 (인접 임계값을 4.0포인트로 대폭 좁혀서 과도하게 커지는 현상 방지)
-        merged_rects = merge_bboxes(raw_rects, threshold=4.0)
-
-        pages_data.append((page_num, page_width, page_height, page_captions, merged_rects))
-
-    # ── 방향 확정: 문서 전체의 Table 캡션/사각형 배치를 보고 한 번만 결정한다 ──
-    table_caption_below = _resolve_table_caption_direction(
-        [(pd[3], pd[4]) for pd in pages_data if pd is not None]
-    )
+    # ── 방향 확정: 문서 전체의 캡션/사각형 배치를 보고 한 번만 결정한다 ──
+    sides = _caption_sides([(pd[3], pd[5]) for pd in pages_data if pd is not None])
 
     # ── 2단계: 확정된 방향으로 실제 매칭·그룹화·출력 ──
     for entry in pages_data:
         if entry is None:
             continue
-        page_num, page_width, page_height, page_captions, merged_rects = entry
-        page = doc[page_num]
+        page_num, page_width, page_height, page_captions, page_equations, merged_rects, panels, passages, lines, around = entry
 
-        # 4. 캡션 매칭 - 그림이 여러 서브플롯(sub-panel)으로 나뉘어 그려진
-        # 경우(예: "왼쪽/오른쪽" 두 그래프로 구성된 Figure), 각 서브플롯이
-        # 독립된 사각형으로 감지되어 같은 캡션 하나에 개별적으로 매칭될 수
-        # 있다. 이걸 그대로 각각 별도 항목으로 내보내면 프론트엔드가 그중
-        # 하나만 골라 써서(예: 왼쪽 패널만 보이고 오른쪽이 통째로 잘려나감)
-        # 오버레이가 실제 그림 전체를 담지 못하는 문제가 있었다. 따라서 같은
-        # 라벨로 매칭된 사각형들은 최종적으로 하나의 bbox로 합친다.
-        label_groups: Dict[str, Dict[str, Any]] = {}
-        unlabeled_rects = []
+        # 4. 캡션 매칭과 서브패널 묶기
+        label_groups, unlabeled_rects = _group_with_labels(
+            merged_rects, panels, page_captions, lines, around, sides)
 
-        for r in merged_rects:
-            # 캡션 매칭은 패딩을 적용하기 전 원본 사각형 기준으로 수행 (더 정확한 인접도 판단)
-            match = _match_caption_for_rect(r, page_captions, table_caption_below=table_caption_below)
-
-            # 벡터 다이어그램 등에서 감지된 사각형이 실제 그림 내용보다 아래/위로
-            # 더 뻗어 있어 캡션 줄과 겹쳤던 경우, 캡션 경계에서 잘라내 크롭이
-            # 캡션 텍스트까지 침범하지 않도록 한다.
-            rect_y0, rect_y1 = r[1], r[3]
-            if match.get("clip_y1") is not None:
-                rect_y1 = min(rect_y1, match["clip_y1"])
-            if match.get("clip_y0") is not None:
-                rect_y0 = max(rect_y0, match["clip_y0"])
-            clipped = [r[0], rect_y0, r[2], rect_y1]
-
-            label = match["label"]
-            if not label:
-                unlabeled_rects.append(clipped)
-                continue
-            if label in label_groups:
-                g = label_groups[label]["rect"]
-                g[0] = min(g[0], clipped[0])
-                g[1] = min(g[1], clipped[1])
-                g[2] = max(g[2], clipped[2])
-                g[3] = max(g[3], clipped[3])
-            else:
-                label_groups[label] = {"rect": clipped, "text": match["text"]}
-
-        # 4-1. 캡션과 멀리 떨어져 있어(예: 여러 행(row)의 서브패널로 구성된 큰
-        # 그림에서 맨 윗 패널) 라벨 매칭에는 실패했지만, 이미 라벨이 붙은
-        # 사각형과 촘촘히 붙어 있는(세로 간격이 작고 가로로 많이 겹치는)
-        # 미매칭 사각형은 같은 그림의 일부로 보고 흡수한다. 한 번 흡수하면
-        # 그룹의 bbox가 커져 다음 패널과도 새로 인접할 수 있으므로 더 이상
-        # 흡수할 것이 없을 때까지 반복한다.
-        #
-        # Table 흡수는 "위쪽"만 허용한다 - 예를 들어 여러 개의 작은 서브테이블로
-        # 구성된 ablation 표(예: "(a) Structure design", "(b) Tube size" 등을
-        # 하나의 "Table 4" 캡션이 맨 아래에서 묶는 경우)는 캡션과 가장 가까운
-        # 서브테이블만 라벨이 매칭되고, 캡션에서 먼 위쪽 서브테이블은 라벨 없이
-        # 남는다. 이런 경우 라벨이 붙은 뭉치 바로 위에 촘촘히 붙어 있는 미매칭
-        # 사각형은 같은 표의 일부로 보고 흡수해도 안전하다.
-        #
-        # 반대로 "아래쪽" 흡수는 절대 허용하면 안 된다 - 페이지 폭 전체를
-        # 차지하는 표(Table III 등) 바로 아래 40pt 이내에 있는, 전혀 무관한
-        # 다른 표/그림(예: 옆 칸에 나란히 놓인 Table IV의 차트)까지 "가로로
-        # 많이 겹친다"는 이유로 잘못 흡수해버리는 문제가 있었다 - 겹침 비율이
-        # 더 좁은 쪽(흡수 대상) 폭 기준이라, 폭이 넓은 표는 그 아래 있는
-        # 어떤 좁은 요소와도 쉽게 "많이 겹치는" 것으로 계산되기 때문이다.
-        # Figure는 기존과 동일하게 위/아래 양방향 모두 허용한다.
-        changed = True
-        while changed and unlabeled_rects:
-            changed = False
-            still_unlabeled = []
-            for u in unlabeled_rects:
-                absorbed = False
-                for label, g in label_groups.items():
-                    rect = g["rect"]
-                    if label.startswith("Table") and u[3] > rect[1]:
-                        continue
-                    gap = _vertical_gap(rect, u)
-                    if gap < 0 or gap > _PANEL_ABSORB_MAX_GAP:
-                        continue
-                    if _horizontal_overlap_ratio(rect, u) < _PANEL_ABSORB_MIN_OVERLAP:
-                        continue
-                    rect[0] = min(rect[0], u[0])
-                    rect[1] = min(rect[1], u[1])
-                    rect[2] = max(rect[2], u[2])
-                    rect[3] = max(rect[3], u[3])
-                    absorbed = True
-                    changed = True
-                    break
-                if not absorbed:
-                    still_unlabeled.append(u)
-            unlabeled_rects = still_unlabeled
-
-        def _emit(rect: list, label: Optional[str], caption_text: Optional[str]) -> None:
+        def _emit(rect: list, label: Optional[str], caption_text: Optional[str],
+                  caption_bottom: float = 0.0, caption_top: float = page_height) -> None:
             # 여백(Padding) 8포인트 적용하여 차트 라벨이나 테이블 테두리가 잘리지 않도록 안전 확보
             x0 = max(0.0, rect[0] - 8.0)
             y0 = max(0.0, rect[1] - 8.0)
             x1 = min(page_width, rect[2] + 8.0)
             y1 = min(page_height, rect[3] + 8.0)
+            # 최종 크기가 가로/세로 40포인트 이상인 진짜 그림/테이블만 선별
+            if x1 - x0 < 40 or y1 - y0 < 40:
+                return
 
+            # 여백이 바로 위나 아래의 캡션을 침범하지 않게 한다.
+            y0, y1 = max(y0, caption_bottom), min(y1, caption_top)
             w = x1 - x0
             h = y1 - y0
-            # 최종 크기가 가로/세로 40포인트 이상인 진짜 그림/테이블만 선별
-            if w < 40 or h < 40:
-                return
 
             images_data.append({
                 "page": page_num + 1,
@@ -2578,14 +3183,15 @@ def _extract_pdf_images_impl(
             })
 
         for label, g in label_groups.items():
-            _emit(g["rect"], label, g["text"])
+            _emit(g["rect"], label, g["text"], g.get("caption_bottom", 0.0), g.get("caption_top", page_height))
         for rect in unlabeled_rects:
-            _emit(rect, None, None)
+            if rect not in panels and rect not in passages:
+                _emit(rect, None, None)
 
         # 5. 번호 매겨진 수식 - 그림/표와 달리 별도 그래픽 영역이 아니라 텍스트 한
         # 줄이므로, 위의 40pt 최소 크기 필터를 거치지 않고 그 줄의 bbox에 작은
         # 패딩만 적용해 바로 추가한다.
-        for eq in _find_page_equations(page):
+        for eq in page_equations:
             ex0, ey0, ex1, ey1 = eq["bbox"]
             x0 = max(0.0, ex0 - 4.0)
             y0 = max(0.0, ey0 - 4.0)

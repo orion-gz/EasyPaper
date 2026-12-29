@@ -5,12 +5,11 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "deploy/lab/**" # imported by the Lab tests
+      - "src-tauri/**" # read by the CSP and updater tests
       - ".github/workflows/backend-test.yml"
-  push:
-    branches: [main]
-    paths:
-      - "backend/**"
-      - ".github/workflows/backend-test.yml"
+  # main pushes are already checked through Deploy to Server's workflow_call.
+  workflow_dispatch: {}
 
 permissions:
   contents: read

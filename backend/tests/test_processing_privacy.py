@@ -378,3 +378,116 @@ def test_classification_operation_is_allowed_while_pending(monkeypatch):
         {"processing_policy": "inherit", "classification_status": "pending"}, "classification",
     )
     assert status["processing_policy"] == "inherit"
+
+
+def test_figure_explanation_processing_policy_and_status(monkeypatch):
+    from services.processing_policy import document_processing_status
+
+    monkeypatch.setattr("config.get_ollama_host", lambda: "http://localhost:11434")
+    for getter in ("get_trans_provider", "get_chat_provider", "get_analysis_provider", "get_library_provider"):
+        monkeypatch.setattr(f"config.{getter}", lambda: "ollama")
+    monkeypatch.setattr("config.get_figure_provider", lambda: "ollama")
+    assert document_processing_status({"processing_policy": "inherit"})["badge"] == "local_processing"
+
+    monkeypatch.setattr("config.get_figure_provider", lambda: "openai")
+    status = document_processing_status({"processing_policy": "inherit"})
+    assert status["badge"] == "external_transfer"
+    assert "figure_explanation" in status["external_operations"]
+    assert "page_image" in status["transfer_items"]
+
+    with pytest.raises(HTTPException) as exc_info:
+        ensure_processing_allowed({"processing_policy": "local_only"}, "figure_explanation")
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail["code"] == "external_processing_blocked"
+    assert exc_info.value.detail["params"] == {"provider": "openai", "operation": "figure_explanation"}
+
+
+
+def test_document_lists_resolve_providers_once_for_all_documents(isolated_dirs, monkeypatch):
+    """Provider settings are the same for every document, so a list must not read them per document."""
+    from services import lab
+    from services.library import list_documents, search_documents
+
+    calls = []
+    original = lab.selection
+    monkeypatch.setattr(lab, "selection", lambda: calls.append(True) or original())
+    monkeypatch.setattr("config.get_chat_provider", lambda: "openai")
+
+    def lookups(load):
+        calls.clear()
+        documents = load()
+        return len(calls), {doc["id"]: doc["processing"] for doc in documents}
+
+    loaders = (
+        lambda: list_documents("testuser"),
+        lambda: search_documents("testuser", "paper"),
+    )
+    _create_doc(isolated_dirs, "status-inherit-1")
+    single = [lookups(load)[0] for load in loaders]
+    assert all(single)
+
+    _create_doc(isolated_dirs, "status-inherit-2")
+    _local_only_doc(isolated_dirs, "status-local")
+    for load, expected in zip(loaders, single):
+        count, statuses = lookups(load)
+        assert len(statuses) == 3
+        assert count == expected
+        # The local-only document must not leak its status into the others.
+        assert statuses["status-local"]["badge"] == "local_only"
+        assert statuses["status-local"]["blocked_external_operations"]
+        for doc_id in ("status-inherit-1", "status-inherit-2"):
+            assert statuses[doc_id]["badge"] == "external_transfer"
+            assert statuses[doc_id]["transfer_items"]
+            assert "blocked_external_operations" not in statuses[doc_id]
+
+
+def _local_only_doc(isolated_dirs, doc_id):
+    _create_doc(isolated_dirs, doc_id)
+    isolated_dirs["db"].db_update_processing_policy(doc_id, "local_only")
+
+
+def _forbid_openalex(monkeypatch):
+    async def fail(*_args, **_kwargs):
+        raise AssertionError("OpenAlex must not see local-only documents")
+    monkeypatch.setattr("services.reference_linker.resolve_reference", fail)
+    monkeypatch.setattr("services.reference_linker.resolve_paper_metadata", fail)
+
+
+def test_local_only_blocks_reference_and_bibliography_lookups(test_client, isolated_dirs, monkeypatch):
+    import json
+    from services.library import save_page_insight
+    _local_only_doc(isolated_dirs, "lookup-local")
+    save_page_insight("lookup-local", 0, "reference_list", json.dumps(
+        {"references": {"1": "A. Author. Some Paper. 2020."}, "style": "bracket", "start_page": 1}), suffix="v2")
+    _forbid_openalex(monkeypatch)
+
+    reference = test_client.get("/api/library/lookup-local/references/1")
+    assert reference.status_code == 409
+    assert reference.json()["code"] == "external_processing_blocked"
+
+    bibliography = test_client.get("/api/library/lookup-local/bibliography?refresh=true")
+    assert bibliography.status_code == 200
+    assert bibliography.json() == {"venue": None, "doi": None, "arxiv_id": None, "citation_count": None}
+    assert "bibliography" not in isolated_dirs["db"].db_get_document("lookup-local")["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_reading_recommendations_never_seed_from_local_only(isolated_dirs, monkeypatch):
+    from services import knowledge_graph
+    for doc_id in ("rec-a", "rec-b"):
+        _create_doc(isolated_dirs, doc_id)
+    _local_only_doc(isolated_dirs, "rec-local")
+    seen = []
+
+    async def fake_recommendations(titles, categories, target_lang="en"):
+        seen.extend(titles)
+        return []
+    monkeypatch.setattr("services.llm_client.generate_reading_recommendations", fake_recommendations)
+
+    await knowledge_graph.get_reading_recommendations("testuser", force=True)
+    assert len(seen) == 2
+
+    isolated_dirs["db"].db_update_processing_policy("rec-a", "local_only")
+    seen.clear()
+    assert await knowledge_graph.get_reading_recommendations("testuser", force=True) == []
+    assert seen == []

@@ -274,7 +274,7 @@ def test_antigravity_lost_conversation_restarts_in_a_new_one(isolated_dirs, monk
             return Proc(code=1, err=f'error: conversation "{old_conv}" not found')
         return Proc(out=b"ok")
 
-    async def read(process, label=None):
+    async def read(process, label=None, timeout=None):
         return process.chunks.pop(0)
 
     async def wait(process, label=None):
@@ -299,3 +299,28 @@ def test_antigravity_lost_conversation_restarts_in_a_new_one(isolated_dirs, monk
     assert final[final.index("--conversation") + 1] == new_conv
     assert "FULL-PROMPT" in final[-1] and "SHORT-PROMPT" not in final[-1]
     assert llm_client.get_provider_session_meta("doc", "antigravity") == {"conversation_id": new_conv}
+
+
+def test_antigravity_remaps_removed_argon_orchestrator(isolated_dirs, monkeypatch):
+    """A saved Argon orchestrator selection must not reach agy, which rejects the ID."""
+    import asyncio
+
+    calls = []
+
+    async def create(*args, **kwargs):
+        calls.append(args)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", create)
+    monkeypatch.setattr(llm_client, "get_agy_path", lambda: "agy")
+
+    async def run(model):
+        return [t async for t in llm_client.stream_antigravity("q", model=model)]
+
+    for old in ("gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-g1-pro"):
+        calls.clear()
+        try:
+            asyncio.run(run(old))
+        except Exception:
+            pass
+        assert calls[0][calls[0].index("--model") + 1] == "gemini-pro-orchestrator"

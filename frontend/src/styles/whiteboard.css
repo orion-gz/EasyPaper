@@ -538,7 +538,8 @@
 .wb-home-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .wb-home-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
 .wb-home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-.wb-home-card {
+.wb-home-card,
+.skel-wb-card {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1461,8 +1462,7 @@
   padding: 4px 0;
 }
 .wb-translation-prose p { margin: 0 0 8px; }
-.wb-translation-empty,
-.wb-translation-loading {
+.wb-translation-empty {
   height: 100%;
   display: flex;
   align-items: center;

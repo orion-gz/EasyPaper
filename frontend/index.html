@@ -12,17 +12,6 @@
   <link rel="shortcut icon" href="/favicon.ico?v=8" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=8" />
   <link rel="manifest" href="/site.webmanifest?v=8" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" crossorigin="anonymous" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Noto+Serif+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <!-- KaTeX for LaTeX rendering (defer 없이 동기 로드 - window.katex 즉시 사용 가능) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"
-    onload="document.dispatchEvent(new Event('katex-ready'))"></script>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/copy-tex.min.css" crossorigin="anonymous" />
-  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/copy-tex.min.js" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="/src/style.css" />
   <style>html.i18n-loading body { visibility: hidden; }</style>
 </head>
@@ -35,6 +24,8 @@
       <select id="login-ui-locale" class="form-select">
         <option value="ko">한국어</option>
         <option value="en">English</option>
+        <option value="ja">日本語</option>
+        <option value="zh-Hans">简体中文</option>
       </select>
     </label>
     <div class="upload-container">
@@ -132,6 +123,11 @@
             <span class="sidebar-nav-label" data-i18n="navigation:paper2code">Paper2Code</span>
             <span class="sidebar-tooltip" data-i18n="navigation:paper2code">Paper2Code</span>
           </button>
+          <button type="button" class="sidebar-nav-item" data-page="writing">
+            <span class="sidebar-nav-icon" data-icon="edit3"></span>
+            <span class="sidebar-nav-label" data-i18n="navigation:writing">Writing assistant</span>
+            <span class="sidebar-tooltip" data-i18n="navigation:writing">Writing assistant</span>
+          </button>
         </nav>
 
         <div class="app-sidebar-footer">
@@ -192,6 +188,15 @@
             <div class="library-toolbar-row">
               <div id="library-status-tabs" class="lib-status-tabs" role="group" aria-label="Status filters" data-i18n-aria-label="library:statusFiltersAria"></div>
               <div class="library-toolbar-actions">
+                <button type="button" id="lib-pending-pdfs-btn" class="file-btn-outline lib-pending-pdfs-btn hidden" aria-haspopup="dialog" aria-controls="pending-pdfs-drawer">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>
+                  <span data-i18n="library:pendingPdfs.badgeLabel">Pending PDFs</span>
+                  <span id="lib-pending-pdfs-count" class="lib-pending-pdfs-count">0</span>
+                </button>
+                <button type="button" id="lib-obsidian-export-btn" class="file-btn-outline lib-obsidian-export-btn" aria-haspopup="dialog" aria-controls="obsidian-export-modal" title="Export Obsidian vault (.zip)" data-i18n-title="library:obsidian.toolbarTitle">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 12v6"/><path d="m9 15 3 3 3-3"/></svg>
+                  <span data-i18n="library:obsidian.toolbarBtn">Obsidian</span>
+                </button>
                 <button id="lib-compare-toggle-btn" class="file-btn-outline" title="여러 논문을 선택해 비교 질문을 할 수 있습니다" data-document-copy-title="legacy.documentCopy.lib-compare-toggle-btn">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 3v18"/></svg>
                   비교하기
@@ -227,6 +232,7 @@
             <div id="library-filter-row" class="library-filter-row">
               <div class="library-category-filter-group">
                 <div id="library-category-filters" class="library-category-filters"></div>
+                <div id="library-user-tag-filters" class="library-user-tag-filters hidden" role="group" aria-label="User tag filters" data-i18n-aria-label="library:userTags.filterAria"></div>
               </div>
               <div class="library-filter-actions">
                 <button type="button" id="library-category-filter-toggle" class="library-category-filter-toggle hidden" aria-controls="library-category-filters" aria-expanded="true"></button>
@@ -271,6 +277,23 @@
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 3v18"/></svg>
                   <span data-document-copy="legacy.documentCopy.compareLabel">논문 비교</span>
                 </button>
+                <button type="button" id="lib-select-cite-btn" class="lib-select-action-btn" data-i18n-title="library:citation.copyCite">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  <span data-copy-label data-i18n="library:citation.copyCite">Copy \cite{}</span>
+                </button>
+                <div id="lib-select-export-wrap" class="lib-select-export-wrap">
+                  <button type="button" id="lib-select-export-citations-btn" class="lib-select-action-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="lib-select-export-menu" data-i18n-title="library:citation.exportCitations">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+                    <span data-i18n="library:citation.exportCitations">Export citations</span>
+                  </button>
+                  <div id="lib-select-export-menu" class="lib-select-export-menu hidden" role="menu">
+                    <button type="button" class="lib-select-export-item" role="menuitem" data-citation-format="bibtex" data-i18n="library:citation.exportBibtex">BibTeX (.bib)</button>
+                    <button type="button" class="lib-select-export-item" role="menuitem" data-citation-format="ris" data-i18n="library:citation.exportRis">RIS (.ris)</button>
+                    <button type="button" class="lib-select-export-item" role="menuitem" data-citation-format="csl-json" data-i18n="library:citation.exportCslJson">CSL-JSON (.json)</button>
+                    <div class="export-format-divider" role="separator"></div>
+                    <button type="button" class="lib-select-export-item" role="menuitem" data-obsidian-vault="selected" data-i18n="library:obsidian.exportVaultMenu">Obsidian vault (.zip)…</button>
+                  </div>
+                </div>
                 <button type="button" id="lib-select-delete-btn" class="lib-select-action-btn danger" title="선택한 논문 삭제" data-document-copy-title="legacy.documentCopy.lib-select-delete-btn">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                   <span>삭제하기</span>
@@ -341,6 +364,9 @@
           <!-- Paper2Code (Research Mode paper-to-code walkthrough workspace) -->
           <section id="page-paper2code" class="workspace-page"></section>
 
+          <!-- 글쓰기 보조 -->
+          <section id="page-writing" class="workspace-page"></section>
+
         </div>
       </div>
     </div>
@@ -374,6 +400,15 @@
         </span>
       </div>
       <div class="topbar-right">
+        <!-- Source-Only reading controls (visible only when effective_reading_mode === 'source_only') -->
+        <div id="source-only-toolbar" class="toolbar-group source-only-toolbar" role="group" aria-label="Original-language reading controls" data-i18n-aria-label="viewer:sourceOnly.toolbarAria" hidden>
+          <button type="button" id="reading-mode-toggle-btn" class="reading-mode-pill" aria-pressed="true" data-i18n="viewer:sourceOnly.toggleToBilingual">Original mode · Translate</button>
+          <div class="source-only-quick-actions">
+            <button type="button" id="source-only-easy-english-btn" class="source-only-quick-btn" data-companion-tab="easy-english" aria-pressed="false" data-i18n="viewer:sourceOnly.easyEnglish" hidden>Easy English</button>
+            <button type="button" id="source-only-summary-btn" class="source-only-quick-btn" data-companion-tab="summary" aria-pressed="false" data-i18n="viewer:sourceOnly.summary">Summary</button>
+            <button type="button" id="source-only-keywords-btn" class="source-only-quick-btn" data-companion-tab="keywords" aria-pressed="false" data-i18n="viewer:sourceOnly.keywords">Keywords</button>
+          </div>
+        </div>
         <!-- 뷰 확대/축소 조작 그룹 -->
         <div class="toolbar-group view-group">
           <button id="zoom-out-btn" class="icon-btn" title="축소">
@@ -437,6 +472,10 @@
               </div>
             </div>
             <span id="document-language-status" role="status" hidden></span>
+            <button type="button" id="viewer-reading-mode-btn" class="kebab-menu-item" hidden>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              <span data-i18n="viewer:sourceOnly.toggleToSourceOnly">Switch to original mode</span>
+            </button>
 
             <div class="kebab-menu-divider"></div>
             <div class="kebab-section-title" role="presentation" data-i18n="viewer:kebab.sectionDocument">Document</div>
@@ -455,6 +494,14 @@
             <button type="button" id="export-btn" class="kebab-menu-item" title="번역본 내보내기">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
               <span>번역본 다운로드</span>
+            </button>
+            <button type="button" id="viewer-copy-bibtex-btn" class="kebab-menu-item" data-i18n-title="viewer:citation.copyBibtex">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              <span data-i18n="viewer:citation.copyBibtex">Copy BibTeX</span>
+            </button>
+            <button type="button" id="viewer-copy-cite-btn" class="kebab-menu-item" data-i18n-title="viewer:citation.copyCite">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              <span data-i18n="viewer:citation.copyCite">Copy \cite{}</span>
             </button>
 
             <div class="kebab-menu-divider"></div>
@@ -554,6 +601,7 @@
       <nav class="outline-content" id="outline-content" aria-label="Document outline items" data-i18n-aria-label="viewer:a11y.outlineItems">
         <!-- 목차 트리가 여기에 렌더링됨 -->
       </nav>
+      <div class="related-references-panel" id="related-references-panel" tabindex="-1" hidden></div>
     </aside>
 
     <!-- 메인 패널 -->
@@ -624,9 +672,118 @@
   </div>
 
   <div id="document-source-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="document-source-title">
-    <div class="modal-content document-source-modal-content">
+    <div class="modal-content document-source-modal-content has-three-sources">
       <div class="modal-header"><h2 id="document-source-title">문서 추가</h2><button type="button" id="document-source-close" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-      <div class="document-source-body"><button type="button" id="document-source-local" class="document-source-card"><strong data-i18n="library:source.local">로컬 파일</strong><span data-i18n="library:source.localHelp">기기에서 PDF 선택</span></button><button type="button" id="document-source-web" class="document-source-card"><strong data-i18n="library:source.web">웹에서 가져오기</strong><span data-i18n="library:source.webHelp">PDF 또는 아티클 URL</span></button></div>
+      <div class="document-source-body has-three-sources"><button type="button" id="document-source-local" class="document-source-card"><strong data-i18n="library:source.local">로컬 파일</strong><span data-i18n="library:source.localHelp">기기에서 PDF 선택</span></button><button type="button" id="document-source-web" class="document-source-card"><strong data-i18n="library:source.web">웹에서 가져오기</strong><span data-i18n="library:source.webHelp">PDF 또는 아티클 URL</span></button><button type="button" id="document-source-citation" class="document-source-card"><strong data-i18n="library:source.citation">DOI / arXiv / BibTeX</strong><span data-i18n="library:source.citationHelp">DOI, arXiv ID, .bib, CSL-JSON, or ZIP</span></button></div>
+    </div>
+  </div>
+  <div id="citation-import-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="citation-import-title">
+    <div class="modal-content citation-import-dialog">
+      <div class="modal-header">
+        <h2 id="citation-import-title" data-i18n="library:citationImport.title">Import by DOI, arXiv, or BibTeX</h2>
+        <button type="button" id="citation-import-close" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="citation-import-tabs" role="tablist" aria-label="Citation import methods" data-i18n-aria-label="library:citationImport.tabsAria">
+        <button type="button" id="citation-import-tab-identifier" class="citation-import-tab active" role="tab" aria-selected="true" aria-controls="citation-import-panel-identifier" data-i18n="library:citationImport.tabIdentifier">DOI / arXiv</button>
+        <button type="button" id="citation-import-tab-file" class="citation-import-tab" role="tab" aria-selected="false" aria-controls="citation-import-panel-file" data-i18n="library:citationImport.tabFile">BibTeX / CSL-JSON / ZIP</button>
+      </div>
+      <div id="citation-import-panel-identifier" class="citation-import-panel" role="tabpanel" aria-labelledby="citation-import-tab-identifier">
+        <form id="identifier-import-form" class="citation-import-form">
+          <label for="identifier-import-input" data-i18n="library:citationImport.identifierLabel">DOI or arXiv ID / URL</label>
+          <input id="identifier-import-input" type="text" required autocomplete="off" placeholder="10.48550/arXiv.1706.03762 or 2305.10403" data-i18n-placeholder="library:citationImport.identifierPlaceholder" aria-describedby="identifier-import-hint identifier-import-status" />
+          <p id="identifier-import-hint" class="citation-import-hint" data-i18n="library:citationImport.identifierHint">Resolves metadata and downloads the open-access PDF automatically. Paywalled papers are saved to Pending PDFs so you can attach a PDF later.</p>
+          <div id="identifier-import-status" class="citation-import-status hidden" role="status" aria-live="polite" tabindex="-1"></div>
+          <div class="document-type-modal-actions">
+            <button type="button" id="identifier-import-cancel" class="btn btn-secondary" data-i18n="library:reparse.cancel">Cancel</button>
+            <button type="submit" id="identifier-import-submit" class="btn btn-primary" data-i18n="library:citationImport.submitIdentifier">Import paper</button>
+          </div>
+        </form>
+      </div>
+      <div id="citation-import-panel-file" class="citation-import-panel hidden" role="tabpanel" aria-labelledby="citation-import-tab-file">
+        <form id="citations-file-import-form" class="citation-import-form">
+          <label class="citation-file-dropzone" for="citations-file-input">
+            <input id="citations-file-input" class="citation-file-input" type="file" accept=".bib,.bibtex,.json,.csl,.zip,application/zip,application/json" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+            <span data-i18n="library:citationImport.fileLabel">Choose a .bib, CSL-JSON (.json), or Zotero/JabRef .zip file</span>
+            <span id="citations-file-selected-name" class="citation-file-selected-name" data-i18n="library:citationImport.noFileSelected">No file selected</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="citations-fetch-oa-checkbox" type="checkbox" />
+            <span data-i18n="library:citationImport.fetchOaLabel">Try fetching open-access PDFs for entries without an attached PDF</span>
+          </label>
+          <div id="citations-file-import-status" class="citation-import-status hidden" role="status" aria-live="polite" tabindex="-1"></div>
+          <div class="document-type-modal-actions">
+            <button type="button" id="citations-file-import-cancel" class="btn btn-secondary" data-i18n="library:reparse.cancel">Cancel</button>
+            <button type="submit" id="citations-file-import-submit" class="btn btn-primary" disabled data-i18n="library:citationImport.submitFile">Import citations</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div id="pending-pdfs-overlay" class="pending-pdfs-overlay"></div>
+  <aside id="pending-pdfs-drawer" class="pending-pdfs-drawer" role="dialog" aria-modal="true" aria-hidden="true" inert aria-labelledby="pending-pdfs-title">
+    <div class="pending-pdfs-header">
+      <div>
+        <h2 id="pending-pdfs-title"><span data-i18n="library:pendingPdfs.title">Pending PDFs</span> <span id="pending-pdfs-drawer-count" class="lib-pending-pdfs-count">0</span></h2>
+        <p class="pending-pdfs-subtitle" data-i18n="library:pendingPdfs.subtitle">Imported citations waiting for a PDF. Attach a local PDF or retry open-access download.</p>
+      </div>
+      <button type="button" id="pending-pdfs-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div id="pending-pdfs-list" class="pending-pdfs-body"></div>
+  </aside>
+  <div id="obsidian-export-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="obsidian-export-title">
+    <div class="modal-content obsidian-export-dialog">
+      <div class="modal-header">
+        <h2 id="obsidian-export-title" data-i18n="library:obsidian.vaultTitle">Export Obsidian vault (.zip)</h2>
+        <button type="button" id="obsidian-export-close" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <form id="obsidian-export-form" class="obsidian-export-form">
+        <p id="obsidian-export-hint" class="citation-import-hint" data-i18n="library:obsidian.vaultHint">Downloads a ZIP archive of Obsidian Markdown literature notes with wikilinks between related papers.</p>
+        <p id="obsidian-export-target" class="obsidian-export-target-pill hidden"></p>
+        <fieldset id="obsidian-export-scope-group" class="obsidian-export-fieldset">
+          <legend data-i18n="library:obsidian.scopeLegend">Export scope</legend>
+          <div class="obsidian-export-scope-list">
+            <label id="obsidian-scope-selected-wrap" class="obsidian-export-radio hidden">
+              <input id="obsidian-scope-selected" type="radio" name="obsidian-export-scope" value="selected" />
+              <span id="obsidian-scope-selected-label"></span>
+            </label>
+            <label id="obsidian-scope-folder-wrap" class="obsidian-export-radio hidden">
+              <input id="obsidian-scope-folder" type="radio" name="obsidian-export-scope" value="folder" />
+              <span id="obsidian-scope-folder-label"></span>
+            </label>
+            <label class="obsidian-export-radio">
+              <input id="obsidian-scope-research" type="radio" name="obsidian-export-scope" value="research" checked />
+              <span data-i18n="library:obsidian.scopeResearch">All research papers</span>
+            </label>
+            <label class="obsidian-export-radio">
+              <input id="obsidian-scope-all" type="radio" name="obsidian-export-scope" value="all" />
+              <span data-i18n="library:obsidian.scopeAll">All library documents</span>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset class="obsidian-export-fieldset">
+          <legend data-i18n="library:obsidian.optionsLegend">Options</legend>
+          <div class="obsidian-export-options">
+            <label id="obsidian-preserve-folders-wrap" class="checkbox-label">
+              <input id="obsidian-preserve-folders" type="checkbox" checked />
+              <span data-i18n="library:obsidian.preserveFolders">Preserve folder hierarchy</span>
+            </label>
+            <label id="obsidian-include-bibtex-wrap" class="checkbox-label">
+              <input id="obsidian-include-bibtex" type="checkbox" checked />
+              <span data-i18n="library:obsidian.includeBibtex">Include references.bib</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="obsidian-include-translation" type="checkbox" />
+              <span data-i18n="library:obsidian.includeTranslation">Include translated text</span>
+            </label>
+          </div>
+        </fieldset>
+        <div id="obsidian-export-status" class="citation-import-status hidden" role="status" aria-live="polite" tabindex="-1"></div>
+        <div class="document-type-modal-actions">
+          <button type="button" id="obsidian-export-cancel" class="btn btn-secondary" data-i18n="library:reparse.cancel">Cancel</button>
+          <button type="submit" id="obsidian-export-submit" class="btn btn-primary" data-i18n="library:obsidian.exportVaultBtn">Download vault (.zip)</button>
+        </div>
+      </form>
     </div>
   </div>
   <div id="url-import-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="url-import-title">
@@ -659,7 +816,7 @@
         <h2 id="onboarding-title" data-i18n="onboarding:title">번역 환경 설정</h2>
         <div class="onboarding-header-actions">
           <label class="onboarding-locale-label" for="onboarding-ui-locale"><span id="onboarding-ui-locale-label" data-i18n="onboarding:uiLanguage">화면 언어</span>
-            <select id="onboarding-ui-locale" class="form-select"><option value="ko">한국어</option><option value="en">English</option></select>
+            <select id="onboarding-ui-locale" class="form-select"><option value="ko">한국어</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-Hans">简体中文</option></select>
           </label>
           <button id="onboarding-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
         </div>
@@ -671,7 +828,7 @@
           <h3 id="onboarding-purpose-heading" tabindex="-1" data-i18n="onboarding:purpose.heading">EasyPaper를 어떤 용도로 사용하시나요?</h3>
           <p class="onboarding-purpose-help" data-i18n="onboarding:purpose.help">기본 작업공간만 정하며 문서를 자동 분류하지 않습니다. 나중에 사이드바에서 언제든 변경할 수 있습니다.</p>
           <div class="onboarding-purpose-cards" role="radiogroup" aria-labelledby="onboarding-purpose-heading">
-            <button type="button" class="onboarding-card" data-purpose-mode="research" role="radio" aria-checked="false"><strong data-i18n="onboarding:purpose.research">연구 논문 중심</strong><span data-i18n="onboarding:purpose.researchHelp">논문 번역, 읽기 전 브리핑, 논문 비교, Research Graph</span></button>
+            <button type="button" class="onboarding-card" data-purpose-mode="research" role="radio" aria-checked="false"><strong data-i18n="onboarding:purpose.research">연구 논문 중심</strong><span data-i18n="onboarding:purpose.researchHelp">논문 번역과 브리핑, 관련 연구, 글쓰기 보조, 연구 그래프</span></button>
             <button type="button" class="onboarding-card" data-purpose-mode="general" role="radio" aria-checked="false" tabindex="-1"><strong data-i18n="onboarding:purpose.general">일반 문서 중심</strong><span data-i18n="onboarding:purpose.generalHelp">기술 문서, 책, 아티클, 보고서, 매뉴얼 번역과 문서 AI</span></button>
           </div>
           <p id="onboarding-purpose-error" role="alert"></p>
@@ -685,6 +842,7 @@
           <details id="onboarding-details" hidden><summary data-i18n="onboarding:logs">상세 로그</summary><pre></pre></details>
           <div class="onboarding-actions">
             <button id="onboarding-back-btn" class="btn btn-secondary" data-i18n="onboarding:back">← 뒤로</button>
+            <button type="button" id="onboarding-open-btn" class="btn btn-secondary" data-i18n="onboarding:open" hidden>첫 문서 열기</button>
             <button id="onboarding-action" class="btn btn-primary"></button>
           </div>
         </section>
@@ -699,12 +857,13 @@
   <div id="update-onboarding-modal" class="modal-overlay hidden" aria-labelledby="update-onboarding-title">
     <div class="modal-content">
       <div class="modal-header">
-        <h2 id="update-onboarding-title" data-i18n="onboarding:update.title">새로운 기능</h2>
+        <h2 id="update-onboarding-title"></h2>
         <button type="button" id="update-onboarding-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
       </div>
       <div class="update-onboarding-body">
-        <ol id="update-onboarding-stepper" class="guide-stepper" aria-label="New features" data-i18n-aria-label="onboarding:update.stepperAria"></ol>
+        <ol id="update-onboarding-stepper" class="guide-stepper"></ol>
         <video id="update-onboarding-screen" muted loop playsinline preload="auto"></video>
+        <ul id="update-onboarding-list" hidden></ul>
         <h3 id="update-onboarding-heading"></h3>
         <p id="update-onboarding-text"></p>
         <p id="update-onboarding-mode-note" class="update-onboarding-note" hidden data-i18n="onboarding:update.researchOnly">연구 모드에서 사용할 수 있어요. 사이드바에서 워크스페이스 모드를 바꿔 보세요.</p>
@@ -734,7 +893,7 @@
             <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="update-dev-comment-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             <span class="update-dev-comment-label" data-i18n="common:update.developerComment">Developer note</span>
           </div>
-          <p id="update-available-dev-comment-text" class="update-dev-comment-text"></p>
+          <div id="update-available-dev-comment-text" class="update-dev-comment-text"></div>
         </div>
 
         <div id="update-available-progress-area" class="utility-modal-progress hidden">
@@ -768,7 +927,7 @@
             <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="update-dev-comment-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             <span class="update-dev-comment-label" data-i18n="common:update.developerComment">Developer note</span>
           </div>
-          <p id="update-complete-dev-comment-text" class="update-dev-comment-text"></p>
+          <div id="update-complete-dev-comment-text" class="update-dev-comment-text"></div>
         </div>
         <div class="utility-modal-actions">
           <button type="button" id="update-complete-confirm-btn" class="btn btn-primary">확인</button>
@@ -785,7 +944,7 @@
         <button type="button" id="full-changelog-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
       <div class="utility-modal-body">
-        <div id="full-changelog-loading" class="utility-modal-empty">불러오는 중…</div>
+        <div id="full-changelog-loading" class="skel-stack" style="padding:8px 0"><span class="sr-only" role="status">불러오는 중…</span><span class="skel" style="width:32%;height:18px;margin-bottom:6px"></span><span class="skel" style="width:100%"></span><span class="skel" style="width:93%"></span><span class="skel" style="width:78%"></span><span class="skel" style="width:28%;height:16px;margin:10px 0 6px"></span><span class="skel" style="width:96%"></span><span class="skel" style="width:64%"></span></div>
         <div id="full-changelog-content" class="full-changelog-content hidden"></div>
       </div>
     </div>
@@ -813,11 +972,13 @@
             <button class="tab-btn" id="settings-nav-translation" data-tab="tab-translation" data-i18n="settings:categoryTranslation" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-translation" aria-selected="false" tabindex="-1">Translation</button>
             <button class="tab-btn" id="settings-nav-automation" data-tab="tab-automation" data-i18n="settings:categoryAutomation" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-automation" aria-selected="false" tabindex="-1">Generation &amp; Automation</button>
             <button class="tab-btn" id="settings-nav-model" data-tab="tab-model" data-i18n="settings:categoryModel" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-model" aria-selected="false" tabindex="-1">AI &amp; Models</button>
+            <button class="tab-btn" id="settings-nav-memory" data-tab="tab-memory" data-i18n="settings:categoryMemory" role="tab" aria-describedby="settings-group-ai" aria-controls="tab-memory" aria-selected="false" tabindex="-1">Memory</button>
           </div>
           <div class="settings-nav-group" role="presentation">
             <span class="settings-nav-group-label" id="settings-group-management" aria-hidden="true" data-i18n="settings:navGroupManagement">Management</span>
             <button class="tab-btn" id="settings-nav-account" data-tab="tab-account" data-i18n="settings:categoryAccount" role="tab" aria-describedby="settings-group-management" aria-controls="tab-account" aria-selected="false" tabindex="-1">Account &amp; Security</button>
             <button class="tab-btn" id="settings-nav-lab" data-tab="tab-lab" role="tab" aria-describedby="settings-group-management" aria-controls="tab-lab" aria-selected="false" tabindex="-1">Lab Mode</button>
+            <button class="tab-btn" id="settings-nav-integrations" data-tab="tab-integrations" data-i18n="settings:categoryIntegrations" role="tab" aria-describedby="settings-group-management" aria-controls="tab-integrations" aria-selected="false" tabindex="-1">Integrations</button>
             <button class="tab-btn" id="settings-nav-data-system" data-tab="tab-data-system" data-i18n="settings:categoryDataSystem" role="tab" aria-describedby="settings-group-management" aria-controls="tab-data-system" aria-selected="false" tabindex="-1">Data</button>
             <button class="tab-btn" id="settings-nav-info" data-tab="tab-info" data-i18n="settings:categoryInfo" role="tab" aria-describedby="settings-group-management" aria-controls="tab-info" aria-selected="false" tabindex="-1">About &amp; System</button>
           </div>
@@ -894,7 +1055,7 @@
           </div>
           <div class="form-group">
             <label for="setting-ui-locale" data-i18n="settings:uiLanguage">화면 언어</label>
-            <select id="setting-ui-locale" class="form-select"><option value="ko">한국어</option><option value="en">English</option></select>
+            <select id="setting-ui-locale" class="form-select"><option value="ko">한국어</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-Hans">简体中文</option></select>
           </div>
           <div id="setting-ui-scale-group" class="form-group">
             <label for="setting-ui-scale" data-i18n="settings:uiScale">UI 배율</label>
@@ -917,6 +1078,14 @@
           <div class="form-group">
             <label for="setting-target-lang" data-i18n="settings:targetLanguage">번역 대상 언어</label>
             <select id="setting-target-lang" class="form-select"></select>
+          </div>
+          <div class="form-group">
+            <label for="setting-default-reading-mode" data-i18n="settings:defaultReadingMode">Default reading mode</label>
+            <select id="setting-default-reading-mode" class="form-select">
+              <option value="bilingual" data-i18n="settings:readingModeBilingual">Bilingual (original + translation)</option>
+              <option value="source_only" data-i18n="settings:readingModeSourceOnly">Original only (hide translation pane)</option>
+            </select>
+            <small data-i18n="settings:defaultReadingModeDescription">Choose how documents open by default. Documents whose source and target languages match automatically open in original-only mode.</small>
           </div>
           
           <div class="form-group">
@@ -1050,9 +1219,9 @@
                 <span class="toggle-switch-label"><span data-i18n="settings:figurePreviewEnabled">Figure/Table/수식 참조 미리보기</span><small>예: Fig. 1, Table 2, Eq. (3)</small></span>
               </label>
               <label class="toggle-switch">
-                <input type="checkbox" id="setting-reference-auto-analysis" />
+                <input type="checkbox" id="setting-figure-auto-explain" />
                 <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
-                <span class="toggle-switch-label"><span data-i18n="settings:referenceAutoAnalysis">참고문헌 자동 분석</span><small data-i18n="settings:referenceAutoAnalysisDescription">오버레이를 열면 읽기 우선순위와 인용 이유 분석 · AI 사용량 발생</small></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:figureAutoExplain">Auto-explain figures, tables &amp; equations</span><small data-i18n="settings:figureAutoExplainDescription">Automatically explain figures, tables, and equations at the bottom of the overlay · Uses AI tokens</small></span>
               </label>
               <div class="settings-row settings-preview-trigger">
                 <label for="setting-figure-overlay-trigger" data-i18n="settings:figureOverlayTrigger">참조 미리보기 표시 방식</label>
@@ -1069,16 +1238,29 @@
             </div>
           </div>
 
-          <div class="form-group">
-            <label class="toggle-switch">
-              <input type="checkbox" id="setting-disable-suggested-questions" />
-              <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
-              <span class="toggle-switch-label"><span data-i18n="settings:suggestedQuestions">AI 답변의 추천·관련 질문</span><small data-i18n="settings:suggestedQuestionsDescription">끄면 답변 아래에 후속 질문을 생성하지 않음</small></span>
-            </label>
+          <div class="form-group settings-automation-section" id="settings-automation-chat-section">
+            <label id="settings-automation-chat-title" class="settings-automation-section-title" data-i18n="settings:automationChatResponse">Auto-generate with AI answers</label>
+            <div class="toggle-switch-group">
+              <label class="toggle-switch">
+                <input type="checkbox" id="setting-disable-suggested-questions" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:suggestedQuestions">AI 답변의 추천·관련 질문</span><small data-i18n="settings:suggestedQuestionsDescription">끄면 답변 아래에 후속 질문을 생성하지 않음</small></span>
+              </label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="setting-disable-a2ui-widgets" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:interactiveChatWidgets">Interactive UI widgets in AI answers (A2UI)</span><small data-i18n="settings:interactiveChatWidgetsDescription">Generate interactive architecture diagrams, formula explorers, comparison tables, metric cards, quizzes, and checklists alongside answers.</small></span>
+              </label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="setting-disable-a2ui-sandbox" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:sandboxChatVisuals">Dynamic visuals and simulators (Sandbox)</span><small data-i18n="settings:sandboxChatVisualsDescription">Render custom interactive plots, simulators and the at-a-glance picture of the briefing inside an isolated sandbox (local/small Ollama or vLLM models may produce errors).</small><small id="setting-a2ui-sandbox-ollama-note" class="setting-ollama-sandbox-note hidden" data-i18n="settings:sandboxChatVisualsOllamaNote">Warning: A local/self-hosted Ollama or vLLM model is currently active. Smaller models may produce layout issues or script errors in dynamic HTML/JS visuals.</small></span>
+              </label>
+            </div>
           </div>
 
-          <div class="form-group" style="margin-top: 10px; border-top: 1px solid var(--border); padding-top: 15px;">
-            <label id="settings-automation-title">문서 처리 자동 생성</label>
+          <div class="form-group settings-automation-section" id="settings-automation-doc-section">
+            <label id="settings-automation-title" class="settings-automation-section-title" data-i18n="settings:automationDocumentProcessing">Auto-generate during document processing</label>
             <div class="toggle-switch-group">
               <label class="toggle-switch">
                 <input type="checkbox" id="setting-auto-generate-keywords" />
@@ -1090,8 +1272,18 @@
                 <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
                 <span class="toggle-switch-label">페이지 요약 자동 생성<small>업로드 후 모든 페이지에 대해 백그라운드 생성합니다.</small></span>
               </label>
+              <label class="toggle-switch">
+                <input type="checkbox" id="setting-auto-generate-figure-explanations" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:autoGenerateFigureExplanations">Auto-generate figure, table &amp; equation explanations</span><small data-i18n="settings:autoGenerateFigureExplanationsDescription">Pre-generate AI explanations in the background for extracted figures, tables, and numbered equations when processing a new document · Uses AI tokens (model: Settings → AI &amp; Models)</small></span>
+              </label>
+              <label class="toggle-switch" data-settings-mode-only="research">
+                <input type="checkbox" id="setting-reference-auto-analysis" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:referenceAutoAnalysis">관련 연구 자동 평가</span><small data-i18n="settings:referenceAutoAnalysisDescription">논문을 열면 참고문헌 전체를 평가해 관련 연구 top 10을 만듭니다 · 논문당 한 번 AI 토큰 사용</small></span>
+              </label>
             </div>
-            <p style="font-size: 11px; color: var(--text-secondary); margin: 8px 0 0; line-height: 1.5;">기본값은 꺼짐입니다. 자동 생성은 AI 토큰을 추가로 사용합니다.</p>
+            <p class="settings-automation-note" data-i18n="settings:automationDocumentProcessingNote">기본값은 꺼짐입니다. 자동 생성은 AI 토큰을 추가로 사용합니다.</p>
           </div>
 
           <div class="form-group settings-cache-group">
@@ -1201,6 +1393,25 @@
         <div class="modal-form" data-settings-category-body="automation"></div>
       </div>
 
+      <div id="tab-memory" class="tab-pane" role="tabpanel" aria-labelledby="settings-nav-memory">
+        <div class="modal-form">
+          <div class="form-group">
+            <div class="toggle-switch-group">
+              <label class="toggle-switch">
+                <input type="checkbox" id="setting-chat-memory" />
+                <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                <span class="toggle-switch-label"><span data-i18n="settings:memory.use">Use memory in AI chats</span></span>
+              </label>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="memory-counts" data-i18n="settings:memory.available">What the AI can look up</label>
+            <output id="memory-counts"></output>
+            <small data-i18n="settings:memory.availableNote">It reads the originals. When you delete one, it is gone from memory too.</small>
+          </div>
+        </div>
+      </div>
+
       <!-- 모델 설정 탭 -->
       <div id="tab-model" class="tab-pane">
         <p id="lab-personal-status" hidden role="status" aria-live="polite"></p>
@@ -1262,7 +1473,7 @@
           </div>
 
           <!-- 참고문헌 링크 조회(OpenAlex) 설정 -->
-          <div class="settings-subcard">
+          <div class="settings-divider-block">
             <h4 class="settings-subblock-heading">참고문헌 링크 조회 설정</h4>
             <div class="form-group">
               <label for="setting-openalex-mailto">연락 가능한 이메일 (선택 사항)</label>
@@ -1286,6 +1497,7 @@
                   <div class="parser-pros-cons-cell"><strong>장점:</strong> <span id="pdf-parser-card-pros">초고속 (몇 ms 내 처리), 별도 설치 필요 없음</span></div>
                   <div class="parser-pros-cons-cell"><strong>단점:</strong> <span id="pdf-parser-card-cons">2단 복잡 구조, 수식 텍스트 엉킴 발생 가능</span></div>
                 </div>
+                <p id="pdf-parser-card-ocr-notice" class="parser-ocr-notice hidden" role="status"></p>
                 <!-- 미설치 파서 설치 버튼 -->
                 <div id="pdf-parser-install-row" class="parser-info-actions hidden">
                   <button id="pdf-parser-install-btn" type="button" class="btn btn-secondary parser-action-btn">
@@ -1313,7 +1525,7 @@
           </div>
 
           <!-- 상위 기본 AI 설정 -->
-          <div style="border-top: 1px solid var(--border); padding-top: 15px; margin-top: 15px;">
+          <div class="settings-divider-block">
             <h4 style="font-size: 14px; font-weight: 650; color: var(--text-primary); margin-bottom: 5px;">AI 모델 설정</h4>
             <p style="font-size: 12px; color: var(--text-muted); line-height: 1.5; margin: 0 0 12px;">기본 모델 하나를 선택하고, 필요한 기능만 아래에서 별도 모델로 변경할 수 있습니다.</p>
             <div class="form-group" style="margin-bottom: 4px;">
@@ -1350,7 +1562,7 @@
 
           <!-- AI 어시스턴트 설정 -->
           <div class="settings-model-group">
-            <div class="settings-model-group-title">채팅 <span class="settings-model-group-desc">— AI 채팅·비교·후속 질문</span></div>
+            <div class="settings-model-group-title">채팅 <span class="settings-model-group-desc">— AI 패널의 모든 대화·후속 질문</span></div>
             <div class="form-group">
               <div class="settings-model-group-row">
                 <span>별도 모델 설정</span>
@@ -1372,18 +1584,6 @@
             </div>
           </div>
 
-          <!-- Research Graph AI 설정 -->
-          <div class="settings-model-group">
-            <div class="settings-model-group-title"><span data-i18n="settings:modelGroup.graphTitle">Research Graph</span> <span class="settings-model-group-desc" data-i18n="settings:modelGroup.graphDesc">— Graph AI Q&amp;A &amp; linked paper analysis</span></div>
-            <div class="form-group">
-              <div class="settings-model-group-row">
-                <span>별도 모델 설정</span>
-                <label class="toggle-switch settings-inheritance-switch"><input type="checkbox" id="setting-graph-same-as-default" /><span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span><span class="toggle-switch-label">기본 AI 모델과 동일하게 사용</span></label>
-              </div>
-              <div id="setting-graph-provider"></div>
-            </div>
-          </div>
-
           <!-- 화이트보드 AI 자동 생성 설정 -->
           <div class="settings-model-group">
             <div class="settings-model-group-title"><span data-i18n="settings:modelGroup.whiteboardTitle">Whiteboard AI Generation</span> <span class="settings-model-group-desc" data-i18n="settings:modelGroup.whiteboardDesc">— AI synthesis notes</span></div>
@@ -1393,6 +1593,30 @@
                 <label class="toggle-switch settings-inheritance-switch"><input type="checkbox" id="setting-whiteboard-same-as-default" /><span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span><span class="toggle-switch-label">기본 AI 모델과 동일하게 사용</span></label>
               </div>
               <div id="setting-whiteboard-provider"></div>
+            </div>
+          </div>
+
+          <!-- Paper2Code 코드 생성 설정 -->
+          <div class="settings-model-group">
+            <div class="settings-model-group-title">Paper2Code <span class="settings-model-group-desc" data-i18n="settings:modelGroup.paper2codeDesc">— Code generation &amp; verification</span></div>
+            <div class="form-group">
+              <div class="settings-model-group-row">
+                <span>별도 모델 설정</span>
+                <label class="toggle-switch settings-inheritance-switch"><input type="checkbox" id="setting-paper2code-same-as-default" /><span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span><span class="toggle-switch-label">기본 AI 모델과 동일하게 사용</span></label>
+              </div>
+              <div id="setting-paper2code-provider"></div>
+            </div>
+          </div>
+
+          <!-- Figure/Table AI 설명 설정 -->
+          <div class="settings-model-group">
+            <div class="settings-model-group-title"><span data-i18n="settings:modelGroup.figureTitle">Figure/Table/Equation Explanation</span> <span class="settings-model-group-desc" data-i18n="settings:modelGroup.figureDesc">— Overlay AI figure, table &amp; equation explanations</span></div>
+            <div class="form-group">
+              <div class="settings-model-group-row">
+                <span>별도 모델 설정</span>
+                <label class="toggle-switch settings-inheritance-switch"><input type="checkbox" id="setting-figure-same-as-default" /><span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span><span class="toggle-switch-label">기본 AI 모델과 동일하게 사용</span></label>
+              </div>
+              <div id="setting-figure-provider"></div>
             </div>
           </div>
           </details>
@@ -1517,6 +1741,19 @@
       <div id="tab-advanced" class="tab-pane">
         <form id="advanced-settings-form" class="modal-form">
           <div class="form-group">
+            <fieldset id="setting-glossary" class="prompt-editor" disabled>
+              <legend data-i18n="settings:glossary.title">My glossary</legend>
+              <section data-role="simple">
+                <p id="glossary-hint" data-i18n="settings:glossary.hint">Write one “source = translation” per line, and translations always use your wording. Each target language has its own list. Pages that are already translated change only when you translate them again.</p>
+                <textarea data-role="template" rows="6" spellcheck="false" placeholder="attention = your translation" data-i18n-placeholder="settings:glossary.placeholder" aria-label="My glossary" data-i18n-aria-label="settings:glossary.title" aria-describedby="glossary-hint"></textarea>
+              </section>
+              <div class="prompt-row">
+                <button type="button" class="btn btn-primary" data-i18n="settings:glossary.save">Save</button>
+              </div>
+              <output aria-live="polite"></output>
+            </fieldset>
+          </div>
+          <div class="form-group">
             <fieldset id="setting-prompt-template" class="prompt-editor" disabled>
               <legend data-i18n="settings:prompt.title">Translation prompt</legend>
               <div data-role="modes" class="segmented-control"></div>
@@ -1545,6 +1782,245 @@
           </div>
           
         </form>
+      </div>
+
+      <div id="tab-integrations" class="tab-pane" role="tabpanel" aria-labelledby="settings-nav-integrations">
+        <div class="modal-form zotero-integrations-pane">
+          <section id="zotero-section" class="form-group settings-action-card zotero-settings-card" aria-labelledby="zotero-section-heading">
+            <div class="zotero-card-header">
+              <div class="zotero-card-title-group">
+                <h3 id="zotero-section-heading" class="zotero-card-title" data-i18n="settings:zotero.title">Zotero Web API v3 Sync</h3>
+                <p class="zotero-card-subtitle" data-i18n="settings:zotero.subtitle">Bidirectional sync for bibliography, collections, user tags, managed notes, and PDFs.</p>
+              </div>
+              <div class="zotero-card-header-badges">
+                <span id="zotero-connection-status-badge" class="zotero-status-badge is-muted" role="status" aria-live="polite" data-i18n="settings:zotero.statusNotConfigured">Not configured</span>
+                <button type="button" id="zotero-open-conflicts-btn" class="btn btn-secondary zotero-conflicts-badge-btn hidden" aria-haspopup="dialog" aria-controls="zotero-conflict-modal">
+                  <span data-i18n="settings:zotero.openConflictsBtn">Resolve conflicts</span>
+                  <span id="zotero-open-conflicts-count" class="zotero-conflicts-count">0</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="zotero-delegated-banner" class="zotero-callout is-info hidden" role="status" aria-live="polite" data-i18n="settings:zotero.delegatedBanner">
+              Zotero sync runs on the connected remote EasyPaper server. Local Zotero sync settings are disabled on this client to prevent duplicate syncs.
+            </div>
+
+            <div id="zotero-credential-storage-notice" class="zotero-callout is-info hidden" role="status" aria-live="polite"></div>
+
+            <form id="zotero-connection-form" class="zotero-connection-form" novalidate>
+              <div class="zotero-field-grid">
+                <div class="form-group settings-row">
+                  <label for="zotero-user-id" data-i18n="settings:zotero.userIdLabel">Zotero User ID</label>
+                  <input type="text" id="zotero-user-id" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="e.g. 1234567" data-i18n-placeholder="settings:zotero.userIdPlaceholder" />
+                </div>
+
+                <div class="form-group settings-row">
+                  <div class="zotero-label-with-badge">
+                    <label for="zotero-api-key" data-i18n="settings:zotero.apiKeyLabel">Zotero API Key</label>
+                    <span id="zotero-api-key-status" class="zotero-key-saved-badge hidden" data-i18n="settings:zotero.apiKeySaved">Saved</span>
+                  </div>
+                  <input type="password" id="zotero-api-key" autocomplete="new-password" placeholder="Enter Zotero API key" data-i18n-placeholder="settings:zotero.apiKeyPlaceholder" />
+                </div>
+              </div>
+
+              <div class="zotero-test-row">
+                <label class="toggle-switch zotero-save-creds-toggle">
+                  <input type="checkbox" id="zotero-save-credentials" checked />
+                  <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                  <span class="toggle-switch-label" data-i18n="settings:zotero.saveCredentialsLabel">Save API key securely</span>
+                </label>
+                <button type="button" id="zotero-test-btn" class="btn btn-secondary" data-i18n="settings:zotero.testBtn">Test connection</button>
+              </div>
+              <p id="zotero-test-result" class="zotero-inline-status hidden" role="status" aria-live="polite"></p>
+
+              <div class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.syncScheduleHeading">Sync schedule &amp; libraries</strong>
+                </div>
+
+                <div class="toggle-switch-group">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-enabled" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.enabledLabel">Enable automatic bidirectional sync</span>
+                      <small data-i18n="settings:zotero.enabledDesc">Periodically pulls Zotero changes and pushes non-local-only research papers to your personal library.</small>
+                    </span>
+                  </label>
+                </div>
+
+                <div class="form-group settings-row zotero-select-row">
+                  <label for="zotero-auto-sync-interval" data-i18n="settings:zotero.intervalLabel">Auto-sync interval</label>
+                  <select id="zotero-auto-sync-interval" class="form-select">
+                    <option value="0" data-i18n="settings:zotero.intervalManual">Manual only</option>
+                    <option value="5" data-i18n="settings:zotero.interval5">Every 5 minutes</option>
+                    <option value="15" selected data-i18n="settings:zotero.interval15">Every 15 minutes (default)</option>
+                    <option value="30" data-i18n="settings:zotero.interval30">Every 30 minutes</option>
+                    <option value="60" data-i18n="settings:zotero.interval60">Every 1 hour</option>
+                    <option value="360" data-i18n="settings:zotero.interval360">Every 6 hours</option>
+                    <option value="1440" data-i18n="settings:zotero.interval1440">Every 24 hours</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="zotero-groups-section" class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.groupsHeading">Group libraries</strong>
+                  <button type="button" id="zotero-load-groups-btn" class="btn btn-secondary zotero-compact-btn" data-i18n="settings:zotero.refreshGroupsBtn">Refresh groups</button>
+                </div>
+                <p class="zotero-help-text" data-i18n="settings:zotero.groupsPersonalWinsNote">Group libraries are pull-only by default so private papers never upload to shared groups. When the same paper exists in both libraries, your personal library takes priority.</p>
+                <div id="zotero-groups-list" class="zotero-groups-list"></div>
+                <div class="toggle-switch-group">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-allow-group-folder-push" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.allowGroupPushLabel">Allow pushing updates to linked group folders</span>
+                      <small data-i18n="settings:zotero.allowGroupPushDesc">Off by default. When enabled, only items already inside a group-linked folder push back; new documents still push strictly to your personal library.</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.contentSyncHeading">Content &amp; tag sync</strong>
+                </div>
+                <div class="toggle-switch-group">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-collections" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncCollectionsLabel">Sync collections and folders</span>
+                      <small data-i18n="settings:zotero.syncCollectionsDesc">Maps primary folders while preserving additional Zotero collections without stripping them.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-pdfs" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncPdfsLabel">Download PDF attachments</span>
+                      <small data-i18n="settings:zotero.syncPdfsDesc">Downloads PDFs from Zotero Cloud or Open Access; items without a PDF are queued in Pending PDFs.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-prefer-local-api" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.preferLocalApiLabel">Prefer Zotero 7 Local API for PDFs</span>
+                      <small data-i18n="settings:zotero.preferLocalApiDesc">Reads PDFs locally from Zotero 7 when reachable on this computer to avoid cloud storage limits.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-notes" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncNotesLabel">Sync notes (managed child note)</span>
+                      <small data-i18n="settings:zotero.syncNotesDesc">Imports hand-written Zotero notes into Document Notes and pushes one managed EasyPaper child note without overwriting yours.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-tags" checked />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncTagsLabel">Sync freeform user tags</span>
+                      <small data-i18n="settings:zotero.syncTagsDesc">Synchronizes Zotero manual tags with EasyPaper freeform user tags while keeping the AI ontology separate.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-sync-auto-tags" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.syncAutoTagsLabel">Import Zotero automatic tags</span>
+                      <small data-i18n="settings:zotero.syncAutoTagsDesc">Off by default. Includes Zotero publisher/translator automatic tags when pulling items.</small>
+                    </span>
+                  </label>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="zotero-push-ai-tags" />
+                    <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                    <span class="toggle-switch-label">
+                      <span data-i18n="settings:zotero.pushAiTagsLabel">Push EasyPaper AI categories as Zotero tags</span>
+                      <small data-i18n="settings:zotero.pushAiTagsDesc">Off by default. Also exports EasyPaper's closed-ontology AI tags alongside your freeform user tags.</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="zotero-subsection">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.deletePolicyHeading">Deletion policies</strong>
+                </div>
+                <div class="form-group settings-row zotero-select-row">
+                  <label for="zotero-remote-delete-policy" data-i18n="settings:zotero.remoteDeleteLabel">When deleted in Zotero</label>
+                  <select id="zotero-remote-delete-policy" class="form-select">
+                    <option value="trash" selected data-i18n="settings:zotero.remoteDeleteTrash">Move EasyPaper document to Trash (default)</option>
+                    <option value="unlink_only" data-i18n="settings:zotero.remoteDeleteUnlink">Unlink only (keep EasyPaper document)</option>
+                  </select>
+                </div>
+                <div class="form-group settings-row zotero-select-row">
+                  <label for="zotero-local-delete-policy" data-i18n="settings:zotero.localDeleteLabel">When deleted in EasyPaper</label>
+                  <select id="zotero-local-delete-policy" class="form-select">
+                    <option value="unlink_only" selected data-i18n="settings:zotero.localDeleteUnlink">Unlink only — never delete in Zotero (default)</option>
+                    <option value="mirror_trash" data-i18n="settings:zotero.localDeleteMirror">Move linked Zotero item to Zotero Trash</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-actions zotero-form-actions">
+                <button type="submit" id="zotero-save-btn" class="btn btn-primary" data-i18n="settings:zotero.saveBtn">Save settings</button>
+                <button type="button" id="zotero-sync-now-btn" class="btn btn-secondary" disabled data-i18n="settings:zotero.syncNowBtn">Sync now</button>
+                <button type="button" id="zotero-disconnect-btn" class="btn btn-danger-outline hidden" data-i18n="settings:zotero.disconnectBtn">Disconnect</button>
+              </div>
+
+              <p id="zotero-form-status" class="zotero-inline-status hidden" role="status" aria-live="polite"></p>
+              <div id="zotero-last-sync-meta" class="zotero-last-sync-meta"></div>
+              <div id="zotero-sync-summary" class="zotero-sync-summary hidden" role="status" aria-live="polite"></div>
+            </form>
+          </section>
+
+          <section id="zotero-local-section" class="form-group settings-action-card zotero-local-card" aria-labelledby="zotero-local-heading">
+            <div class="zotero-card-header">
+              <div class="zotero-card-title-group">
+                <h3 id="zotero-local-heading" class="zotero-card-title" data-i18n="settings:zotero.localTitle">Zotero 7 Local Import (Read-Only)</h3>
+                <p class="zotero-card-subtitle" data-i18n="settings:zotero.localSubtitle">Import collections, metadata, notes, and local PDFs directly from Zotero 7 on this computer without cloud storage limits.</p>
+              </div>
+            </div>
+
+            <div id="zotero-local-unavailable-banner" class="zotero-callout is-warning hidden" role="status" aria-live="polite" data-i18n="settings:zotero.localUnavailableRemote">
+              Zotero 7 Local API is only available on local desktop or loopback EasyPaper instances and is disabled in remote or Lab Mode environments.
+            </div>
+
+            <div id="zotero-local-controls" class="zotero-local-controls">
+              <div class="zotero-local-toolbar">
+                <button type="button" id="zotero-local-check-btn" class="btn btn-secondary" data-i18n="settings:zotero.localCheckBtn">Check local Zotero 7</button>
+                <label class="toggle-switch zotero-local-pdf-toggle">
+                  <input type="checkbox" id="zotero-local-fetch-pdfs" checked />
+                  <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
+                  <span class="toggle-switch-label" data-i18n="settings:zotero.localFetchPdfsLabel">Include local PDF attachments</span>
+                </label>
+              </div>
+
+              <p id="zotero-local-status" class="zotero-inline-status hidden" role="status" aria-live="polite"></p>
+
+              <div id="zotero-local-collections-wrap" class="zotero-local-collections-wrap hidden">
+                <div class="zotero-subsection-header">
+                  <strong data-i18n="settings:zotero.localCollectionsHeading">Select collections (leave none checked to import all)</strong>
+                  <div class="zotero-local-selection-actions">
+                    <button type="button" id="zotero-local-select-all-btn" class="btn btn-secondary zotero-compact-btn" data-i18n="settings:zotero.selectAllBtn">Select all</button>
+                    <button type="button" id="zotero-local-clear-selection-btn" class="btn btn-secondary zotero-compact-btn" data-i18n="settings:zotero.clearSelectionBtn">Clear</button>
+                  </div>
+                </div>
+                <div id="zotero-local-collections-list" class="zotero-groups-list"></div>
+              </div>
+
+              <div class="form-actions zotero-form-actions">
+                <button type="button" id="zotero-local-import-btn" class="btn btn-primary" disabled data-i18n="settings:zotero.localImportAllBtn">Import from Zotero 7</button>
+              </div>
+
+              <div id="zotero-local-import-summary" class="zotero-sync-summary hidden" role="status" aria-live="polite"></div>
+            </div>
+          </section>
+        </div>
       </div>
 
       <div id="tab-data-system" class="tab-pane" role="tabpanel" aria-labelledby="settings-nav-data-system">
@@ -1624,7 +2100,7 @@
                 <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="update-dev-comment-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                 <span class="update-dev-comment-label" data-i18n="common:update.developerComment">Developer note</span>
               </div>
-              <p id="system-update-dev-comment-text" class="update-dev-comment-text"></p>
+              <div id="system-update-dev-comment-text" class="update-dev-comment-text"></div>
             </div>
             <div class="settings-update-actions">
               <button type="button" id="system-update-check-btn" class="btn btn-secondary settings-update-btn">
@@ -1663,7 +2139,7 @@
                 <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="update-dev-comment-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                 <span class="update-dev-comment-label" data-i18n="common:update.developerComment">Developer note</span>
               </div>
-              <p id="tauri-update-dev-comment-text" class="update-dev-comment-text"></p>
+              <div id="tauri-update-dev-comment-text" class="update-dev-comment-text"></div>
             </div>
             <div class="settings-update-actions">
               <button type="button" id="tauri-update-check-btn" class="btn btn-secondary settings-update-btn">
@@ -1682,6 +2158,28 @@
     </div>
   </div>
 
+
+  <!-- Zotero 충돌 해결 모달 -->
+  <div id="zotero-conflict-modal" class="modal-overlay zotero-conflict-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="zotero-conflict-modal-title">
+    <div class="modal-content zotero-conflict-dialog">
+      <div class="modal-header">
+        <div class="zotero-conflict-header-title">
+          <h2 id="zotero-conflict-modal-title" data-i18n="settings:zotero.conflicts.modalTitle">Zotero Sync Conflicts</h2>
+          <span id="zotero-conflict-count-badge" class="zotero-conflicts-count">0</span>
+        </div>
+        <button type="button" id="zotero-conflict-close-btn" class="close-btn" aria-label="Close" data-i18n-aria-label="onboarding:close">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="zotero-conflict-body">
+        <p class="zotero-conflict-lead" data-i18n="settings:zotero.conflicts.modalLead">Review changes made in both EasyPaper and Zotero since your last sync and choose which version to keep.</p>
+        <div id="zotero-conflict-list" class="zotero-conflict-list"></div>
+      </div>
+      <div class="zotero-conflict-footer">
+        <button type="button" id="zotero-conflict-done-btn" class="btn btn-secondary" data-i18n="settings:zotero.conflicts.closeBtn">Close</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 업로드 큐 팝업 -->
   <div id="upload-popup" class="upload-popup hidden" role="region" aria-labelledby="upload-popup-title">
@@ -1738,8 +2236,13 @@
         </button>
       </div>
 
-      <div id="primer-loading" class="primer-loading">
-        <div class="spinner"></div>
+      <div id="primer-loading" class="primer-loading" role="status">
+        <span class="skel" style="width:56%;height:22px;margin-bottom:14px"></span>
+        <span class="skel" style="width:100%"></span>
+        <span class="skel" style="width:94%"></span>
+        <span class="skel" style="width:97%"></span>
+        <span class="skel" style="width:88%"></span>
+        <span class="skel" style="width:62%"></span>
         <p>읽기 전 브리핑을 준비하고 있어요…</p>
       </div>
 
@@ -1766,6 +2269,7 @@
         </div>
 
         <div class="primer-tab-panels">
+          <div id="primer-visual" class="brief-visual"></div>
           <div id="primer-adaptive-sections" class="primer-adaptive-sections hidden"></div>
           <div class="primer-tab-panel active" data-panel="overview">
             <div id="primer-hook-section" class="primer-hook-section hidden">

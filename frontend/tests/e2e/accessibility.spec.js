@@ -109,7 +109,7 @@ test("메뉴와 개요를 키보드로 열고 Escape로 원래 트리거에 복�
   await menuButton.focus()
   await menuButton.press("Enter")
   await expect(menuButton).toHaveAttribute("aria-expanded", "true")
-  await expect(activeReader(page).locator("#viewer-read-toggle-btn")).toBeFocused()
+  await expect(activeReader(page).locator("#viewer-reading-mode-btn")).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(menuButton).toBeFocused()
   await expect(menuButton).toHaveAttribute("aria-expanded", "false")

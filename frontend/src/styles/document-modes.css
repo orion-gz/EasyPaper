@@ -38,6 +38,7 @@ body.sidebar-collapsed .workspace-mode-switch-compact { display: grid; width: ma
 body[data-workspace-mode="general"] [data-page="graph"],
 body[data-workspace-mode="general"] [data-page="whiteboard"],
 body[data-workspace-mode="general"] [data-page="paper2code"],
+body[data-workspace-mode="general"] [data-page="writing"],
 body[data-workspace-mode="general"] #lib-compare-toggle-btn,
 body[data-workspace-mode="general"] #lib-select-compare-btn { display: none !important; }
 

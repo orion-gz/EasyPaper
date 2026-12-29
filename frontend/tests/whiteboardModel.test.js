@@ -10,6 +10,7 @@ import {
   addPaperToState,
   serializeBoardForAi,
   alignItemsInState,
+  deleteGroupInState,
   buildBoardOutline,
   buildConnectorGeometry,
   clampPageGap,
@@ -517,4 +518,34 @@ test('serializeBoardForAi takes the papers behind figures and snippets', () => {
   s.items.f1 = { id: 'f1', type: 'figure', docId: 'p9', caption: 'Fig 1', x: 0, y: 0, w: 10, h: 10 }
   s.items.s1 = { id: 's1', type: 'snippet', sourceDocId: 'p8', text: 'quote', x: 0, y: 0, w: 10, h: 10 }
   assert.deepEqual(serializeBoardForAi(s, new Set(['f1', 's1'])).docIds, ['p9', 'p8'])
+})
+
+test('serializeBoardForAi leaves out a removed paper with every item taken from it', () => {
+  const s = createEmptyBoardState()
+  addPaperToState(s, { id: 'p1', metadata: { title: 'Paper One' }, total_pages: 1 })
+  addPaperToState(s, { id: 'p2', metadata: { title: 'Paper Two' }, total_pages: 1 })
+  const box = { x: 0, y: 0, w: 10, h: 10 }
+  s.items.n1 = { id: 'n1', type: 'sticky', text: 'key idea', ...box }
+  s.items.f2 = { id: 'f2', type: 'figure', docId: 'p2', caption: 'Secret figure', ...box }
+  s.items.m2 = { id: 'm2', type: 'markdown', sourceDocId: 'p2', title: 'Secret note', content: 'secret', ...box }
+  s.connectors.c1 = { id: 'c1', label: 'secret link', from: { targetType: 'item', targetId: 'n1' }, to: { targetType: 'item', targetId: 'f2' } }
+  const excluded = new Set(['p2'])
+  assert.deepEqual(serializeBoardForAi(s, null, { excluded }), { text: 'Paper: Paper One\nSticky: key idea', docIds: ['p1'] })
+  assert.deepEqual(serializeBoardForAi(s, new Set(['n1', 'm2']), { excluded }), { text: 'Sticky: key idea', docIds: [] })
+  assert.deepEqual(serializeBoardForAi(s).docIds, ['p1', 'p2'])
+})
+
+test('locked items stay put when aligning and survive deleting their paper group', () => {
+  const state = createEmptyBoardState()
+  const page = (id, x, extra) => { state.items[id] = { id, type: 'page', groupId: 'g1', x, y: 0, w: 100, h: 100, ...extra } }
+  state.groups.g1 = { id: 'g1' }
+  page('a', 0); page('b', 200); page('kept', 400, { locked: true })
+
+  alignItemsInState(state, ['a', 'b', 'kept'], 'left')
+  assert.deepEqual(['a', 'b', 'kept'].map(id => state.items[id].x), [0, 0, 400])
+
+  deleteGroupInState(state, 'g1')
+  assert.deepEqual(Object.keys(state.items), ['kept'])
+  assert.equal(state.items.kept.groupId, null)
+  assert.equal(state.groups.g1, undefined)
 })

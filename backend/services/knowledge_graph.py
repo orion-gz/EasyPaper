@@ -265,6 +265,33 @@ def _select_similar_concept_candidates(new_name: str, existing_names: List[str],
     return [cand for _, cand in scored[:limit]]
 
 
+def sync_forward_citations(doc_id: str, pages: list, username: str) -> None:
+    """doc_id의 참고문헌 중 라이브러리에 있는 논문을 인용 엣지로 저장하고, 더는 근거가 없는 엣지는 지운다.
+    LLM 호출 없음."""
+    from services.db import db_delete_paper_edge, db_get_paper_edges_for_docs, db_list_documents, db_upsert_paper_edge
+    from services.primer import _match_library_references
+    from services.reference_parser import classify_citation_relation, extract_citation_context, parse_references
+
+    parsed = parse_references(pages)
+    if not parsed.entries:
+        return
+    matches = _match_library_references(parsed.entries, doc_id, username)
+    cited = {m["doc_id"] for m in matches}
+    for edge in db_get_paper_edges_for_docs([d["id"] for d in db_list_documents(username)]):
+        if edge["doc_id_a"] == doc_id and edge["edge_type"] == "citation" and edge["doc_id_b"] not in cited:
+            db_delete_paper_edge(doc_id, edge["doc_id_b"], "citation")
+    for m in matches:
+        context = extract_citation_context(pages, m["ref_num"], style=parsed.style)
+        detail: Dict[str, Any] = {
+            "ref_num": m["ref_num"],
+            "match_method": m.get("match_method", "title"),
+            "relation": classify_citation_relation(context),
+        }
+        if context:
+            detail["context"] = context
+        db_upsert_paper_edge(doc_id, m["doc_id"], "citation", detail)
+
+
 def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username: str) -> None:
     """새 논문(doc_id)의 정방향 인용(doc_id -> 기존 논문)뿐 아니라,
     기존 라이브러리 논문들의 캐시된 참고문헌에서 doc_id를 인용한 역방향
@@ -272,15 +299,13 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
     문맥과 관계 유형(extends/contrasts/baseline/background)을 함께 저장한다."""
     from services.reference_parser import (
         classify_citation_relation,
-        extract_arxiv_id,
         extract_citation_context,
-        extract_doi,
         extract_paper_identifiers,
         extract_reference_fingerprints,
-        extract_reference_list,
+        load_reference_list,
     )
-    from services.primer import _LIBRARY_MATCH_THRESHOLD, _match_library_references, _normalize_words
-    from services.db import db_upsert_paper_edge
+    from services.primer import _normalize_words, match_reference
+    from services.db import db_list_documents, db_upsert_paper_edge
     from services.library import get_pdf_path, patch_document_metadata
     from services.cache import get_cached_pages
 
@@ -297,22 +322,9 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
         patch_document_metadata(doc_id, meta_patch)
 
     # 1. Forward citations: doc_id -> existing library papers
-    reference_map = extract_reference_list(pages)
-    if reference_map:
-        matches = _match_library_references(reference_map, doc_id, username)
-        for m in matches:
-            context = extract_citation_context(pages, m["ref_num"])
-            relation = classify_citation_relation(context)
-            detail: Dict[str, Any] = {
-                "ref_num": m["ref_num"],
-                "match_method": m.get("match_method", "title"),
-                "relation": relation,
-            }
-            if context:
-                detail["context"] = context
-            db_upsert_paper_edge(doc_id, m["doc_id"], "citation", detail)
+    sync_forward_citations(doc_id, pages, username)
 
-    # 2. Reverse citations: existing library papers -> doc_id (uses cached pages only, zero re-parse cost)
+    # 2. Reverse citations: existing library papers -> doc_id (stored lists, or cached pages the first time)
     target_title = meta.get("title") or doc.get("filename", "")
     target_words = _normalize_words(target_title)
     target_doi = (clean_ids.get("doi") or "").lower() or None
@@ -320,43 +332,30 @@ def _sync_bidirectional_citations(doc_id: str, pages: list, doc: dict, username:
     if len(target_words) < 2 and not target_doi and not target_arxiv:
         return
 
-    for other in _list_research_documents(username):
+    for other in db_list_documents(username, document_mode="research"):
         other_id = other["id"]
         if other_id == doc_id:
             continue
         other_pdf = get_pdf_path(other_id)
         if not other_pdf:
             continue
-        other_pages = get_cached_pages(other_id, other_pdf)
-        if not other_pages:
-            continue
-        other_refs = extract_reference_list(other_pages)
+        other_refs = load_reference_list(other, cached_only=True)
         if not other_refs:
             continue
-        for ref_num, ref_text in other_refs.items():
-            ref_doi = extract_doi(ref_text)
-            ref_arxiv = extract_arxiv_id(ref_text)
-            match_method = None
-            if target_doi and ref_doi and target_doi == ref_doi:
-                match_method = "doi"
-            elif target_arxiv and ref_arxiv and target_arxiv == ref_arxiv:
-                match_method = "arxiv"
-            elif len(target_words) >= 2:
-                ref_words = _normalize_words(ref_text)
-                if ref_words and len(target_words & ref_words) / len(target_words) >= _LIBRARY_MATCH_THRESHOLD:
-                    match_method = "title"
-            if match_method:
-                context = extract_citation_context(other_pages, ref_num)
-                relation = classify_citation_relation(context)
-                detail = {
-                    "ref_num": ref_num,
-                    "match_method": match_method,
-                    "relation": relation,
-                }
-                if context:
-                    detail["context"] = context
-                db_upsert_paper_edge(other_id, doc_id, "citation", detail)
-                break
+        found = [(match, ref_num) for ref_num, ref_text in other_refs["references"].items()
+                 if (match := match_reference(ref_text, target_words, target_doi, target_arxiv))]
+        if found:
+            (_, match_method), ref_num = max(found, key=lambda item: item[0][0])
+            context = extract_citation_context(
+                get_cached_pages(other_id, other_pdf) or [], ref_num, style=other_refs["style"])
+            detail = {
+                "ref_num": ref_num,
+                "match_method": match_method,
+                "relation": classify_citation_relation(context),
+            }
+            if context:
+                detail["context"] = context
+            db_upsert_paper_edge(other_id, doc_id, "citation", detail)
 
 
 def _tokenize_for_similarity(text: str) -> List[str]:
@@ -1120,7 +1119,7 @@ async def sync_document_for_graph(doc_id: str, pages: list, doc_title: str) -> N
             pass  # 유사 개념 탐색 실패는 조용히 무시한다 - 부가 정보일 뿐
 
     try:
-        _sync_bidirectional_citations(doc_id, pages, doc, username)
+        await asyncio.to_thread(_sync_bidirectional_citations, doc_id, pages, doc, username)
     except Exception:
         pass  # 참고문헌 파싱/매칭 실패는 조용히 무시한다 (primer.py와 동일한 철학)
 
@@ -1395,12 +1394,9 @@ def _queue_figure_nodes(doc_ids: List[str], nodes: list, edges: list) -> None:
     재생성되면 바뀔 수 있음 - 인용 매칭처럼 완벽하지 않아도 되는 수준으로
     받아들인다). 라벨이 없는(캡션 매칭 실패) 사각형은 사용자에게 의미가
     없으므로 노드로 만들지 않는다."""
-    from services.library import get_document, get_pdf_path
+    from services.library import get_pdf_path
     from services.cache import get_cached_images
     for doc_id in doc_ids:
-        doc = get_document(doc_id)
-        if not doc:
-            continue
         pdf_path = get_pdf_path(doc_id)
         if not pdf_path:
             continue
@@ -1457,8 +1453,11 @@ async def get_graph_data(username: str) -> dict:
         db_list_folders,
     )
 
+    from services.reference_ranking import merge_rankings_into_edges, stored_rankings
+
     docs = _list_research_documents(username)
     doc_ids = [d["id"] for d in docs]
+    rankings = stored_rankings(docs, username)
 
     raw_folders = db_list_folders(username) or []
     folders_by_id = {
@@ -1509,6 +1508,8 @@ async def get_graph_data(username: str) -> dict:
             "recent_memos": [],
             "graph_synced_at": meta.get("graph_synced_at"),
             "is_synced": bool(meta.get("graph_synced_at")),
+            "has_reference_ranking": doc_id in rankings,
+            "target_lang": doc.get("preferred_target_language"),
         }
         nodes.append(paper_node)
         paper_node_by_doc[doc_id] = paper_node
@@ -1555,6 +1556,7 @@ async def get_graph_data(username: str) -> dict:
             if e.get("created_at"):
                 edge_payload["created_at"] = e["created_at"]
         edges.append(edge_payload)
+    merge_rankings_into_edges(edges, rankings)
 
     # 개념 노드/엣지 (+ 질문 연결 수)
     from services.db import db_get_concepts_for_docs, db_get_question_count_for_concepts, db_get_concept_edges_for_concepts
@@ -1824,10 +1826,10 @@ async def resync_graph_documents(username: str, doc_id: Optional[str] = None) ->
         did = d["id"]
         pdf_path = get_pdf_path(did)
         if pdf_path:
-            cached = get_cached_pages(did, pdf_path)
+            cached = await asyncio.to_thread(get_cached_pages, did, pdf_path)
             if cached:
                 try:
-                    _sync_bidirectional_citations(did, cached, d, username)
+                    await asyncio.to_thread(_sync_bidirectional_citations, did, cached, d, username)
                 except Exception:
                     pass
 
@@ -2175,18 +2177,20 @@ async def get_activity_timeline(username: str, document_mode: Optional[str] = No
     return events
 
 
-def _reading_recommendations_cache_key(username: str) -> str:
-    return f"reading_recommendations:{username}:research"
+def _reading_recommendations_cache_key(username: str, target_lang: str = "en") -> str:
+    return f"reading_recommendations:{username}:{target_lang}"
 
 
-def _read_reading_recommendations_cache(username: str) -> Optional[List[dict]]:
+def _read_reading_recommendations_cache(username: str, target_lang: Optional[str] = None) -> Optional[List[dict]]:
     """캐시에 유효한(READING_RECOMMENDATIONS_CACHE_DAYS 이내) 추천 결과가 있으면
     그대로 반환하고, 없거나 만료/손상됐으면 None을 반환한다 - 새로 생성하지는
     않는다(get_reading_recommendations와 get_cached_reading_recommendations가
     공유하는 순수 조회 로직)."""
     from services.db import db_get_meta
+    from services.languages import resolve_output_language
 
-    cached_raw = db_get_meta(_reading_recommendations_cache_key(username))
+    resolved_lang = resolve_output_language(scope="workspace", requested=target_lang, username=username)
+    cached_raw = db_get_meta(_reading_recommendations_cache_key(username, resolved_lang))
     if not cached_raw:
         return None
     try:
@@ -2200,16 +2204,16 @@ def _read_reading_recommendations_cache(username: str) -> Optional[List[dict]]:
     return None
 
 
-async def get_cached_reading_recommendations(username: str) -> Optional[List[dict]]:
+async def get_cached_reading_recommendations(username: str, target_lang: Optional[str] = None) -> Optional[List[dict]]:
     """대시보드 진입 시 호출하는 가벼운 버전 - 유효한 캐시가 있으면 그대로
     반환하고, 없으면 LLM+OpenAlex를 호출해 새로 생성하지 않고 None을 반환한다
     (무거운 재계산 없이 캐시 유무만 확인). 이전에는 캐시가 있어도 사용자가
     "추천 받기" 버튼을 다시 눌러야만 보였는데, 대시보드 로드 시 이 함수로
     미리 조회해 캐시가 있으면 버튼 없이 바로 보여주기 위한 용도다."""
-    return _read_reading_recommendations_cache(username)
+    return _read_reading_recommendations_cache(username, target_lang=target_lang)
 
 
-async def get_reading_recommendations(username: str, force: bool = False) -> List[dict]:
+async def get_reading_recommendations(username: str, force: bool = False, target_lang: Optional[str] = None) -> List[dict]:
     """읽은 논문들을 근거로 다음에 읽으면 좋을 논문을 추천한다. Primer 기능의
     기존 OpenAlex 검증 로직(_is_plausible_match, resolve_reference)을 그대로
     재사용해 LLM 환각(존재하지 않는 논문을 추천)을 걸러낸다 - 1차의
@@ -2223,13 +2227,18 @@ async def get_reading_recommendations(username: str, force: bool = False) -> Lis
     한 번씩은 새로 갱신되게 한다. force=True면 유효한 캐시가 있어도 무시하고
     새로 생성한다(대시보드의 "다시 받기" 버튼이 사용하는 경로).
     """
+    from services.languages import resolve_output_language
+
+    resolved_lang = resolve_output_language(scope="workspace", requested=target_lang, username=username)
     if not force:
-        cached = _read_reading_recommendations_cache(username)
+        cached = _read_reading_recommendations_cache(username, target_lang=resolved_lang)
         if cached is not None:
             return cached
 
     from services.db import db_set_meta
-    docs = _list_research_documents(username)
+    from services.processing_policy import has_local_only
+    # The suggested titles are checked on OpenAlex, so local-only papers never seed them.
+    docs = [d for d in _list_research_documents(username) if not has_local_only([d])]
     if len(docs) < 2:
         return []  # 근거가 너무 적으면 추천하지 않는다
 
@@ -2240,7 +2249,7 @@ async def get_reading_recommendations(username: str, force: bool = False) -> Lis
     from services.primer import _normalize_words, _is_plausible_match
     from services.reference_linker import resolve_reference
 
-    raw = await generate_reading_recommendations(titles, categories)
+    raw = await generate_reading_recommendations(titles, categories, target_lang=resolved_lang)
     exclude_word_sets = [w for w in (_normalize_words(t) for t in titles) if w]
 
     semaphore = asyncio.Semaphore(OPENALEX_RECOMMENDATION_CONCURRENCY)
@@ -2263,7 +2272,7 @@ async def get_reading_recommendations(username: str, force: bool = False) -> Lis
     resolved_results = await asyncio.gather(*(resolve_recommendation(r) for r in raw))
     results = [result for result in resolved_results if result is not None]
 
-    db_set_meta(_reading_recommendations_cache_key(username), json.dumps({
+    db_set_meta(_reading_recommendations_cache_key(username, resolved_lang), json.dumps({
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "recommendations": results,
     }, ensure_ascii=False))
@@ -2564,7 +2573,7 @@ async def get_concept_paper_matrix(username: str, concept_limit: int = 12, paper
         meta = doc.get("metadata") or {}
         papers.append({
             "doc_id": doc_id,
-            "title": meta.get("title") or doc.get("filename") or "제목 없음",
+            "title": meta.get("title") or doc.get("filename") or "Untitled",
             "category": (meta.get("categories") or [None])[0],
         })
 
@@ -2616,12 +2625,36 @@ async def get_concept_paper_matrix(username: str, concept_limit: int = 12, paper
     return matrix
 
 
-async def get_knowledge_gaps(username: str) -> List[dict]:
+_KNOWLEDGE_GAP_TEMPLATES = {
+    "ko": {
+        "low_question_concept": "'{name}' 관련 질문이 거의 없습니다.",
+        "no_notes_paper": "'{title}' 논문을 읽었지만 메모가 없습니다.",
+    },
+    "en": {
+        "low_question_concept": "Few or no questions about '{name}'.",
+        "no_notes_paper": "You read '{title}', but have no notes yet.",
+    },
+    "ja": {
+        "low_question_concept": "「{name}」に関する質問がほとんどありません。",
+        "no_notes_paper": "「{title}」を読みましたが、まだメモがありません。",
+    },
+    "zh-Hans": {
+        "low_question_concept": "关于「{name}」的提问很少。",
+        "no_notes_paper": "您已阅读「{title}」，但还没有笔记。",
+    },
+}
+
+
+async def get_knowledge_gaps(username: str, ui_locale: Optional[str] = None) -> List[dict]:
     """두 종류의 격차를 순수 규칙 기반(LLM 불필요)으로 감지한다:
     1. 논문 여러 편에 등장하는 개념인데 관련 질문이 하나도 없음
     2. 읽음 표시된 논문인데 메모가 하나도 없음
     각각 상위 5개까지만 반환해 너무 많은 항목으로 압도하지 않는다."""
     from services.db import db_get_memo_counts_for_docs
+    from services.languages import resolve_output_language
+
+    locale = resolve_output_language(scope="ui", requested=ui_locale, username=username)
+    templates = _KNOWLEDGE_GAP_TEMPLATES.get(locale) or _KNOWLEDGE_GAP_TEMPLATES["en"]
 
     docs = _list_research_documents(username)
     doc_ids = [d["id"] for d in docs]
@@ -2631,7 +2664,9 @@ async def get_knowledge_gaps(username: str) -> List[dict]:
         {
             "type": "low_question_concept",
             "concept_id": c["concept_id"],
-            "message": f"'{c['name']}' 관련 질문이 거의 없습니다.",
+            "message_code": "low_question_concept",
+            "params": {"name": c["name"]},
+            "message": templates["low_question_concept"].format(name=c["name"]),
         }
         for c in heatmap if c["paper_count"] >= 2 and c["question_count"] == 0
     ][:5]
@@ -2643,17 +2678,19 @@ async def get_knowledge_gaps(username: str) -> List[dict]:
         if not meta.get("read"):
             continue
         if memo_counts.get(doc["id"], 0) == 0:
-            title = meta.get("title") or doc["filename"]
+            title = meta.get("title") or doc["filename"] or "Untitled"
             paper_gaps.append({
                 "type": "no_notes_paper",
                 "doc_id": doc["id"],
-                "message": f"'{title}' 논문을 읽었지만 메모가 없습니다.",
+                "message_code": "no_notes_paper",
+                "params": {"title": title},
+                "message": templates["no_notes_paper"].format(title=title),
             })
     return concept_gaps + paper_gaps[:5]
 
 
-def _ai_insights_cache_key(username: str) -> str:
-    return f"ai_insights:{username}:research"
+def _ai_insights_cache_key(username: str, target_lang: str = "en") -> str:
+    return f"ai_insights:{username}:research:{target_lang}"
 
 
 def _resolve_ai_insight_title(doc: dict) -> str:
@@ -2696,10 +2733,14 @@ def _resolve_ai_insight_title(doc: dict) -> str:
             doc["metadata"] = updated_metadata
             return extracted_title
 
-    return title or filename or "제목 없음"
+    return title or filename or "Untitled"
 
 
-async def get_ai_insights(username: str) -> List[dict]:
+async def get_ai_insights(
+    username: str,
+    target_lang: Optional[str] = None,
+    ui_locale: Optional[str] = None,
+) -> List[dict]:
     """대시보드 "AI 인사이트" 카드의 내용을 생성한다. 예전에는 get_knowledge_gaps의
     규칙 기반 격차 문구를 그대로 노출했지만, 그건 매번 같은 두 패턴("질문이
     없습니다"/"메모가 없습니다")만 반복해 내용이 다양하지 않았다. 여기서는 실제
@@ -2714,12 +2755,16 @@ async def get_ai_insights(username: str) -> List[dict]:
     분석할 활동이 전혀 없음 등) 기존 규칙 기반 지식 격차 감지로 조용히 대체해
     카드가 비지 않게 한다."""
     from services.db import db_get_meta, db_set_meta
+    from services.languages import resolve_output_language
+
+    resolved_lang = resolve_output_language(scope="workspace", requested=target_lang, username=username)
+    resolved_ui_locale = resolve_output_language(scope="ui", requested=ui_locale, username=username)
 
     docs = _list_research_documents(username)
     titles_by_doc = {d["id"]: _resolve_ai_insight_title(d) for d in docs}
     title_signature = [[doc_id, title] for doc_id, title in sorted(titles_by_doc.items())]
 
-    cache_key = _ai_insights_cache_key(username)
+    cache_key = _ai_insights_cache_key(username, resolved_lang)
     cached_raw = db_get_meta(cache_key)
     if cached_raw:
         try:
@@ -2734,7 +2779,7 @@ async def get_ai_insights(username: str) -> List[dict]:
         except Exception:
             pass  # 캐시가 손상됐으면 무시하고 새로 생성
 
-    rule_based_gaps = await get_knowledge_gaps(username)
+    rule_based_gaps = await get_knowledge_gaps(username, ui_locale=resolved_ui_locale)
     if not docs:
         return rule_based_gaps
 
@@ -2786,14 +2831,24 @@ async def get_ai_insights(username: str) -> List[dict]:
     }
 
     from services.llm_client import generate_dashboard_insights
-    insights = await generate_dashboard_insights({
-        "stats": stats,
-        "notes": notes,
-        "questions": questions,
-        "concepts": concepts,
-        "categories": categories,
-        "gap_hints": [g["message"] for g in rule_based_gaps],
-    })
+    en_gap_templates = _KNOWLEDGE_GAP_TEMPLATES["en"]
+    gap_hints = [
+        en_gap_templates[g["message_code"]].format(**g["params"])
+        if g.get("message_code") in en_gap_templates and isinstance(g.get("params"), dict)
+        else g["message"]
+        for g in rule_based_gaps
+    ]
+    insights = await generate_dashboard_insights(
+        {
+            "stats": stats,
+            "notes": notes,
+            "questions": questions,
+            "concepts": concepts,
+            "categories": categories,
+            "gap_hints": gap_hints,
+        },
+        target_lang=resolved_lang,
+    )
 
     if not insights:
         insights = rule_based_gaps  # LLM 실패/빈 응답 시 규칙 기반으로 폴백
@@ -2806,14 +2861,28 @@ async def get_ai_insights(username: str) -> List[dict]:
     return insights
 
 
+_insight_tasks: Dict[str, "asyncio.Task[List[dict]]"] = {}
+
+
+async def get_shared_ai_insights(username: str) -> List[dict]:
+    """진행 중인 생성이 있으면 새 LLM 호출을 시작하지 않고 그 결과를 함께 기다린다.
+    인사이트 카드는 대시보드가 이미 보이는 상태에서 따로 로딩되므로, 생성이 끝나기
+    전에 사용자가 다른 화면에 다녀오는 일이 흔하다."""
+    task = _insight_tasks.get(username)
+    if task is None:
+        task = asyncio.create_task(get_ai_insights(username))
+        _insight_tasks[username] = task
+        task.add_done_callback(lambda _: _insight_tasks.pop(username, None))
+    return await asyncio.shield(task)  # 요청 하나가 끊겨도 생성은 계속되어 캐시에 남는다.
+
+
 async def get_dashboard_summary(username: str) -> dict:
     """지식 그래프 탭의 "대시보드" 뷰에 필요한 데이터를 한 번에 모은다.
-    새 집계 로직 없이 get_concept_heatmap/get_ai_insights/
-    get_activity_timeline을 조합할 뿐이다."""
+    새 집계 로직 없이 get_concept_heatmap/get_activity_timeline을 조합할 뿐이다.
+    AI 인사이트는 LLM을 기다릴 수 있어 여기 넣지 않는다(get_shared_ai_insights)."""
     docs = _list_research_documents(username)  # 이미 created_at DESC 정렬됨
 
     heatmap = await get_concept_heatmap(username)
-    insights = await get_ai_insights(username)
     timeline = await get_activity_timeline(username, document_mode="research")
 
     recent_questions = [e for e in timeline if e["type"] == "question"][:10]
@@ -2842,7 +2911,6 @@ async def get_dashboard_summary(username: str) -> dict:
     return {
         "stats": stats,
         "heatmap": heatmap[:10],
-        "insights": insights,
         "recent_questions": recent_questions,
         "recent_notes": recent_notes,
         "recent_papers": recent_papers,

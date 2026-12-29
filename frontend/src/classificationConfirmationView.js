@@ -6,7 +6,7 @@ export function classificationModalMarkup() {
       <p class="classification-reason" id="classification-confirmation-reason"></p>
       <div class="classification-options document-type-options" role="radiogroup" aria-describedby="classification-confirmation-reason"></div>
     </div>
-    <div class="custom-confirm-modal-footer"><button type="button" class="custom-confirm-btn confirm-btn primary-btn" disabled></button></div>
+    <div class="custom-confirm-modal-footer"><button type="button" class="custom-confirm-btn cancel-btn"></button><button type="button" class="custom-confirm-btn confirm-btn primary-btn" disabled></button></div>
   </div>`
 }
 

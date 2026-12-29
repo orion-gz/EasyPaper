@@ -7,6 +7,7 @@
  */
 
 import { icon } from '../icons.js'
+import { skeletonLines } from '../statusState.js'
 import { t } from '../i18n.js'
 import { renderMemoMarkdownHtml } from '../memoMarkdown.js'
 import { enqueuePdfPageRender } from './whiteboardPdfPool.js'
@@ -94,7 +95,7 @@ export function openQuickLookModal({
       signal,
     })
 
-    transEl.innerHTML = `<div class="wb-translation-loading">${escapeHtml(t('whiteboard:page.loadingTranslation'))}</div>`
+    transEl.innerHTML = skeletonLines(t('whiteboard:page.loadingTranslation'), ['100%', '92%', '97%', '86%', '94%', '58%'])
     try {
       const text = await Promise.resolve(onLoadTranslation?.(docId, pageToLoad))
       if (signal.aborted || !transEl.isConnected) return

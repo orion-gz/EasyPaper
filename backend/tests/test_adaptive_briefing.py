@@ -7,6 +7,7 @@ from services.briefing_policy import (
     SECTION_POLICIES,
     briefing_quality_issues,
     build_chapter_guided_excerpts,
+    clean_page_refs,
     normalize_briefing,
     section_policy,
     select_briefing_excerpts,
@@ -234,3 +235,98 @@ async def test_academic_book_generation_reuses_real_pdf_toc(isolated_dirs, tmp_p
     assert [chapter["title"] for chapter in captured["chapters"]] == ["Foundations", "Transport"]
     assert "Foundations (pages 1-2)" in captured["source_text"]
     assert "Transport (pages 3-4)" in captured["source_text"]
+
+
+# ── papers: whole body, page references, reading path and review questions ──
+
+RESEARCH_TYPES = ("research_paper", "review_survey", "thesis", "preprint", "academic_report")
+
+
+@pytest.mark.parametrize("document_type", RESEARCH_TYPES)
+def test_a_short_paper_is_read_whole_with_page_markers(monkeypatch, document_type):
+    monkeypatch.setattr("config.get_analysis_provider", lambda: "claude")
+    pages = [{"page_num": page, "text": f"body of page {page} " + "x" * 3000} for page in range(1, 11)]
+    text, policy, sampled = select_briefing_excerpts(pages, document_type)
+    assert policy == "short" and len(text) > 30_000
+    assert all(f"--- Page {page} ---\nbody of page {page} " in text for page in range(1, 11))
+    assert sampled == list(range(1, 11))
+
+
+def test_a_small_local_model_gets_a_smaller_source(monkeypatch):
+    monkeypatch.setattr("config.get_analysis_provider", lambda: "ollama")
+    text, _, _ = select_briefing_excerpts(_pages(30), "research_paper")
+    assert len(text) <= 16_000
+
+
+def test_a_korean_paper_fits_the_command_line_of_antigravity(monkeypatch):
+    pages = [{"page_num": page, "text": "한글 논문 본문 " * 700} for page in range(1, 21)]
+    monkeypatch.setattr("config.get_analysis_provider", lambda: "antigravity")
+    text, _, _ = select_briefing_excerpts(pages, "research_paper")
+    assert 60_000 < len(text.encode()) <= 75_000
+    monkeypatch.setattr("config.get_analysis_provider", lambda: "claude")
+    assert len(select_briefing_excerpts(pages, "research_paper")[0]) > 59_000
+
+
+@pytest.mark.parametrize("written, shown", [
+    ("빠르다 [p.4].", "빠르다 [p.4]."),
+    ("빠르다 (p. 4)", "빠르다 [p.4]"),
+    ("빠르다 [p. 4, 7]", "빠르다 [p.4][p.7]"),
+    ("빠르다 [p.4, p.99]", "빠르다 [p.4]"),
+    ("빠르다 [pp. 4–6]", "빠르다 [pp.4-6]"),
+    ("빠르다 [pp.4-99].", "빠르다."),
+    ("빠르다 [p.99].", "빠르다."),
+    ("유의하다 (p < 0.05), (p. 0.05), (P1)", "유의하다 (p < 0.05), (p. 0.05), (P1)"),
+])
+def test_page_references_get_one_form_and_only_name_pages_that_were_read(written, shown):
+    assert clean_page_refs(written, {4, 5, 6, 7}) == shown
+
+
+def test_references_are_cleaned_in_every_section_but_never_reach_the_headline_or_questions():
+    value = normalize_briefing({
+        "headline": "빠른 렌더링 [p.1]", "suggested_questions": ["왜 빠른가? (p. 2)"],
+        "sections": [
+            {"id": "research_question", "content": "느리다 (p. 1). 비싸다 [p.9]."},
+            {"id": "experiment_flow", "items": [{"hypothesis": "h [p.2]", "method": "m", "result": "r [p.9]"}]},
+            {"id": "limitations", "items": ["메모리 [p. 2]"]},
+            {"id": "reading_path", "items": [
+                {"title": "그림 1", "pages": "2", "focus": "구조"}, {"title": "부록", "pages": "9", "focus": "세부"}]},
+            {"id": "review", "items": [{"question": "무엇이 새로운가?", "answer": "타일 [p.2]"}]},
+        ],
+    }, "research", "research_paper", "short", {1, 2})
+    assert value["headline"] == "빠른 렌더링" and value["suggested_questions"] == ["왜 빠른가?"]
+    question, flow, limits, path, review = value["sections"]
+    assert question["content"] == "느리다 [p.1]. 비싸다."
+    assert flow["items"] == [{"hypothesis": "h [p.2]", "method": "m", "result": "r"}]
+    assert limits["items"] == ["메모리 [p.2]"]
+    assert path["items"] == [{"title": "그림 1", "pages": "2", "focus": "구조"}, {"title": "부록", "focus": "세부"}]
+    assert review["kind"] == "quiz" and review["items"][0]["answer"] == "타일 [p.2]"
+
+
+def test_guides_do_not_replace_the_content_the_quality_gate_asks_for():
+    value = normalize_briefing({"headline": "A complete headline", "sections": [
+        {"id": "research_question", "content": "Why?"},
+        {"id": "reading_path", "items": [{"title": "Figure 1", "focus": "structure"}]},
+        {"id": "review", "items": [{"question": "Q", "answer": "A"}]},
+    ]}, "research", "research_paper", "short")
+    assert any("at least 2" in issue for issue in briefing_quality_issues(value, "research_paper"))
+
+
+@pytest.mark.asyncio
+async def test_the_paper_prompt_fixes_field_names_and_only_accepts_pages_it_sent(monkeypatch):
+    from services.adaptive_briefing import generate_adaptive_briefing
+    prompts = []
+
+    async def fake_llm(prompt, **_kwargs):
+        prompts.append(prompt)
+        return [{"headline": "Fast radiance fields", "sections": [
+            {"id": "research_question", "content": "Slow [p.1][p.3]"}, {"id": "limitations", "items": ["Memory"]}]}]
+
+    monkeypatch.setattr("services.llm_client._llm_json_array_with_retry", fake_llm)
+    result = await generate_adaptive_briefing(
+        "Paper", "--- Page 1 ---\nIntro\n\n--- Page 2 ---\nMethod", "research", "research_paper", "short")
+    assert result["sections"][0]["content"] == "Slow [p.1]"
+    for required in ("[p.4]", '"hypothesis"', '"ref"', "reading_path", '"answer"'):
+        assert required in prompts[0]
+    with pytest.raises(RuntimeError):  # the fake answer is a paper, only the prompt matters here
+        await generate_adaptive_briefing("Manual", "source", "general", "other", "short")
+    assert "reading_path: three" not in prompts[1] and "review: three" not in prompts[1]

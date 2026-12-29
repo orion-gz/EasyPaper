@@ -1,4 +1,5 @@
-import { errorMessage } from './i18n.js'
+import { errorMessage, t } from './i18n.js'
+import { memoryEnabled } from './memorySettings.js'
 import { translationError } from './translationFeedback.js'
 
 const API_BASE = '/api'
@@ -8,7 +9,14 @@ async function apiError(response, fallback = '') {
   const err = new Error(errorMessage(payload, fallback))
   err.status = response.status
   err.code = payload?.detail?.code || payload?.code
+  err.params = payload?.detail?.params || payload?.params
   return err
+}
+
+// The server itself could not be reached (or went away mid-answer), unlike an error it reported.
+function serverUnreachable(error) {
+  if (error.name !== 'AbortError') error.code = 'network'
+  throw error
 }
 
 export async function getLanguagesAPI() {
@@ -29,6 +37,21 @@ export async function saveLanguageSettingsAPI(payload) {
   })
   if (!res.ok) throw new Error(errorMessage(await res.json().catch(() => ({})),
     "Language settings save failed"))
+  return res.json()
+}
+
+export async function getGlossaryAPI(targetLanguage) {
+  const res = await fetch(`${API_BASE}/settings/glossary?target_language=${encodeURIComponent(targetLanguage)}`, { cache: "no-store" })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+export async function saveGlossaryAPI(targetLanguage, terms, base) {
+  const res = await fetch(`${API_BASE}/settings/glossary`, {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target_language: targetLanguage, terms, base }),
+  })
+  if (!res.ok) throw await apiError(res, t('settings:glossary.saveFailed'))
   return res.json()
 }
 
@@ -165,8 +188,8 @@ export async function uploadPDF(file, options, onProgress) {
   const formData = new FormData()
   formData.append('file', file)
 
-  const { targetLang, sourceLang = "auto", style, ignoreMath, ignoreTable, ignoreRefs, translationMode, keywordMode, summaryMode, documentMode, documentType, classificationMethod = 'manual' } = options
-  const query = `?target_lang=${encodeURIComponent(targetLang)}&source_lang=${encodeURIComponent(sourceLang)}&style=${style}&ignore_math=${ignoreMath}&ignore_table=${ignoreTable}&ignore_refs=${ignoreRefs}&translation_mode=${encodeURIComponent(translationMode || 'auto')}&keyword_mode=${encodeURIComponent(keywordMode || 'manual')}&summary_mode=${encodeURIComponent(summaryMode || 'manual')}`
+  const { targetLang, sourceLang = "auto", style, ignoreMath, ignoreTable, ignoreRefs, translationMode, keywordMode, summaryMode, figureExplanationMode, documentMode, documentType, classificationMethod = 'manual' } = options
+  const query = `?target_lang=${encodeURIComponent(targetLang)}&source_lang=${encodeURIComponent(sourceLang)}&style=${style}&ignore_math=${ignoreMath}&ignore_table=${ignoreTable}&ignore_refs=${ignoreRefs}&translation_mode=${encodeURIComponent(translationMode || 'auto')}&keyword_mode=${encodeURIComponent(keywordMode || 'manual')}&summary_mode=${encodeURIComponent(summaryMode || 'manual')}&figure_explanation_mode=${encodeURIComponent(figureExplanationMode || 'manual')}`
   const classificationQuery = "&document_mode=" + encodeURIComponent(documentMode || "research") + "&document_type=" + encodeURIComponent(documentType || "research_paper") + "&classification_method=" + encodeURIComponent(classificationMethod)
   const uploadId = crypto.randomUUID()
 
@@ -242,7 +265,7 @@ export async function getTranslationStatus(sessionId) {
  * @param {string} sessionId
  * @param {number} pageNum
  * @param {object} options - {targetLang, style, ignoreMath, ignoreTable, ignoreRefs}
- * @param {function} onToken - 토큰이 수신될 때마다 호출
+ * @param {function} onToken - 토큰이 수신될 때마다 호출 (text, cached, restart). restart면 앞서 받은 글을 모두 대신한다
  * @param {function} onDone - 완료 시 호출 (cached, sentences)
  * @param {function} onError - 오류 시 호출
  * @returns {function} abort - 번역 중단 함수
@@ -286,7 +309,7 @@ export function streamTranslation(sessionId, pageNum, options, onToken, onDone, 
               return
             }
             if (data.content) {
-              onToken(data.content, data.cached || false)
+              onToken(data.content, data.cached || false, data.restart || false)
             }
             if (data.done) {
               onDone(data.cached || false, data.sentences || [], data.warnings || [])
@@ -675,8 +698,92 @@ export async function deleteModelAPI(modelName) {
  *   provider가 캡처 영역을 직접 보고 답한다.
  * @returns {function} abort - 중단 함수
  */
+async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEvent, onRetryOriginal }) {
+  let completed = false
+  let failed = false
+  const contentType = res.headers?.get?.('content-type') || ''
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+
+  if (!contentType.includes('text/event-stream')) {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      const token = decoder.decode(value, { stream: true })
+      if (token && typeof onToken === 'function') onToken(token)
+    }
+    if (!completed && !failed) {
+      completed = true
+      if (typeof onDone === 'function') onDone()
+    }
+    return { retryOriginal: false, failed }
+  }
+
+  let retryOriginal = false
+  let buffer = ''
+  const dispatchEvent = (eventName, payload) => {
+    if (typeof onEvent === 'function') onEvent(eventName, payload)
+    if (eventName === 'answer') {
+      if (payload?.delta && typeof onToken === 'function') onToken(payload.delta)
+    } else if (eventName === 'error') {
+      failed = true
+      if (typeof onError === 'function') {
+        onError(Object.assign(new Error(payload?.message || 'Chat stream failed'),
+          { code: payload?.code, params: payload?.params, detail: payload?.message }))
+      }
+    } else if (eventName === 'done' && payload?.retry_original) {
+      retryOriginal = true
+      if (typeof onRetryOriginal === 'function') onRetryOriginal()
+    } else if (eventName === 'done' && !completed) {
+      completed = true
+      if (!failed && !payload?.failed && typeof onDone === 'function') onDone(payload)
+    }
+  }
+  const consume = () => {
+    let boundary
+    while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+      const frame = buffer.slice(0, boundary).replace(/\r/g, '')
+      buffer = buffer.slice(boundary + 2)
+      if (!frame.trim()) continue
+      let eventName = 'message'
+      const dataLines = []
+      frame.split('\n').forEach(line => {
+        if (line.startsWith('event:')) eventName = line.slice(6).trim()
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
+      })
+      if (!dataLines.length) continue
+      const rawData = dataLines.join('\n')
+      if (rawData === '[DONE]') {
+        if (!completed) {
+          completed = true
+          if (!failed && typeof onDone === 'function') onDone()
+        }
+        continue
+      }
+      try {
+        dispatchEvent(eventName, JSON.parse(rawData))
+      } catch {
+        // Ignore malformed non-JSON SSE sentinel frames
+      }
+    }
+  }
+
+  while (true) {
+    const { value, done } = await reader.read().catch(serverUnreachable)
+    if (done) break
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+    consume()
+  }
+  buffer += decoder.decode().replace(/\r\n/g, '\n')
+  consume()
+  // Every answer ends with `done`; without it the connection was lost partway.
+  if (!retryOriginal && !completed && !failed) serverUnreachable(new Error('The answer stream ended early.'))
+  return { retryOriginal, failed }
+}
+
 export function streamChatAPI(sessionId, messages, onToken, onDone, onError, imageBase64, context = {}, onEvent = null) {
-  return streamEvents('/chat/stream', {
+  const requestedSkills = context?.requestedSkills ?? context?.requested_skills
+  return streamChat('/chat/stream', {
     session_id: sessionId,
     messages,
     image_base64: imageBase64 || undefined,
@@ -684,8 +791,14 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
     selected_text: context.selectedText || undefined,
     screen_context: context.screenContext || undefined,
     verify_evidence: Boolean(context.verifyEvidence),
+    enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
+    enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
+    ui_action: context.uiAction || undefined,
+    requested_skills: Array.isArray(requestedSkills) && requestedSkills.length ? requestedSkills : undefined,
+    visual_format: context.visualFormat || undefined,
     conversation_id: context.conversationId || undefined,
     new_conversation: context.newConversation ? true : undefined,
+    regenerate_message_id: context.regenerateId || undefined,
   }, { onToken, onDone, onError, onEvent })
 }
 
@@ -700,71 +813,15 @@ export function streamEvents(path, body, { onToken, onDone, onError, onEvent = n
   const requestBody = JSON.stringify(body)
 
   const runRequest = async () => {
-    let retryOriginal = false
     try {
       const res = await fetch(API_BASE + path, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody,
         signal: controller.signal,
-      })
+      }).catch(serverUnreachable)
       if (!res.ok) { failed = true; onError(await apiError(res)); return }
-      const contentType = res.headers?.get?.('content-type') || ''
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      if (!contentType.includes('text/event-stream')) {
-        while (true) {
-          const { value, done } = await reader.read()
-          if (done) break
-          const token = decoder.decode(value, { stream: true })
-          if (token) onToken(token)
-        }
-        if (!completed && !failed) { completed = true; onDone() }
-        return
-      }
-
-      let buffer = ''
-      const dispatchEvent = (eventName, payload) => {
-        if (typeof onEvent === 'function') onEvent(eventName, payload)
-        if (eventName === 'answer') {
-          if (payload?.delta) onToken(payload.delta)
-        } else if (eventName === 'error') {
-          failed = true
-          onError(new Error(payload?.message || 'Chat stream failed'))
-        } else if (eventName === 'done' && payload?.retry_original) {
-          retryOriginal = true
-        } else if (eventName === 'done' && !completed) {
-          completed = true
-          if (!failed && !payload?.failed) onDone(payload)
-        }
-      }
-      const consume = () => {
-        let boundary
-        while ((boundary = buffer.indexOf('\n\n')) !== -1) {
-          const frame = buffer.slice(0, boundary).replace(/\r/g, '')
-          buffer = buffer.slice(boundary + 2)
-          if (!frame.trim()) continue
-          let eventName = 'message'
-          const dataLines = []
-          frame.split('\n').forEach(line => {
-            if (line.startsWith('event:')) eventName = line.slice(6).trim()
-            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
-          })
-          if (!dataLines.length) continue
-          dispatchEvent(eventName, JSON.parse(dataLines.join('\n')))
-        }
-      }
-      while (true) {
-        const { value, done } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
-        consume()
-      }
-      buffer += decoder.decode().replace(/\r\n/g, '\n')
-      consume()
-      if (retryOriginal && !failed && !controller.signal.aborted) {
+      const outcome = await _consumeChatStreamResponse(res, { onToken, onDone, onError, onEvent })
+      if (outcome.retryOriginal && !outcome.failed && !controller.signal.aborted) {
         await runRequest()
-      } else if (!completed && !failed) {
-        completed = true
-        onDone()
       }
     } catch (error) {
       if (error.name !== 'AbortError' && !failed) { failed = true; onError(error) }
@@ -773,6 +830,18 @@ export function streamEvents(path, body, { onToken, onDone, onError, onEvent = n
 
   runRequest()
   return () => controller.abort()
+}
+
+/** An AI chat's stream. Its request says whether the model may look up other chats and results. */
+export function streamChat(path, body, handlers) {
+  return streamEvents(path, { ...body, use_memory: memoryEnabled() }, handlers)
+}
+
+/** { counts }: how much of each kind the AI chats can look up. */
+export async function getMemoryAPI() {
+  const res = await fetch(`${API_BASE}/memory`, { cache: "no-store" })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
 }
 
 /**
@@ -858,16 +927,24 @@ export const setChatPinOrderAPI = ({ conversations = [], papers = [] }) => sendC
 
 /** 여러 논문 비교 대화 스트림. body: {doc_ids, messages, conversation_id?, new_conversation?} */
 export function streamCompareChatAPI(body, handlers) {
-  return streamEvents('/chat/compare/stream', body, handlers)
+  return streamChat('/chat/compare/stream', body, handlers)
 }
 
 /** Research Graph·화이트보드 대화 스트림. body: {kind, board_id?, node_*, related_doc_ids, graph_context, messages, ...} */
 export function streamGraphChatAPI(body, handlers) {
-  return streamEvents('/chat/graph/stream', body, handlers)
+  return streamChat('/chat/graph/stream', body, handlers)
 }
 
 export function streamPageChatAPI(body, handlers) {
-  return streamEvents('/chat/page/stream', body, handlers)
+  return streamChat('/chat/page/stream', body, handlers)
+}
+
+/** Fetch user-invocable skill metadata from GET /api/skills. */
+export async function fetchSkillsAPI() {
+  const res = await fetch(`${API_BASE}/skills`, { cache: 'no-store' })
+  if (!res.ok) throw await apiError(res)
+  const data = await res.json()
+  return Array.isArray(data?.skills) ? data.skills : []
 }
 
 /**
@@ -945,11 +1022,18 @@ export async function getPostUpdateNoticeAPI(locale = '') {
 }
 
 /**
- * 업데이트 다이얼로그 하단에 표시할 원격 한줄 개발자 코멘트를 조회합니다.
+ * 업데이트 다이얼로그 하단에 표시할 원격 버전별 개발자 코멘트를 조회합니다.
  */
-export async function getUpdateDeveloperCommentAPI(locale = '') {
+export async function getUpdateDeveloperCommentAPI(locale = '', { fromVersion = '', toVersion = '' } = {}) {
   const headers = locale ? { 'Accept-Language': locale } : undefined
-  const res = await fetch(`${API_BASE}/settings/update-developer-comment`, { cache: 'no-store', headers })
+  const params = new URLSearchParams()
+  if (fromVersion) params.set('from_version', String(fromVersion))
+  if (toVersion) params.set('to_version', String(toVersion))
+  const qs = params.toString()
+  const url = qs
+    ? `${API_BASE}/settings/update-developer-comment?${qs}`
+    : `${API_BASE}/settings/update-developer-comment`
+  const res = await fetch(url, { cache: 'no-store', headers })
   if (!res.ok) throw await apiError(res)
   return res.json()
 }
@@ -1121,6 +1205,7 @@ export async function importURL(url, options, onProgress) {
     translation_mode: options.translationMode || 'auto',
     keyword_mode: options.keywordMode || 'manual',
     summary_mode: options.summaryMode || 'manual',
+    figure_explanation_mode: options.figureExplanationMode || 'manual',
     document_mode: options.documentMode || 'research',
     document_type: options.documentType || 'research_paper',
     classification_method: options.classificationMethod || 'manual',

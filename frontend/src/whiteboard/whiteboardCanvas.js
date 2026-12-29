@@ -6,6 +6,7 @@
  */
 
 import { icon } from '../icons.js'
+import { skeletonLines } from '../statusState.js'
 import { t } from '../i18n.js'
 import { renderMemoMarkdownHtml } from '../memoMarkdown.js'
 import {
@@ -604,6 +605,21 @@ export function createWhiteboardCanvas({
     }
   }
 
+  // An image export also needs the pages and snippets that were never on screen.
+  async function renderPagesForExport(itemIds = null) {
+    await Promise.all(Object.values(getState().items || {}).map(async item => {
+      if (itemIds && !itemIds.has(item.id)) return
+      const cardEl = itemsLayer.querySelector(`[data-item-id="${CSS.escape(item.id)}"]`)
+      const canvasEl = cardEl?.querySelector('canvas.wb-page-canvas, canvas.wb-snippet-canvas')
+      if (!canvasEl || cardEl.classList.contains('has-rendered-pdf')) return
+      const pageNum = item.type === 'stack' ? (item.pages?.[item.activeIndex || 0] ?? item.pages?.[0]) : item.pageNum
+      const ok = item.type === 'snippet'
+        ? await renderPdfSnippetToCanvas({ docId: item.docId, pageNum, cropRect: item.cropRect || { nx: 0, ny: 0, nw: 1, nh: 1 }, canvas: canvasEl })
+        : await enqueuePdfPageRender({ docId: item.docId, pageNum, canvas: canvasEl, worldWidth: item.w, zoom: 1 })
+      if (ok) cardEl.classList.add('has-rendered-pdf')
+    }))
+  }
+
   // ── Render Layers ─────────────────────────────────────────────────────────
 
   function renderFrames() {
@@ -791,7 +807,7 @@ export function createWhiteboardCanvas({
         : `<div class="wb-translation-empty">${escapeHtml(t('whiteboard:page.noTranslation'))}</div>`
       return
     }
-    bodyEl.innerHTML = `<div class="wb-translation-loading">${escapeHtml(t('whiteboard:page.loadingTranslation'))}</div>`
+    bodyEl.innerHTML = skeletonLines(t('whiteboard:page.loadingTranslation'), ['100%', '92%', '97%', '86%', '94%', '58%'])
     Promise.resolve(onLoadPageTranslation?.(item.docId, pageNum)).then(text => {
       translationCache.set(cacheKey, text || null)
       if (!bodyEl.isConnected) return
@@ -1390,6 +1406,13 @@ export function createWhiteboardCanvas({
     scheduleMinimapDraw()
   }
 
+  /** Redraws one card, leaving the others (and a cursor in them) alone. */
+  function refreshItem(item) {
+    const state = getState()
+    if (state.items[item.id] !== item) return
+    itemsLayer.querySelector(`.wb-item[data-item-id="${CSS.escape(item.id)}"]`)?.replaceWith(buildItemElement(item, state))
+  }
+
   function renderConnectors() {
     const state = getState()
     connectorsGroup.replaceChildren()
@@ -1525,17 +1548,22 @@ export function createWhiteboardCanvas({
     const input = fo.querySelector('input')
     input.focus()
     input.select()
-    const commit = () => {
-      conn.label = input.value.trim()
+    let done = false
+    const finish = save => {
+      if (done) return
+      done = true
+      const label = input.value.trim()
+      const changed = save && label !== (conn.label || '')
+      if (changed) conn.label = label
       renderConnectors()
-      onMutate?.({ recordHistory: true })
+      if (changed) onMutate?.({ recordHistory: true })
     }
     input.addEventListener('pointerdown', e => e.stopPropagation())
-    input.addEventListener('blur', commit)
+    input.addEventListener('blur', () => finish(true))
     input.addEventListener('keydown', e => {
       e.stopPropagation()
-      if (e.key === 'Enter') input.blur()
-      if (e.key === 'Escape') renderConnectors()
+      if (e.key === 'Enter') finish(true)
+      if (e.key === 'Escape') finish(false)
     })
   }
 
@@ -1769,7 +1797,8 @@ export function createWhiteboardCanvas({
       renderItems()
       highlightTimer = setTimeout(() => {
         highlightedTargetId = null
-        renderItems()
+        // Not renderItems(): rebuilding the cards would drop the cursor of someone already typing.
+        itemsLayer.querySelectorAll('.is-search-flash').forEach(el => el.classList.remove('is-search-flash'))
       }, 1500)
     }
   }
@@ -2895,11 +2924,13 @@ export function createWhiteboardCanvas({
     worldElement: worldEl,
     renderAll,
     renderItems,
+    refreshItem,
     renderFrames,
     renderConnectors,
     renderWorldInk,
     applyViewportTransform,
     renderVisiblePdfPages,
+    renderPagesForExport,
     scheduleMinimapDraw,
     getSelection: () => ({
       itemIds: new Set(selection.itemIds),

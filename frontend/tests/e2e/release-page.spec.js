@@ -7,6 +7,7 @@ import { test, expect } from '@playwright/test'
 const SITE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../website')
 const SITE = 'https://site.test/EasyPaper/'
 const API = 'https://api.github.com/repos/orion-gz/EasyPaper/releases/latest'
+const REPO_API = 'https://api.github.com/repos/orion-gz/EasyPaper'
 const FALLBACK = 'https://github.com/orion-gz/EasyPaper/releases/latest'
 const RELEASE = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/release-latest.json'), 'utf8'))
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -20,8 +21,14 @@ const UA = {
   linuxArm: 'Mozilla/5.0 (X11; Linux aarch64; rv:128.0) Gecko/20100101 Firefox/128.0',
 }
 
-async function serveSite(page, { release = RELEASE, status = 200 } = {}) {
-  const hits = { api: 0 }
+async function serveSite(page, { release = RELEASE, status = 200, stars = 1234, starsStatus = 200 } = {}) {
+  const hits = { api: 0, repo: 0 }
+  // Keep test runs out of the site's analytics.
+  await page.route('https://www.googletagmanager.com/**', route => route.abort())
+  await page.route(REPO_API, route => {
+    hits.repo += 1
+    return route.fulfill({ status: starsStatus, contentType: 'application/json', body: JSON.stringify(starsStatus === 200 ? { stargazers_count: stars } : { message: 'API rate limit exceeded' }) })
+  })
   await page.route(`${SITE}**`, route => {
     const relative = decodeURIComponent(new URL(route.request().url()).pathname.slice('/EasyPaper/'.length)) || 'index.html'
     const file = path.join(SITE_DIR, relative)
@@ -89,6 +96,27 @@ test.describe('linux', () => {
     await expect(primary(page)).toHaveAttribute('href', /_amd64\.deb$/)
     expect(hits.api).toBe(1)
   })
+})
+
+test('the nav shows the star count and links to the repo to star it', async ({ page }) => {
+  const hits = await serveSite(page)
+  await page.goto(SITE)
+  const star = page.locator('[data-star]')
+  await expect(star).toHaveAttribute('href', 'https://github.com/orion-gz/EasyPaper')
+  await expect(star).toHaveAttribute('aria-label', /star/i)
+  await expect(star.locator('[data-star-count]')).toHaveText('1.2K')
+  await page.reload()
+  await expect(star.locator('[data-star-count]')).toHaveText('1.2K')
+  expect(hits.repo).toBe(1)
+})
+
+test('the star link still works when the count cannot load', async ({ page }) => {
+  await serveSite(page, { starsStatus: 403 })
+  await page.goto(SITE)
+  await page.waitForLoadState('networkidle')
+  const star = page.locator('[data-star]')
+  await expect(star).toBeVisible()
+  await expect(star.locator('[data-star-count]')).toBeHidden()
 })
 
 test.describe('linux on arm', () => {
@@ -172,13 +200,13 @@ test.describe('demos', () => {
     await tab.click()
     await expect(tab).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/annotate-ko-light\.mp4$/)
-    await expect(page.locator('[role="tab"][data-scene="chat"]')).toHaveAttribute('aria-selected', 'false')
+    await expect(page.locator('[role="tab"][data-scene="a2ui"]')).toHaveAttribute('aria-selected', 'false')
   })
   test('the feature explorer opens on a clip the hero does not show', async ({ page }) => {
     await serveSite(page)
     await page.goto(SITE)
     await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-ko-light\.mp4$/)
-    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/chat-ko-light\.mp4$/)
+    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/a2ui-ko-light\.mp4$/)
     await expect(page.locator('[role="tab"][data-scene="viewer"]')).toHaveCount(0)
   })
   test('tabs answer the arrow keys of their orientation', async ({ page }) => {
@@ -186,10 +214,10 @@ test.describe('demos', () => {
     await page.goto(SITE)
     await page.locator('[role="tab"][aria-selected="true"]').focus()
     await page.keyboard.press('ArrowDown')
-    await expect(page.locator('[role="tab"][data-scene="annotate"]')).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('[role="tab"][data-scene="annotate"]')).toBeFocused()
+    await expect(page.locator('[role="tab"][data-scene="brief"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('[role="tab"][data-scene="brief"]')).toBeFocused()
     await page.keyboard.press('ArrowUp')
-    await expect(page.locator('[role="tab"][data-scene="chat"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('[role="tab"][data-scene="a2ui"]')).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('[role="tablist"]')).toHaveAttribute('aria-orientation', 'vertical')
     await page.setViewportSize({ width: 800, height: 900 })
     await expect(page.locator('[role="tablist"]')).toHaveAttribute('aria-orientation', 'horizontal')
@@ -204,7 +232,7 @@ test.describe('demos', () => {
   test('a clip that cannot load still shows its poster', async ({ page }) => {
     await serveSite(page)
     await page.goto(SITE)
-    await page.locator('[role="tab"][data-scene="chat"]').click()
+    await page.locator('[role="tab"][data-scene="a2ui"]').click()
     await expect.poll(() => page.locator('#feature-video').evaluate(node => getComputedStyle(node).opacity)).toBe('1')
   })
   test('providers list the four CLIs', async ({ page }) => {
@@ -234,7 +262,7 @@ test.describe('dark demos', () => {
     await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-ko-dark\.mp4$/)
     await page.locator('[data-locale-switch] button[data-locale="en"]').click()
     await expect(page.locator('#hero-video')).toHaveAttribute('src', /media\/viewer-en-dark\.mp4$/)
-    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/chat-en-dark\.mp4$/)
+    await expect(page.locator('#feature-video')).toHaveAttribute('src', /media\/a2ui-en-dark\.mp4$/)
   })
 })
 
@@ -271,6 +299,14 @@ test.describe('reduced motion', () => {
     expect(await video.evaluate(node => node.paused)).toBe(true)
     await expect(page.locator('.video-play').first()).toBeVisible()
   })
+})
+
+test('every scene has a clip and a poster per language and theme', () => {
+  const html = fs.readFileSync(path.join(SITE_DIR, 'index.html'), 'utf8')
+  const scenes = new Set([...html.matchAll(/data-scene="(\w+)"/g)].map(match => match[1]))
+  expect(scenes.size).toBe(11)
+  const expected = [...scenes].flatMap(scene => ['ko', 'en'].flatMap(locale => ['light', 'dark'].flatMap(theme => ['mp4', 'jpg'].map(type => `${scene}-${locale}-${theme}.${type}`))))
+  expect(fs.readdirSync(path.join(SITE_DIR, 'media')).sort()).toEqual(expected.sort())
 })
 
 test('local URLs are relative', () => {

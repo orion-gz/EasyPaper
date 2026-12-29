@@ -86,6 +86,25 @@ def test_whiteboard_crud_versioning_and_duplicate(test_client, isolated_dirs):
     assert test_client.get(f"/api/whiteboards/{board_id}").status_code == 404
 
 
+def test_moving_the_view_is_not_an_edit(test_client):
+    board = test_client.post("/api/whiteboards", json={"title": "Board"}).json()
+
+    moved = test_client.patch(f"/api/whiteboards/{board['id']}", json={"viewport": {"x": 5, "y": 6, "zoom": 2}}).json()
+    assert moved["viewport"] == {"x": 5.0, "y": 6.0, "zoom": 2.0}
+    assert (moved["version"], moved["updated_at"]) == (board["version"], board["updated_at"])
+
+    # Another window that loaded the board earlier can still save its edit.
+    edited = test_client.patch(f"/api/whiteboards/{board['id']}", json={"title": "Edited", "expected_version": 1})
+    assert edited.status_code == 200
+    assert edited.json()["viewport"]["zoom"] == 2.0
+
+
+def test_whiteboard_with_an_unreadable_schema_version_still_saves(test_client):
+    created = test_client.post("/api/whiteboards", json={"title": "Board", "state": {"schemaVersion": "v2"}})
+    assert created.status_code == 200
+    assert created.json()["state"]["schemaVersion"] == 1
+
+
 def test_whiteboard_ownership_isolation(test_client, isolated_dirs):
     db = isolated_dirs["db"]
     _ensure_user(db, "otheruser")

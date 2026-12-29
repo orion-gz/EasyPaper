@@ -5,6 +5,9 @@ import { buildCodeChatRequestPayload, createPaper2CodeAdapter, formatQuoteChipLa
 import { createDocumentAdapter } from '../src/aiPanel/documentAdapter.js'
 import { createGraphAdapter } from '../src/aiPanel/graphAdapter.js'
 import { PAGE_KINDS, createPageAdapter } from '../src/aiPanel/pageAdapter.js'
+import { createCompareAdapter } from '../src/aiPanel/compareAdapter.js'
+import { createWhiteboardAdapter } from '../src/aiPanel/whiteboardAdapter.js'
+import { createEmptyBoardState, addPaperToState } from '../src/whiteboard/whiteboardModel.js'
 
 test('buildCodeChatRequestPayload includes live target, quoted lines, and model/effort', () => {
   const payload = buildCodeChatRequestPayload({
@@ -127,6 +130,16 @@ test('page adapter: one target per page kind and workspace mode', () => {
   assert.equal(adapter.targetOf({ kind: 'page', target: 'library' }).id, 'general')
 })
 
+test('page adapter: a citation opens its own document at the quote', () => {
+  const opened = []
+  const adapter = createPageAdapter({ kind: 'library', mode: () => 'research', label: () => '', context: () => null, navigate: hash => opened.push(hash) })
+  adapter.onCitation({}, { dataset: { pageCitation: '7' } })
+  adapter.onCitation({}, { dataset: { docId: 'doc/1', pageCitation: '7', evidenceQuote: 'q'.repeat(900) } })
+  assert.equal(opened.length, 1)
+  const params = new URLSearchParams(opened[0].split('?')[1])
+  assert.deepEqual([params.get('id'), params.get('page'), params.get('quote').length, params.get('occurrence')], ['doc/1', '7', 300, '1'])
+})
+
 test('page adapter: live state only for the mode on screen', () => {
   const live = { selectedDocIds: ['a'], visibleDocIds: ['a', 'b'] }
   const adapter = createPageAdapter({ kind: 'library', mode: () => 'research', label: () => '', context: () => live })
@@ -146,4 +159,86 @@ test('page adapter keeps selected/visible ids within the server caps', async () 
     assert.equal(body.selected_doc_ids.length, 500)
     assert.equal(body.visible_doc_ids.length, 5000)
   } finally { globalThis.fetch = realFetch }
+})
+
+test('compare docs drop removed papers but the request keeps the full set', async () => {
+  const adapter = createCompareAdapter({ docTitle: id => `Title ${id}` })
+  const target = { kind: 'compare', id: 'a,b,c' }
+  assert.deepEqual(adapter.docs(target, { excluded: new Set(['b']) }), [{ id: 'a', title: 'Title a' }, { id: 'c', title: 'Title c' }])
+  let body
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (_url, init) => { body = JSON.parse(init.body); return { ok: false, status: 500, json: async () => ({}), text: async () => '' } }
+  try {
+    await adapter.stream({ target, messages: [], context: { excludedDocIds: ['b'] }, onError() {} })
+    assert.deepEqual([body.doc_ids, body.excluded_doc_ids], [['a', 'b', 'c'], ['b']])
+  } finally { globalThis.fetch = realFetch }
+})
+
+test('whiteboard docs take titles from the board, and the last paper always stays', () => {
+  const state = createEmptyBoardState()
+  addPaperToState(state, { id: 'p1', metadata: { title: 'Paper One' }, total_pages: 1 })
+  state.items.f1 = { id: 'f1', type: 'figure', docId: 'p2', caption: 'Loose figure', x: 0, y: 0, w: 10, h: 10 }
+  const adapter = createWhiteboardAdapter({ board: () => ({ boardId: 'wb', state, itemIds: null, scope: 'board', count: 2 }), docTitle: id => `Loaded ${id}` })
+  const target = { kind: 'whiteboard', id: 'wb' }
+  assert.deepEqual(adapter.docs(target), [{ id: 'p1', title: 'Paper One' }, { id: 'p2', title: 'Loaded p2' }])
+  const context = adapter.getContext(target, { excluded: new Set(['p2']) })
+  assert.deepEqual([context.docIds, context.text], [['p1'], 'Paper: Paper One'])
+  assert.deepEqual(adapter.docs(target, { excluded: new Set(['p1', 'p2']) }).map(doc => doc.id), ['p1', 'p2'])
+})
+
+test('a graph node without its own paper sends neither its label nor its text', () => {
+  const live = {
+    nodeId: 'note:p1:n1', nodeType: 'note', nodeLabel: 'Secret note', graphContext: 'Focused Note: secret', primaryDocId: 'p1', relatedDocIds: ['p2'],
+    papers: [{ id: 'p1', title: 'Paper One' }, { id: 'p2', title: 'Paper Two' }], paperCount: 2,
+  }
+  const adapter = createGraphAdapter({ graph: () => ({ isMounted: () => true, getAiContext: () => live }) })
+  const context = adapter.getContext({ kind: 'graph', id: 'graph' }, { excluded: new Set(['p1']) })
+  assert.doesNotMatch(JSON.stringify(context), /secret|p1/i)
+  assert.deepEqual(context.relatedDocIds, ['p2'])
+})
+
+test('documentAdapter, compareAdapter, and graphAdapter forward requested_skills and visual_format when set and omit them otherwise', async () => {
+  const calls = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url, body: JSON.parse(init.body) })
+    return new Response('event: done\ndata: {}\n\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+  }
+  try {
+    const docAdapter = createDocumentAdapter({ tabs: { documentRuntime: () => null }, loadDocument: async () => ({}) })
+    const cmpAdapter = createCompareAdapter({ docTitle: id => id })
+    const graphAdapter = createGraphAdapter({ graph: () => ({ isMounted: () => false }) })
+
+    const run = (adapter, target, context) => new Promise((resolve, reject) => adapter.stream({
+      target,
+      messages: [{ role: 'user', content: 'draw' }],
+      context,
+      onToken() {},
+      onDone: resolve,
+      onError: reject,
+    }))
+
+    await run(docAdapter, { kind: 'document', id: 'd1' }, { requestedSkills: ['a2ui'], visualFormat: 'sandbox' })
+    await run(cmpAdapter, { kind: 'compare', id: 'd1,d2' }, { requestedSkills: ['a2ui'], visualFormat: 'sandbox' })
+    await run(graphAdapter, { kind: 'graph', id: 'graph' }, { requestedSkills: ['a2ui'], visualFormat: 'sandbox' })
+
+    assert.equal(calls[0].url, '/api/chat/stream')
+    assert.deepEqual(calls[0].body.requested_skills, ['a2ui'])
+    assert.equal(calls[1].url, '/api/chat/compare/stream')
+    assert.deepEqual(calls[1].body.requested_skills, ['a2ui'])
+    assert.equal(calls[2].url, '/api/chat/graph/stream')
+    assert.deepEqual(calls[2].body.requested_skills, ['a2ui'])
+    assert.deepEqual(calls.map(call => call.body.visual_format), ['sandbox', 'sandbox', 'sandbox'])
+
+    await run(docAdapter, { kind: 'document', id: 'd1' }, { requestedSkills: [] })
+    await run(cmpAdapter, { kind: 'compare', id: 'd1,d2' }, { requestedSkills: [] })
+    await run(graphAdapter, { kind: 'graph', id: 'graph' }, { requestedSkills: [] })
+
+    assert.equal(Object.hasOwn(calls[3].body, 'requested_skills'), false)
+    assert.equal(Object.hasOwn(calls[4].body, 'requested_skills'), false)
+    assert.equal(Object.hasOwn(calls[5].body, 'requested_skills'), false)
+    assert.ok(calls.slice(3).every(call => !Object.hasOwn(call.body, 'visual_format')))
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })

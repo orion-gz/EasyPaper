@@ -93,6 +93,15 @@ def _validate_peer(response: httpx.Response) -> None:
         raise WebImportError("blocked_address", "실제 연결 대상이 사설 네트워크 주소입니다.")
 
 
+def _has_article_text(html: str) -> bool:
+    """A public article may still carry a login box or a comment-form captcha; a wall has next to no text of its own."""
+    try:
+        text = BeautifulSoup(Document(html).summary(), "html.parser").get_text(" ", strip=True)
+    except Exception:
+        return False
+    return len(text) >= 800
+
+
 def fetch_url(url: str, client: httpx.Client | None = None) -> FetchResult:
     own_client = client is None
     client = client or httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False)
@@ -140,10 +149,11 @@ def fetch_url(url: str, client: httpx.Client | None = None) -> FetchResult:
                         if not is_html:
                             raise WebImportError("unsupported_content", "PDF 또는 HTML 문서만 가져올 수 있습니다.")
                         with open(temp_path, "rb") as saved:
-                            text_hint = saved.read(200000).decode(response.encoding or "utf-8", errors="ignore").lower()
-                        if any(marker in text_hint for marker in ("cf-chl-", "captcha", "enable javascript to continue")):
+                            html = saved.read().decode(response.encoding or "utf-8", errors="ignore")
+                        text_hint = html[:200000].lower()
+                        if any(marker in text_hint for marker in ("cf-chl-", "captcha", "enable javascript to continue")) and not _has_article_text(html):
                             raise WebImportError("challenge_page", "사이트의 봇 확인 페이지는 가져올 수 없습니다.")
-                        if any(marker in text_hint for marker in ('type="password"', "type='password'", "sign in to continue", "log in to continue")):
+                        if any(marker in text_hint for marker in ('type="password"', "type='password'", "sign in to continue", "log in to continue")) and not _has_article_text(html):
                             raise WebImportError("login_required", "로그인이 필요한 페이지는 가져올 수 없습니다.")
                         return FetchResult("web_article", str(response.url), content_type, dict(response.headers), temp_path=temp_path, encoding=response.encoding or "utf-8")
                     except Exception:

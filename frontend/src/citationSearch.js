@@ -1,6 +1,6 @@
 const QUOTED_TITLE_RE = /["“]([^"”]{8,300})["”]/
 const YEAR_RE = /\b(?:19|20)\d{2}[a-z]?\b/i
-const VENUE_RE = /\b(?:proceedings|conference|journal|transactions|workshop|symposium|arxiv|volume|vol\.?|issue|no\.?|pages?|pp\.?|publisher|press|doi)\b/i
+const VENUE_RE = /\b(?:proceedings|in advances|conference|journal|transactions|workshop|symposium|arxiv|volume|vol\.?|issue|no\.?|pages?|pp\.?|publisher|press|doi)\b/i
 
 function cleanTitleCandidate(value) {
   return (value || '')
@@ -9,6 +9,14 @@ function cleanTitleCandidate(value) {
     .replace(/^\s*[-–—,;:.]+|[-–—,;:.]+\s*$/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+const PERSON_RE = /^(?:\p{Lu}[\p{L}.'’-]*\s+(?:(?:van|von|der|den|de|di|da|del|la|le|el|al|bin|dos|ter)\s+)*){1,4}\p{Lu}[\p{L}.'’-]*$/u
+
+// "Jonas Gehring, Michael Auli, and Yann N": nothing but the full names of two or more people.
+function isAuthorList(part) {
+  const people = part.split(/,\s*(?:and\s+)?|\s+(?:and|&)\s+/).filter(Boolean)
+  return people.length >= 2 && people.every(person => PERSON_RE.test(person))
 }
 
 export function extractCitationTitle(citationText) {
@@ -28,12 +36,22 @@ export function extractCitationTitle(citationText) {
     .replace(/\s+/g, ' ')
     .trim()
 
+  const before = text
   text = text.replace(/^.*?\bet\s+al\.?(?:\s*[,;:])?\s*/i, '')
-  const apaYear = text.match(/^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.+)$/i)
+  // Without letters after the year the title comes before it: "Title. Nature 577, 706 (2020)."
+  const apaYear = text.match(/^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.*\p{L}.*)$/iu)
   if (apaYear) text = apaYear[1]
+  // "arXiv preprint" is not part of the title although it starts in lower case.
+  const parts = text.split(/\.\s+(?=[A-Z0-9“"]|arXiv\b)/)
+  if (text === before && isAuthorList(parts[0])) {
+    // The title follows the names. A surname cut off at an initial ("Yann N. Dauphin") is skipped.
+    let cutName = false
+    while (parts.length > 1 && (cutName || isAuthorList(parts[0]))) cutName = /\b[A-Z]$/.test(parts.shift())
+    const title = parts.find(part => /\p{L}/u.test(part.replace(YEAR_RE, '')))
+    if (title) return cleanTitleCandidate(title.replace(/\s*\b(?:19|20)\d{2}[a-z]?\b.*$/i, ''))
+  }
 
-  const candidates = text
-    .split(/\.\s+(?=[A-Z0-9“"])/)
+  const candidates = parts
     .map(cleanTitleCandidate)
     .filter(Boolean)
     .filter(part => !YEAR_RE.test(part) || part.replace(YEAR_RE, '').trim().split(/\s+/).length >= 3)
@@ -43,7 +61,8 @@ export function extractCitationTitle(citationText) {
       let score = Math.min(words.length, 18)
       if (words.length < 3) score -= 10
       if (VENUE_RE.test(part)) score -= 8
-      if (commaCount >= 3) score -= 6
+      // With this many commas it is a long list of full author names, not a title.
+      if (commaCount >= 3) score -= commaCount >= 7 ? 18 : 6
       if (/^(?:[A-Z]\.?\s*){1,3}[A-Z][a-z]+/.test(part)) score -= 4
       return { part, score }
     })

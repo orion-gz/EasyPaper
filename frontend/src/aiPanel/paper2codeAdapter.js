@@ -1,7 +1,7 @@
 // The `paper2code` target: the code generated for one paper. Each question carries the
 // concept (or full example) on screen; a code quote goes out as `quoted_code`, never
 // inside the question text.
-import { streamEvents } from '../api.js'
+import { streamChat } from '../api.js'
 import { t } from '../i18n.js'
 import { buildQuotedTextPayload } from './chatFormat.js'
 
@@ -81,6 +81,7 @@ export function createPaper2CodeAdapter({ page, composerTools = null, modelSelec
       const context = live(target)
       return { targetType: context?.targetType || 'concept', conceptId: context?.conceptId || null }
     },
+    docs: target => (target.label ? [{ id: target.id, title: target.label }] : []),
     totalPages: target => Number(live(target)?.totalPages) || 0,
     scopeLabel: target => live(target)?.scope || '',
     starterPrompt: () => t('paper2code:chat.starterVariables'),
@@ -97,9 +98,9 @@ export function createPaper2CodeAdapter({ page, composerTools = null, modelSelec
       params.set('occurrence', citation.dataset.evidenceOccurrence || '1')
       navigate(`#viewer?${params}`)
     },
-    stream({ target, conversationId, newConversation, messages, context, onToken, onDone, onError, onEvent }) {
+    stream({ target, conversationId, newConversation, regenerateId, messages, context, onToken, onDone, onError, onEvent }) {
       const question = messages.findLast(message => message.role === 'user')?.content || ''
-      return streamEvents(`/paper2code/${encodeURIComponent(target.id)}/chat/stream`, {
+      return streamChat(`/paper2code/${encodeURIComponent(target.id)}/chat/stream`, {
         ...buildCodeChatRequestPayload({
           question,
           targetType: context.targetType,
@@ -110,6 +111,7 @@ export function createPaper2CodeAdapter({ page, composerTools = null, modelSelec
         }),
         conversation_id: conversationId || undefined,
         new_conversation: newConversation || undefined,
+        regenerate_message_id: regenerateId || undefined,
       }, { onToken, onDone, onError, onEvent })
     },
   }

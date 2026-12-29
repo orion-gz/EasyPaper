@@ -45,3 +45,40 @@ def test_detect_sections_truncates_to_char_limits():
     pages = [_page(1, long_intro)]
     sections = detect_sections(pages)
     assert len(sections["intro_related"]) <= 4000
+
+
+def test_words_in_sentences_are_not_headings():
+    pages = [
+        _page(1, "Abstract\nOur method improves results.\n\n1. Introduction\nPrior work fails."),
+        _page(2, "3. Method\nWe hypothesize A."),
+        _page(3, "5. Conclusion\nA holds."),
+    ]
+    sections = detect_sections(pages)
+    assert "Prior work fails" in sections["intro_related"]
+    assert "We hypothesize A" in sections["method_results"]
+
+
+def test_markdown_plural_and_prefixed_method_headings_are_found():
+    for heading in ("## **3 Methods**", "III. PROPOSED METHOD", "3. Our Approach", "Materials and Methods"):
+        pages = [_page(1, "# Introduction\nWhy."), _page(2, f"{heading}\nHow."), _page(3, "# Conclusion\nDone.")]
+        assert "How." in detect_sections(pages)["method_results"], heading
+
+
+def test_conclusion_on_the_reference_page_is_kept():
+    pages = [
+        _page(1, "1. Introduction\nWhy."),
+        _page(2, "3. Methods\nHow."),
+        _page(3, "5. Conclusion\nA holds.\nReferences\n[1] Someone. Some Paper. 2020."),
+    ]
+    sections = detect_sections(pages)
+    assert "A holds" in sections["conclusion"]
+    assert "Someone" not in sections["conclusion"]
+
+
+def test_method_heading_of_an_appendix_does_not_drop_the_conclusion():
+    pages = [
+        _page(1, "1. Introduction\nWhy."),
+        _page(2, "5. Conclusion\nA holds."),
+        _page(3, "A. Method\nDetails."),
+    ]
+    assert "A holds" in detect_sections(pages)["conclusion"]

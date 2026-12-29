@@ -151,6 +151,8 @@ test('hover starts keyboard navigation and hidden translations still reveal the 
   await page.keyboard.press('ArrowDown')
   expect(await page.evaluate(() => window.controller.current.sentenceIdx)).toBe(1)
   await page.locator('#editor').evaluate(e => e.blur())
+  // Scrolling back put the first sentence under the pointer, and WebKit reports that hover late.
+  await page.mouse.move(5, 230)
   await page.keyboard.press('Escape')
   expect(await page.evaluate(() => window.controller.current)).toBeNull()
   await page.evaluate(() => window.controller.destroy())
@@ -388,6 +390,29 @@ for (const zoom of [0.8, 1, 1.25]) {
     expect(brightest).toBeLessThan(150)
   })
 
+  test(`sentences at the viewport edge are not cropped at UI scale ${zoom}`, async ({ page }) => {
+    // The app hides overflow on <html>, whose clientWidth/clientHeight ignore its own zoom.
+    await page.setContent(`<!doctype html><style>
+      html, body { margin:0; height:100%; overflow:hidden; }
+      .trans-page-content { position:fixed; right:0; bottom:0; width:300px; height:120px; overflow:auto; }
+      p { margin:0; position:absolute; right:10px; bottom:10px; width:260.4px; font:18px/26px sans-serif; }
+    </style><div class="trans-page-content"><p><span>A translated sentence across multiple lines at the edge.</span></p></div>`)
+    const { native, visible, width, scale, copyZoom } = await page.evaluate(async ({ moduleSource, zoom }) => {
+      const { createFocusMagnification, visibleFocusRects } = await import(URL.createObjectURL(new Blob([moduleSource], { type: 'text/javascript' })))
+      document.documentElement.style.zoom = String(zoom)
+      const element = document.querySelector('span')
+      const edges = rects => Array.from(rects, ({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round))
+      const visible = visibleFocusRects(element)
+      const group = createFocusMagnification({ elements: [element] }, visible, 1.04).find(e => e.dataset.kind === 'translation')
+      return { native: edges(element.getClientRects()), visible: edges(visible), width: group?.focusTransform.width, scale: group?.focusTransform.scale, copyZoom: Number(group?.querySelector('p').style.zoom) }
+    }, { moduleSource, zoom })
+    expect(visible).toEqual(native)
+    expect(width).toBeCloseTo(Math.max(...native.map(r => r[2])) - Math.min(...native.map(r => r[0])), -1)
+    expect(scale).toBeCloseTo(1.04)
+    // A zoom derived from the rounded offsetWidth changes glyph widths, so the copy wraps differently.
+    expect(copyZoom).toBe(zoom)
+  })
+
   test(`magnified sentences stay inside bordered panes at UI scale ${zoom}`, async ({ page }) => {
     await page.setContent(`<style>
       .pane { position:absolute; top:80px; width:240px; height:180px; border:5px solid; overflow:auto; }
@@ -499,7 +524,7 @@ for (const scale of [0.8, 1, 1.25]) {
 
 test('real PDF hover reveals source and translation together and clears on viewer exit', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 })
-  test.setTimeout(60000)
+  test.slow()
   const doc = { id: 'focus-pdf', filename: 'focus.pdf', total_pages: 1, translated_pages: [1], metadata: { title: 'Focus' } }
   const pdf = fs.readFileSync(new URL('./fixtures/text-geometry.pdf', import.meta.url))
   await mockBaseRoutes(page, { documents: [doc] })
@@ -515,7 +540,7 @@ test('real PDF hover reveals source and translation together and clears on viewe
     location.hash = '#viewer?id=focus-pdf'
   })
   const source = activeReader(page).locator('.textLayer span').filter({ hasText: 'The quick brown fox' }).first()
-  await expect(source).toBeVisible({ timeout: 15000 })
+  await source.waitFor()
   const translation = activeReader(page).locator('.trans-sentence').first()
   await expect(translation).toBeVisible()
   // Put the matching translation below its own scroll viewport, not below the page.
@@ -602,7 +627,12 @@ test('real PDF hover reveals source and translation together and clears on viewe
   await expect.poll(async () => (await enlargedSource.boundingBox())?.width || 0).toBeGreaterThan(sourceBefore.width * 1.4)
   await expect.poll(async () => (await source.boundingBox())?.width || 0).toBeCloseTo(sourceBefore.width, 0)
   const magnified = (await page.screenshot({ scale: 'css', path: test.info().outputPath('magnified-150.png') })).toString('base64')
-  const enlargedBoxes = await Promise.all((await activeReader(page).locator('.focus-mode-magnification').all()).map(element => element.boundingBox()))
+  // The copies are rebuilt when the layout settles; a box is null while its copy is being replaced.
+  let enlargedBoxes
+  await expect.poll(async () => {
+    enlargedBoxes = await Promise.all((await activeReader(page).locator('.focus-mode-magnification').all()).map(element => element.boundingBox()))
+    return enlargedBoxes.length > 0 && enlargedBoxes.every(Boolean)
+  }).toBe(true)
   const glyphs = await evaluateReader(page, async ({ magnified, enlargedBoxes }) => {
     const image = new Image(); image.src = `data:image/png;base64,${magnified}`; await image.decode()
     const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height
@@ -753,7 +783,7 @@ for (const previewClass of ['figure-preview-tooltip', 'citation-tooltip']) {
   })
 }
 test('viewer focus button and Shift+F toggle persisted focus without affecting typing', async ({ page }) => {
-  test.setTimeout(60000)
+  test.slow()
   const doc = { id: 'focus-pdf', filename: 'focus.pdf', total_pages: 1, translated_pages: [1], metadata: { title: 'Focus' } }
   const pdf = fs.readFileSync(new URL('./fixtures/text-geometry.pdf', import.meta.url))
   await mockBaseRoutes(page, { documents: [doc] })
@@ -769,7 +799,7 @@ test('viewer focus button and Shift+F toggle persisted focus without affecting t
     location.hash = '#viewer?id=focus-pdf'
   })
   const source = activeReader(page).locator('.textLayer span').filter({ hasText: 'The quick brown fox' }).first()
-  await expect(source).toBeVisible({ timeout: 15000 })
+  await source.waitFor()
   const translation = activeReader(page).locator('.trans-sentence').first()
   await expect(translation).toBeVisible()
 
@@ -796,7 +826,7 @@ test('viewer focus button and Shift+F toggle persisted focus without affecting t
   await page.keyboard.press('Shift+F')
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await page.reload()
-  await expect(toggle).toBeVisible({ timeout: 15000 })
+  await toggle.waitFor()
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await page.evaluate(() => { location.hash = '#library' })
   await expect(page.locator('.workspace-document-frame:not([hidden])')).toHaveCount(0)

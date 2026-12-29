@@ -14,16 +14,24 @@ from pydantic import BaseModel, Field, model_validator
 
 import config
 from config import get_chat_model, get_chat_provider
+from routers.chat import _live_answer
 from routers.upload import require_session_owner
 from services import db, document_workers, lab, paper2code
 from services.auth import get_current_user
+from services.chat_memory import Recalling, open_memory
 from services.context_retrieval import restore_evidence, retrieve_context, validate_evidence_citations
-from services.conversations import conversation_title, create_conversation, message_key, require_conversation
+from services.conversations import (
+    conversation_title, create_conversation, drop_messages_after, message_key, require_conversation,
+)
+from services.document_outline import document_outline, sections_in_question
 from services.document_policy import build_assistant_prompt
 from services.document_tasks import get_task
-from services.llm_client import ephemeral_session_id, get_sent_evidence, stream_with_override
+from services.llm_client import (OLLAMA_CONTEXT_BUDGET_CHARS, AnswerRestart, ephemeral_session_id, get_sent_evidence, live_tokens,
+                                 resumed_evidence, stream_with_override)
 from services.ownership import require_owned_document as require_document_owner
+from services.page_reading import PageReader, PagesRequested, reading_prompt, strip_requests
 from services.processing_policy import ensure_processing_allowed, provider_is_local
+from services.generation_errors import chat_error_payload
 from services.rate_limiter import enforce_rate_limit
 
 router = APIRouter()
@@ -128,6 +136,8 @@ class CodeChatRequest(BaseModel):
     verify_evidence: bool = False
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     new_conversation: bool = False
+    regenerate_message_id: Optional[int] = Field(default=None, ge=1)
+    use_memory: bool = False  # 다른 대화와 생성물을 찾아볼 수 있게 할지(services/chat_memory.py)
 
     @model_validator(mode="after")
     def _validate_fields(self) -> "CodeChatRequest":
@@ -964,6 +974,18 @@ async def stream_paper2code_chat(
     project = db.db_get_paper2code_project(doc_id)
     concepts = db.db_list_paper2code_concepts(doc_id)
     comments = db.db_list_paper2code_comments(doc_id)
+    prior_rows = db.db_list_paper2code_chats(doc_id, conversation_id=message_key(conversation)[1]) if conversation else []
+    # 같은 질문에 다시 답할 때는 저장된 질문을 그대로 쓴다. 그 질문이 가리킨 코드와 인용도 함께 되살린다.
+    asked = next((row for row in prior_rows
+                  if row["id"] == req.regenerate_message_id and row["role"] == "user"), None)
+    if asked:
+        prior_rows = [row for row in prior_rows if row["id"] < asked["id"]]
+        ref = asked["code_ref"] or {}
+        req = req.model_copy(update={"quoted_code": ref.get("quoted_code"), "quoted_line_start": ref.get("line_start"),
+                                     "quoted_line_end": ref.get("line_end")})
+        if ref.get("target_type") == "full_example" or any(item["id"] == ref.get("concept_id") for item in concepts):
+            req = req.model_copy(update={"target_type": ref["target_type"], "concept_id": ref.get("concept_id"),
+                                         "p2c_concept_id": None})
     code_ctx_block, code_ref, active_paper_page, _ = _build_active_code_context(req, project, concepts, comments)
 
     pages = session.get("pages", [])
@@ -972,12 +994,18 @@ async def stream_paper2code_chat(
     content_revision = int(session.get("content_revision") or 1)
     clean_question = req.question.strip()
 
+    outline = await asyncio.to_thread(
+        document_outline, pages, session.get("pdf_path") or "", session.get("content_kind") or "pdf")
+    asked_sections = sections_in_question(clean_question, outline, retrieval_page)
+    may_request_pages = bool(pages) and effective_provider != "ollama"
     context_result = retrieve_context(
         doc_id,
         pages,
         clean_question,
         current_page=retrieval_page,
         content_revision=content_revision,
+        sections=asked_sections,
+        **({"budget": OLLAMA_CONTEXT_BUDGET_CHARS} if effective_provider == "ollama" else {}),
     )
 
     # 새 대화는 거절될 수 있는 검사가 다 끝난 뒤에 만든다(빈 대화가 목록에 남지 않게).
@@ -990,8 +1018,12 @@ async def stream_paper2code_chat(
     document_mode = merged_doc.get("document_mode", "research")
     document_type = merged_doc.get("document_type", "research_paper")
     # Evidence rides in live_user_turn below; the system prompt stays fixed per document.
+    from services.languages import resolve_output_language
     from services.primer import build_document_profile
-    profile = build_document_profile(doc_id, merged_doc.get("preferred_target_language") or "ko")
+    profile = build_document_profile(
+        doc_id,
+        resolve_output_language(scope="document", doc=merged_doc, username=current_user),
+    )
     system_prompt = build_assistant_prompt(document_mode, document_type, filename, profile)
     system_prompt += (
         "\n\n[PAPER2CODE ASSISTANT RULES]\n"
@@ -999,19 +1031,23 @@ async def stream_paper2code_chat(
         "line comments, and quoted lines) AND the paper evidence blocks. "
         "Clearly distinguish the paper's stated algorithm/equations from any user edits or practical implementation details."
     )
+    if may_request_pages:
+        system_prompt += f"\n\n{reading_prompt(outline, total_pages)}"
 
-    prior_rows = db.db_list_paper2code_chats(doc_id, conversation_id=scope)[-_MAX_CHAT_HISTORY_TURNS:]
-    prior_messages = [{"role": row["role"], "content": row["content"]} for row in prior_rows]
+    prior_messages = [{"role": row["role"], "content": row["content"]} for row in prior_rows[-_MAX_CHAT_HISTORY_TURNS:]]
 
     # Live code state and paper evidence ride on the latest user turn (turn_header/turn_evidence), so resumed
     # CLI sessions get up-to-date edits each turn and only the evidence they have not seen yet.
     history_messages = prior_messages + [{"role": "user", "content": f"Question:\n{clean_question}"}]
 
     # Persist only the clean user question + code_ref exclusively in `paper2code_chats` (never `chats`).
-    db.db_save_paper2code_chat(doc_id, "user", clean_question, code_ref=code_ref, conversation_id=scope)
+    question_id = (asked or db.db_save_paper2code_chat(
+        doc_id, "user", clean_question, code_ref=code_ref, conversation_id=scope))["id"]
 
     active_provider = effective_provider
     active_model = lab_model if lab_enabled else (req_model or (get_chat_model() if not req_provider else None))
+    memory = await open_memory(current_user, clean_question, enabled=req.use_memory, provider=active_provider,
+                               conversation_id=conversation["id"], open_ids=[doc_id])
 
     async def event_generator():
         if not req.conversation_id:
@@ -1025,29 +1061,57 @@ async def stream_paper2code_chat(
             "model": active_model,
             "evidence_count": len(context_result.evidence),
         })
+        yield _sse("question", {"message_id": question_id})
         try:
-            full_response: list[str] = []
-            async for token in stream_with_override(
-                system_prompt,
-                history_messages,
-                provider=req_provider,
-                model=req_model,
-                effort=req_effort,
-                session_id=session_key,
-                is_chat=True,
-                usage_label="paper2code_chat",
-                turn_header=code_ctx_block,
-                turn_evidence=context_result.evidence,
-            ):
-                full_response.append(token)
+            evidence_pages = {**get_sent_evidence(session_key, active_provider),
+                              **{item["evidence_id"]: item["page_num"] for item in context_result.evidence}}
+            raw_output = shown = ""
+            reader = PageReader(
+                doc_id, pages, content_revision, context_result.evidence,
+                earlier=resumed_evidence(session_key, active_provider), omitted=context_result.omitted_pages,
+                can_request=may_request_pages, sections=asked_sections)
 
-            answer = "".join(full_response).strip()
+            def ask(reading_header, turn_evidence, messages):
+                return memory.answer(messages, lambda found, asked_messages: live_tokens(stream_with_override(
+                    system_prompt,
+                    asked_messages,
+                    provider=req_provider,
+                    model=req_model,
+                    effort=req_effort,
+                    session_id=session_key,
+                    is_chat=True,
+                    usage_label="paper2code_chat",
+                    turn_header="\n\n".join(filter(None, [code_ctx_block, reading_header, found])),
+                    turn_evidence=turn_evidence,
+                    memory_prompt=memory.prompt,
+                    memory_reminder=memory.reminder,
+                )), pages=reader.may_request)
+
+            async for token in reader.answer(history_messages, ask):
+                if isinstance(token, PagesRequested):
+                    evidence_pages.update({item["evidence_id"]: item["page_num"] for item in reader.evidence})
+                    yield _sse("reading", {"pages": token.pages})
+                    continue
+                if isinstance(token, Recalling):
+                    yield _sse("recalling", {"words": token.words})
+                    continue
+                if isinstance(token, AnswerRestart):
+                    raw_output = shown = ""
+                    yield _sse("answer_replace", {"text": ""})
+                raw_output += token
+                live, _ = _live_answer(raw_output, (), False, evidence_pages)
+                if len(live) > len(shown) and live.startswith(shown):
+                    yield _sse("answer", {"delta": live[len(shown):]})
+                    shown = live
+
+            answer = strip_requests(raw_output).strip()
             # A resumed CLI session may cite evidence it received in earlier turns.
-            evidence = list(context_result.evidence) + restore_evidence(
-                doc_id, pages, content_revision, answer, context_result.evidence,
+            evidence = reader.evidence + restore_evidence(
+                doc_id, pages, content_revision, answer, reader.evidence,
                 get_sent_evidence(session_key, active_provider),
             )
             assistant_content, cited_evidence, verification = validate_evidence_citations(answer, evidence)
+            verification = memory.annotate(verification)
             for item in cited_evidence:
                 translated_page = db.db_get_translation(
                     doc_id,
@@ -1055,8 +1119,9 @@ async def stream_paper2code_chat(
                     fallback=True,
                     content_revision=int(item.get("content_revision") or content_revision),
                 )
-                if translated_page:
-                    item["translation_quote"] = translated_page.strip()[:800]
+                translated_text = db.extract_translation_text(translated_page)
+                if translated_text:
+                    item["translation_quote"] = translated_text[:800]
 
             if req.verify_evidence:
                 local_only = merged_doc.get("processing_policy") == "local_only"
@@ -1076,11 +1141,15 @@ async def stream_paper2code_chat(
             else:
                 verification["semantic"] = {"mode": "not_run", "status": "not_required"}
 
-            for offset in range(0, len(assistant_content), 240):
-                yield _sse("answer", {"delta": assistant_content[offset:offset + 240]})
+            if not assistant_content.startswith(shown):  # e.g. a citation whose evidence is gone
+                yield _sse("answer_replace", {"text": assistant_content})
+            elif len(assistant_content) > len(shown):
+                yield _sse("answer", {"delta": assistant_content[len(shown):]})
 
             answer_msg = None
             if assistant_content:
+                if asked:
+                    drop_messages_after(conversation, question_id)
                 answer_msg = db.db_save_paper2code_chat(
                     doc_id,
                     "assistant",
@@ -1094,7 +1163,7 @@ async def stream_paper2code_chat(
             yield _sse("verification", verification)
             yield _sse("done", {"answer_message_id": answer_message_id})
         except Exception as exc:
-            yield _sse("error", {"code": "chat_stream_failed", "message": str(exc)})
+            yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
     return StreamingResponse(

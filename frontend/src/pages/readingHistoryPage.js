@@ -9,8 +9,9 @@
 // 이전의 활동에는 시간 데이터가 없을 수 있다 - 그런 경우 위젯은 "아직 기록된
 // 읽기 시간이 없습니다"로 정직하게 표시한다.
 
-import { fetchLibraryTimeline, fetchLibraryDashboard, fetchLibrary, fetchReadingTimeStats, fetchReadingAnalyticsSummary } from '../library.js'
+import { fetchLibraryTimeline, fetchLibraryDashboard, fetchLibrary, fetchReadingTimeStats, fetchReadingAnalyticsSummary, loadView } from '../library.js'
 import { icon } from '../icons.js'
+import { partialLoadNotice, setStatusState, skel, skeletonLabel } from '../statusState.js'
 import { countUniqueVerifiedPages, readPageCount, lastActivityIso, lastActivityDateKey, isoToLocalDateKey } from '../readPages.js'
 import { t, formatDate, formatNumber } from '../i18n.js'
 import { bindSlidingIndicator, enableAutoAnimate, enableAutoAnimateAll } from '../interactiveUi.js'
@@ -80,7 +81,16 @@ const TYPE_ORDER = ['read', 'browsed', 'question', 'note', 'uploaded']
 
 // 읽기 시간 하트비트의 카테고리 3종(PDF 상호작용/채팅 상호작용/논문 비교) - 대시보드
 // 활동 요약 카드의 "활동 유형별 시간 분포"에서도 동일 팔레트/라벨을 공유한다.
-export const CATEGORY_LABEL = { reading: '논문 읽기', chat: 'AI 채팅', compare: '논문 비교' }
+export function getCategoryLabel(category, isGeneralDocumentMode = false) {
+  if (category === 'reading') {
+    return isGeneralDocumentMode ? t('dashboard:categoryReadingDocument') : t('dashboard:categoryReadingPaper')
+  }
+  if (category === 'chat') return t('dashboard:categoryAiChat')
+  if (category === 'compare') {
+    return isGeneralDocumentMode ? t('dashboard:categoryCompareDocument') : t('dashboard:categoryComparePaper')
+  }
+  return category
+}
 export const CATEGORY_COLOR_VAR = { reading: '--rh-c1', chat: '--rh-c2', compare: '--rh-c5' }
 export const CATEGORY_ORDER = ['reading', 'chat', 'compare']
 
@@ -88,7 +98,7 @@ const DAY_MS = 86400000
 const weekdayLabels = () => [t('dashboard:weekdayMon'), '', t('dashboard:weekdayWed'), '', t('dashboard:weekdayFri'), '', t('dashboard:weekdaySun')]
 
 // ── 날짜 키 유틸: 로컬 자정 기준 "YYYY-MM-DD". 이벤트 timestamp는
-// 백엔드가 UTC ISO 문자열로 내려주므로 .slice(0,10) 자체가 이미 날짜 키다. ──
+// 백엔드가 UTC ISO 문자열로 내려주므로 로컬 날짜로 바꿔 묶는다. ──
 function localDateToKey(d) {
   const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
@@ -107,7 +117,7 @@ function todayKey() {
   return localDateToKey(d)
 }
 function eventKey(e) {
-  return (e.timestamp || '').slice(0, 10)
+  return isoToLocalDateKey(e.timestamp)
 }
 
 function formatDayLabel(dateKey) {
@@ -366,48 +376,73 @@ function hideRhTooltip() {
 }
 
 // ── 렌더 ───────────────────────────────────────────────────
+// Same header, stat ledger and two columns as the loaded page.
+function readingHistorySkeletonHtml() {
+  const statCard = `<div class="rh-stat-card">${skel('52%', 12)}${skel('38%', 24)}${skel('64%', 11)}</div>`
+  const card = body => `<div class="rh-card skel-card"><div class="rh-card-head">${skel('34%', 16)}</div>${body}</div>`
+  const lines = `<div class="skel-stack">${skel('100%')}${skel('88%')}${skel('94%')}${skel('66%')}</div>`
+  return `
+    <div class="rh-page">
+      ${skeletonLabel('읽기 기록을 불러오는 중…')}
+      <div class="rh-header"><div></div><div class="rh-header-chips">${skel(88, 24).repeat(3)}</div></div>
+      <div class="rh-stat-grid">${statCard.repeat(7)}</div>
+      <div class="rh-columns">
+        <div class="rh-col">${card(skel('100%', 132))}${card(lines)}</div>
+        <div class="rh-col">${card(lines)}${card(lines)}</div>
+      </div>
+    </div>`
+}
+
 export async function renderReadingHistoryPage(documentMode = 'research') {
   const el = document.getElementById('page-history')
   if (!el) return
   const generation = ++renderGeneration
-  const isGeneralDocumentMode = documentMode === "general"
-  const modeCopy = (researchCopy, generalCopy) => isGeneralDocumentMode ? generalCopy : researchCopy
-  const categoryLabels = isGeneralDocumentMode
-    ? { reading: "문서 읽기", chat: "AI 채팅", compare: "문서 비교" }
-    : CATEGORY_LABEL
   const isCurrent = () => generation === renderGeneration && el.classList.contains('active')
 
   hideRhTooltip() // 다른 페이지로 이동한 뒤에도 뜬 채로 남아있지 않도록
-  el.innerHTML = `<div class="rh-page"><div class="rh-empty" role="status">${icon('refreshCw', 20, 'aria-hidden="true"')}읽기 기록을 불러오는 중…</div></div>`
-
-  let events = []
-  let dashboard = null
-  let libraryDocs = []
-  let readingStats = null
-  let analyticsSummary = null
-  try {
-    const [timelineRes, dashboardRes, libraryRes, readingStatsRes, analyticsSummaryRes] = await Promise.all([
-      fetchLibraryTimeline().catch(() => ({ events: [] })),
-      fetchLibraryDashboard().catch(() => null),
-      fetchLibrary({ documentMode }).catch(() => ({ documents: [] })),
-      fetchReadingTimeStats(null, documentMode).catch(() => null),
-      fetchReadingAnalyticsSummary(null, documentMode).catch(() => null),
+  const retry = () => renderReadingHistoryPage(documentMode)
+  const load = async () => {
+    let partial = false
+    const optional = promise => promise.catch(err => { console.error('Reading history: request failed:', err); partial = true; return null })
+    const data = await Promise.all([
+      optional(fetchLibraryTimeline()),
+      optional(fetchLibraryDashboard()),
+      fetchLibrary({ documentMode }),
+      optional(fetchReadingTimeStats(null, documentMode)),
+      optional(fetchReadingAnalyticsSummary(null, documentMode)),
     ])
-    libraryDocs = libraryRes?.documents || []
-    const visibleDocIds = new Set(libraryDocs.map(doc => doc.id))
-    events = (timelineRes?.events || []).filter(event => !event.doc_id || visibleDocIds.has(event.doc_id))
-    dashboard = documentMode === 'research' ? dashboardRes : null
-    readingStats = readingStatsRes
-    analyticsSummary = analyticsSummaryRes
-  } catch (err) {
-    console.error('Reading History 로드 실패:', err)
-    if (isCurrent()) {
-      el.innerHTML = `<div class="rh-page"><div class="rh-empty" role="alert">${icon('alertTriangle', 24, 'aria-hidden="true"')}읽기 기록을 불러오지 못했습니다.</div></div>`
-    }
-    return
+    return { data, partial }
   }
+  try {
+    await loadView(`history:${documentMode}`, {
+      load,
+      showPlaceholder: () => { el.innerHTML = readingHistorySkeletonHtml() },
+      show: (data, state) => { if (isCurrent()) drawReadingHistory(el, documentMode, data, { ...state, retry }) },
+      showStale: () => {
+        if (isCurrent()) el.querySelector('.rh-page')?.prepend(partialLoadNotice(retry, t('common:status.stale')))
+      },
+    })
+  } catch (err) {
+    console.error('Failed to load reading history:', err)
+    if (isCurrent()) {
+      el.innerHTML = '<div class="rh-page"><div class="rh-empty"></div></div>'
+      setStatusState(el.querySelector('.rh-empty'), '읽기 기록을 불러오지 못했습니다.', 'error', { action: { label: t('common:briefing.retry'), run: retry } })
+    }
+  }
+}
 
-  if (!isCurrent()) return
+function drawReadingHistory(el, documentMode, data, { partial, refreshed, retry }) {
+  const isGeneralDocumentMode = documentMode === "general"
+  const modeCopy = (researchCopy, generalCopy) => isGeneralDocumentMode ? generalCopy : researchCopy
+  const [timelineRes, dashboardRes, libraryRes, readingStats, analyticsSummary] = data
+  const libraryDocs = libraryRes?.documents || []
+  const visibleDocIds = new Set(libraryDocs.map(doc => doc.id))
+  const events = (timelineRes?.events || []).filter(event => !event.doc_id || visibleDocIds.has(event.doc_id))
+  const dashboard = documentMode === 'research' ? dashboardRes : null
+  // A redraw with newer data keeps the period and the activity type the reader has picked meanwhile.
+  const picked = refreshed ? [...el.querySelectorAll('.rh-chip.active, .rh-tab-btn.active')].map(button =>
+    button.dataset.period ? `.rh-chip[data-period="${button.dataset.period}"]` : `.rh-tab-btn[data-type="${button.dataset.type}"]`) : []
+  hideRhTooltip()
 
   const docsById = new Map(libraryDocs.map(d => [d.id, d]))
   // readingStats.title_by_doc: 하트비트 시 스냅샷된 doc별 제목 (영구 삭제 후에도 복원 가능)
@@ -426,7 +461,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
       || titleByDoc.get(docId)
       || timelineDocTitles.get(docId)
       || fallback
-      || '제목 없음'
+      || t('dashboard:untitledDocument')
   }
 
 
@@ -495,9 +530,9 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
           sub: deltaHtml(curr7.uploadedPapers, prev7.uploadedPapers, '', t('dashboard:comparedPrevious7Days')),
         },
         {
-          icon: 'checkCircle', label: modeCopy("읽은 논문", "읽은 문서"),
+          icon: 'checkCircle', label: isGeneralDocumentMode ? t('dashboard:readDocuments') : t('dashboard:readPapers'),
           value: (curr7.papersRead || 0).toLocaleString(),
-          sub: deltaHtml(curr7.papersRead, prev7.papersRead, '', '이전 7일 대비'),
+          sub: deltaHtml(curr7.papersRead, prev7.papersRead, '', t('dashboard:comparedPrevious7Days')),
         },
         {
           icon: 'calendar', label: '활동일',
@@ -507,22 +542,22 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
         {
           icon: 'clock', label: '읽은 시간',
           value: formatDuration(currReadingSeconds7),
-          sub: deltaDurationHtml(currReadingSeconds7, prevReadingSeconds7, '이전 7일 대비'),
+          sub: deltaDurationHtml(currReadingSeconds7, prevReadingSeconds7, t('dashboard:comparedPrevious7Days')),
         },
         {
           icon: 'layers', label: '읽은 페이지',
           value: currPagesReadDisplay7.toLocaleString(),
-          sub: deltaHtml(currPagesReadDisplay7, prevPagesReadDisplay7, '', '이전 7일 대비'),
+          sub: deltaHtml(currPagesReadDisplay7, prevPagesReadDisplay7, '', t('dashboard:comparedPrevious7Days')),
         },
         {
           icon: 'messageCircle', label: '질문',
           value: (curr7.questions || 0).toLocaleString(),
-          sub: deltaHtml(curr7.questions, prev7.questions, '', '이전 7일 대비'),
+          sub: deltaHtml(curr7.questions, prev7.questions, '', t('dashboard:comparedPrevious7Days')),
         },
         {
           icon: 'edit3', label: '메모',
           value: (curr7.notes || 0).toLocaleString(),
-          sub: deltaHtml(curr7.notes, prev7.notes, '', '이전 7일 대비'),
+          sub: deltaHtml(curr7.notes, prev7.notes, '', t('dashboard:comparedPrevious7Days')),
         },
       ]
     }
@@ -532,12 +567,12 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
         {
           icon: 'bookOpen', label: modeCopy("논문", "문서"),
           value: totalUploadedCount.toLocaleString(),
-          sub: `<span class="rh-stat-delta">${modeCopy("전체 등록 논문", "전체 등록 문서")}</span>`,
+          sub: `<span class="rh-stat-delta">${escapeHtml(isGeneralDocumentMode ? t('dashboard:totalRegisteredDocuments') : t('dashboard:totalRegisteredPapers'))}</span>`,
         },
         {
-          icon: 'checkCircle', label: modeCopy("읽은 논문", "읽은 문서"),
+          icon: 'checkCircle', label: isGeneralDocumentMode ? t('dashboard:readDocuments') : t('dashboard:readPapers'),
           value: totalReadCount.toLocaleString(),
-          sub: `<span class="rh-stat-delta">${modeCopy("전체 완독/읽기 논문", "전체 완독/읽기 문서")}</span>`,
+          sub: `<span class="rh-stat-delta">${escapeHtml(isGeneralDocumentMode ? t('dashboard:totalCompletedDocuments') : t('dashboard:totalCompletedPapers'))}</span>`,
         },
         {
           icon: 'calendar', label: '활동일',
@@ -574,7 +609,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
         sub: deltaHtml(curr.uploadedPapers, prev.uploadedPapers),
       },
       {
-        icon: 'checkCircle', label: modeCopy("읽은 논문", "읽은 문서"),
+        icon: 'checkCircle', label: isGeneralDocumentMode ? t('dashboard:readDocuments') : t('dashboard:readPapers'),
         value: (curr.papersRead || 0).toLocaleString(),
         sub: deltaHtml(curr.papersRead, prev.papersRead),
       },
@@ -681,7 +716,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
     const seconds = byCategory[c] || 0
     const pct = mixTotalSeconds ? (seconds / mixTotalSeconds) * 100 : 0
     if (pct <= 0) return ''
-    return `<div class="rh-mix-seg" style="width:${pct}%;background:var(${CATEGORY_COLOR_VAR[c]})" title="${escapeHtml(categoryLabels[c])}: ${formatDuration(seconds)}"></div>`
+    return `<div class="rh-mix-seg" style="width:${pct}%;background:var(${CATEGORY_COLOR_VAR[c]})" title="${escapeHtml(getCategoryLabel(c, isGeneralDocumentMode))}: ${formatDuration(seconds)}"></div>`
   }).join('')
 
   const mixLegendHtml = CATEGORY_ORDER.map(c => {
@@ -690,7 +725,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
     return `
       <div class="rh-mix-row">
         <span class="rh-mix-dot" style="background:var(${CATEGORY_COLOR_VAR[c]})"></span>
-        <span class="rh-mix-label">${escapeHtml(categoryLabels[c])}</span>
+        <span class="rh-mix-label">${escapeHtml(getCategoryLabel(c, isGeneralDocumentMode))}</span>
         <span class="rh-mix-count">${formatDuration(seconds)}</span>
         <span class="rh-mix-pct">${pct}%</span>
       </div>`
@@ -709,7 +744,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
     const doc = docsById.get(p.doc_id)
     const isDeleted = !doc || doc.is_deleted === 1
     // 삭제된 논문: titleByDoc(reading_time 스냅샷) → timelineDocTitles → '삭제된 논문' 순으로 fallback
-    const deletedFallback = titleByDoc.get(p.doc_id) || timelineDocTitles.get(p.doc_id) || modeCopy("삭제된 논문", "삭제된 문서")
+    const deletedFallback = titleByDoc.get(p.doc_id) || timelineDocTitles.get(p.doc_id) || (isGeneralDocumentMode ? t('dashboard:deletedDocument') : t('dashboard:deletedPaper'))
     const title = docTitle(p.doc_id, deletedFallback)
     const widthPct = Math.max(6, Math.round((p.seconds / topMaxSeconds) * 100))
     const pStat = paperAnalyticsMap[p.doc_id]
@@ -719,7 +754,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
     const verifiedPages = pStat ? pStat.verified_pages_count : '-'
 
     return `
-      <div class="rh-top-row ${isDeleted ? 'is-deleted' : ''}" data-doc-id="${escapeHtml(p.doc_id || '')}" data-is-deleted="${isDeleted ? 'true' : 'false'}" title="${isDeleted ? modeCopy("삭제된 논문입니다", "삭제된 문서입니다") : ""}" tabindex="0" role="button">
+      <div class="rh-top-row ${isDeleted ? 'is-deleted' : ''}" data-doc-id="${escapeHtml(p.doc_id || '')}" data-is-deleted="${isDeleted ? 'true' : 'false'}" title="${isDeleted ? escapeHtml(isGeneralDocumentMode ? t('dashboard:deletedDocumentNotice') : t('dashboard:deletedPaperNotice')) : ""}" tabindex="0" role="button">
         <span class="rh-top-rank">${i + 1}</span>
         <div class="rh-top-body">
           <div class="rh-top-title" style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
@@ -737,7 +772,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
         </div>
         <span class="rh-top-value">${formatDuration(p.seconds)}</span>
       </div>`
-  }).join('') : `<div class="rh-empty">${icon('fileText', 24, 'aria-hidden="true"')}${modeCopy("아직 기록된 읽기 시간이 없습니다. 뷰어에서 논문을 열어 읽으면 자동으로 쌓입니다.", "아직 기록된 읽기 시간이 없습니다. 뷰어에서 문서를 열어 읽으면 자동으로 쌓입니다.")}</div>`
+  }).join('') : `<div class="rh-empty">${icon('fileText', 24, 'aria-hidden="true"')}${escapeHtml(isGeneralDocumentMode ? t('dashboard:noReadingTimeDocument') : t('dashboard:noReadingTimePaper'))}</div>`
 
   // ── Reading Streak 위젯: 이번 주(월~일) ──
   const weekStartOffset = (keyToLocalDate(tKey).getDay() + 6) % 7
@@ -842,7 +877,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
 
           <div class="rh-card">
             <div class="rh-card-head">
-              <span class="rh-card-title">${icon('award', 15)} ${modeCopy("읽기 시간 상위 논문", "읽기 시간 상위 문서")}</span>
+              <span class="rh-card-title">${icon('award', 15)} ${escapeHtml(isGeneralDocumentMode ? t('dashboard:topDocumentsByReadingTime') : t('dashboard:topPapersByReadingTime'))}</span>
             </div>
             <div class="rh-top-list">${topPapersHtml}</div>
           </div>
@@ -856,7 +891,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
               <span class="rh-streak-unit">${t('dashboard:dayUnit')}</span>
             </div>
             <div class="rh-streak-week">${streakWeekHtml}</div>
-            <div class="rh-streak-msg">${streaks.current > 0 ? "계속 이어가세요!" : modeCopy("오늘 논문을 읽고 연속 기록을 시작해보세요.", "오늘 문서를 읽고 연속 기록을 시작해보세요.")}</div>
+            <div class="rh-streak-msg">${escapeHtml(streaks.current > 0 ? t('dashboard:streakKeepGoing') : (isGeneralDocumentMode ? t('dashboard:streakStartDocument') : t('dashboard:streakStartPaper')))}</div>
           </div>
 
           <div class="rh-callout-row">
@@ -875,6 +910,7 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
       </div>
     </div>
   `
+  if (partial) el.querySelector('.rh-page')?.prepend(partialLoadNotice(retry))
 
   // ── All Activities: 필터 + 더보기 상태 ──
   let currentPeriod = '30'
@@ -948,17 +984,25 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
             const isDeleted = Boolean(e.is_deleted)
             let pageMeta = ''
             let timeLabel = formatTime(e.timestamp)
-            let hoverTitle = isDeleted ? modeCopy("삭제된 논문입니다", "삭제된 문서입니다") : modeCopy("이 논문 열기", "이 문서 열기")
+            const deletedNotice = isGeneralDocumentMode ? t('dashboard:deletedDocumentNotice') : t('dashboard:deletedPaperNotice')
+            const openAction = isGeneralDocumentMode ? t('dashboard:clickToOpenDocument') : t('dashboard:clickToOpenPaper')
+            let hoverTitle = isDeleted
+              ? deletedNotice
+              : (isGeneralDocumentMode ? t('dashboard:openDocumentTooltip') : t('dashboard:openPaperTooltip'))
 
             if (e.type === 'read' || e.type === 'browsed') {
               const startStr = formatTime(e.timestamp)
               const endStr = e.end_timestamp ? formatTime(e.end_timestamp) : null
               if (startStr && endStr && startStr !== endStr) {
                 timeLabel = `${startStr} ~ ${endStr}`
-                hoverTitle = isDeleted ? `${modeCopy("삭제된 논문입니다", "삭제된 문서입니다")} (읽기 시간: ${startStr} ~ ${endStr})` : `읽기 시간: ${startStr} 시작 ~ ${endStr} 종료 | ${modeCopy("클릭하여 이 논문 열기", "클릭하여 이 문서 열기")}`
+                hoverTitle = isDeleted
+                  ? t('dashboard:readingRangeDeletedTooltip', { notice: deletedNotice, start: startStr, end: endStr })
+                  : t('dashboard:readingRangeTooltip', { start: startStr, end: endStr, action: openAction })
               } else if (startStr) {
                 timeLabel = startStr
-                hoverTitle = isDeleted ? `${modeCopy("삭제된 논문입니다", "삭제된 문서입니다")} (읽기 시각: ${startStr})` : `읽기 시각: ${startStr} | ${modeCopy("클릭하여 이 논문 열기", "클릭하여 이 문서 열기")}`
+                hoverTitle = isDeleted
+                  ? t('dashboard:readingTimeDeletedTooltip', { notice: deletedNotice, time: startStr })
+                  : t('dashboard:readingTimeTooltip', { time: startStr, action: openAction })
               }
 
               if (e.start_page && e.end_page) {
@@ -1104,5 +1148,6 @@ export async function renderReadingHistoryPage(documentMode = 'research') {
   bindSlidingIndicator(periodChipsEl, { itemSelector: '.rh-chip', variant: 'pill' })
   bindSlidingIndicator(tabsEl, { itemSelector: '.rh-tab-btn', variant: 'pill' })
   enableAutoAnimateAll(['.rh-top-list'], el)
+  for (const selector of picked) el.querySelector(`${selector}:not(.active)`)?.click()
 }
 

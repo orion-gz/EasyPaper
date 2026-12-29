@@ -6,7 +6,6 @@
   gap: 20px;
 }
 
-.dash-loading,
 .dash-error {
   display: flex;
   flex-direction: column;
@@ -18,23 +17,6 @@
   font-size: 13px;
 }
 .dash-error svg { color: var(--error); }
-
-/* ── 공용 로딩 표시 (대시보드·읽기 기록·노트·AI 채팅): refreshCw 20px 회전 ── */
-.dash-loading svg,
-.rh-empty[role="status"] > svg,
-.notes-summary-loading svg,
-.aic-state[role="status"] > svg {
-  width: 20px;
-  height: 20px;
-  color: var(--text-muted);
-  animation: spin 1s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dash-loading svg,
-  .rh-empty[role="status"] > svg,
-  .notes-summary-loading svg,
-  .aic-state[role="status"] > svg { animation: none; }
-}
 
 /* ── 활동 유형 색 (대시보드 타임라인·읽기 기록 타임라인 공용) ──
    body에도 선언해 body.light-theme의 --rh-c* 재정의가 반영되도록 한다. */
@@ -490,10 +472,13 @@ body.light-theme .dash-stat-delta.is-up {
 .dash-summary-box:first-child { padding-left: 0; }
 .dash-summary-box:last-child { border-right: 0; padding-right: 0; }
 .dash-summary-value { font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 650; color: var(--text-primary); }
-.dash-summary-value-text { font-family: var(--font-body); font-size: 13px; word-break: keep-all; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-summary-value-text { font-family: var(--font-body); font-size: 13px; word-break: normal; overflow-wrap: anywhere; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-summary-value-text:lang(ko) { word-break: keep-all; }
 .dash-summary-unit { font-size: 11px; font-weight: 550; color: var(--text-tertiary); margin-left: 2px; }
-.dash-summary-label { font-size: 11px; font-weight: 500; color: var(--text-tertiary); word-break: keep-all; }
-.dash-summary-delta { font-size: 11px; word-break: keep-all; }
+.dash-summary-label { font-size: 11px; font-weight: 500; color: var(--text-tertiary); word-break: normal; overflow-wrap: anywhere; }
+.dash-summary-label:lang(ko) { word-break: keep-all; }
+.dash-summary-delta { font-size: 11px; word-break: normal; overflow-wrap: anywhere; }
+.dash-summary-delta:lang(ko) { word-break: keep-all; }
 .dash-summary-delta .rh-stat-delta { margin-top: 0; font-size: 11px; }
 
 @media (prefers-reduced-motion: reduce) {

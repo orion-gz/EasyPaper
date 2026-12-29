@@ -1,9 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  clipRectToBounds,
   createSelectionRect,
+  measureFixedCoordinateFrame,
   resolveDragSelection,
   selectionRectsIntersect,
+  toMarqueeStyleRect,
 } from '../src/library-selection.js'
 
 test('어느 방향으로 드래그해도 정규화된 선택 영역을 만든다', () => {
@@ -45,4 +48,77 @@ test('Cmd/Ctrl 드래그는 기존 선택을 기준으로 겹친 항목을 토�
   )
 
   assert.deepEqual([...result].sort(), ['added', 'untouched'])
+})
+
+test('measureFixedCoordinateFrame measures root zoom scale and origin independently of border size', () => {
+  for (const zoom of [0.8, 0.9, 1, 1.1, 1.25]) {
+    const originOffset = { x: 12, y: 8 }
+    const borderPx = 2
+    const element = {
+      style: { left: '5px', top: '6px', width: '7px', height: '8px' },
+      getBoundingClientRect() {
+        const left = Number.parseFloat(this.style.left) || 0
+        const top = Number.parseFloat(this.style.top) || 0
+        const width = Number.parseFloat(this.style.width) || 0
+        const height = Number.parseFloat(this.style.height) || 0
+        return {
+          left: originOffset.x + left * zoom,
+          top: originOffset.y + top * zoom,
+          width: (width + borderPx) * zoom,
+          height: (height + borderPx) * zoom,
+        }
+      },
+    }
+
+    const frame = measureFixedCoordinateFrame(element)
+    assert.ok(Math.abs(frame.originX - originOffset.x) < 1e-6)
+    assert.ok(Math.abs(frame.originY - originOffset.y) < 1e-6)
+    assert.ok(Math.abs(frame.scaleX - zoom) < 1e-6)
+    assert.ok(Math.abs(frame.scaleY - zoom) < 1e-6)
+    assert.ok(Math.abs(frame.sizeScaleX - zoom) < 1e-6)
+    assert.ok(Math.abs(frame.sizeScaleY - zoom) < 1e-6)
+    assert.deepEqual(element.style, { left: '5px', top: '6px', width: '7px', height: '8px' })
+  }
+})
+
+test('toMarqueeStyleRect maps viewport coordinates back into zoomed fixed CSS pixels', () => {
+  const selection = createSelectionRect(200, 260, 440, 380)
+  for (const zoom of [0.8, 0.9, 1, 1.1, 1.25]) {
+    const frame = {
+      originX: 0,
+      originY: 0,
+      scaleX: zoom,
+      scaleY: zoom,
+      sizeScaleX: zoom,
+      sizeScaleY: zoom,
+    }
+    const cssRect = toMarqueeStyleRect(selection, frame)
+    assert.ok(Math.abs(cssRect.left * zoom - selection.left) < 1e-6)
+    assert.ok(Math.abs(cssRect.top * zoom - selection.top) < 1e-6)
+    assert.ok(Math.abs(cssRect.width * zoom - selection.width) < 1e-6)
+    assert.ok(Math.abs(cssRect.height * zoom - selection.height) < 1e-6)
+  }
+
+  const shifted = toMarqueeStyleRect(selection, {
+    originX: 20,
+    originY: 10,
+    scaleX: 1.25,
+    scaleY: 1.25,
+    sizeScaleX: 1.25,
+    sizeScaleY: 1.25,
+  })
+  assert.deepEqual(shifted, { left: 144, top: 200, width: 192, height: 96 })
+})
+
+test('clipRectToBounds clips partially scrolled items and excludes items outside visible bounds', () => {
+  const bounds = { left: 200, top: 300, right: 1000, bottom: 700 }
+  assert.equal(clipRectToBounds({ left: 220, top: 100, right: 500, bottom: 280 }, bounds), null)
+  assert.deepEqual(
+    clipRectToBounds({ left: 220, top: 250, right: 500, bottom: 420 }, bounds),
+    { left: 220, top: 300, right: 500, bottom: 420, width: 280, height: 120 },
+  )
+  assert.deepEqual(
+    clipRectToBounds({ left: 220, top: 320, right: 500, bottom: 480 }, bounds),
+    { left: 220, top: 320, right: 500, bottom: 480, width: 280, height: 160 },
+  )
 })

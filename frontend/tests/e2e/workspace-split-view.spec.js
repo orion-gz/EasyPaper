@@ -25,10 +25,17 @@ async function openDoc(page, id) {
   await expect(reader(page, id).locator('#document-find')).toBeVisible({ timeout: 20000 })
 }
 
+// Tabs are drawn anew when a document's status changes, and one replaced at that moment has no box.
+async function boxOf(locator) {
+  let box = null
+  await expect.poll(async () => (box = await locator.boundingBox())).not.toBeNull()
+  return box
+}
+
 async function dragTabToSplitSide(page, tabId, side, { cancel = false } = {}) {
   const source = tabEl(page, tabId)
   const outlet = page.locator('#workspace-tab-panel')
-  const from = await source.boundingBox()
+  const from = await boxOf(source)
   const to = await outlet.boundingBox()
   const targetX = side === 'left' ? to.x + to.width * 0.25 : to.x + to.width * 0.75
   const targetY = to.y + to.height * 0.45
@@ -48,7 +55,7 @@ async function dragTabToSplitSide(page, tabId, side, { cancel = false } = {}) {
 async function dragTabToGroup(page, tabId, side) {
   const source = tabEl(page, tabId)
   const targetList = tabGroup(page, side).locator('.workspace-tab-strip')
-  const from = await source.boundingBox()
+  const from = await boxOf(source)
   const to = await targetList.boundingBox()
   const targetX = to.x + Math.max(12, to.width - 24)
   const targetY = to.y + to.height / 2
@@ -343,7 +350,9 @@ test('single tab cannot open split overlay and split tab bar geometry holds at 0
   const leftFrame = await page.locator('iframe[data-document-id="split-a"]').boundingBox()
   const rightFrame = await page.locator('iframe[data-document-id="split-b"]').boundingBox()
   const panelBox = await page.locator('#workspace-tab-panel').boundingBox()
-  expect(Math.abs(leftFrame.width - leftGroupBox.width)).toBeLessThanOrEqual(2)
+  // The back/forward buttons take the left end of the top bar, so the left tab group is that much narrower than its pane.
+  const historyNavBox = await page.locator('.workspace-history-nav').boundingBox()
+  expect(Math.abs(leftFrame.width - leftGroupBox.width - historyNavBox.width)).toBeLessThanOrEqual(2)
   // The right group starts at its pane and ends where the topbar actions (AI button) begin.
   const actionsBox = await page.locator('.workspace-topnav-actions').boundingBox()
   expect(Math.abs(rightFrame.x - rightGroupBox.x)).toBeLessThanOrEqual(2)

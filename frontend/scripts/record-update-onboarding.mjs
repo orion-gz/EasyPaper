@@ -12,7 +12,7 @@ import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 import { SAMPLE_PDF_A, mockBaseRoutes } from '../tests/e2e/helpers.js'
-import { ONBOARDING_SCENES, scenes } from './update-onboarding-scenes.mjs'
+import { ONBOARDING_SCENES, installStreams, scenes } from './update-onboarding-scenes.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(root, 'dist')
@@ -90,30 +90,6 @@ function installCursor() {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install)
   else install()
-}
-
-// SSE responses arrive event by event, like the real server, so the UI animates as it builds.
-// A stream entry is [delayMs, payload] or [delayMs, payload, eventName] for named events.
-function installStreams(streams) {
-  const nativeFetch = window.fetch
-  window.fetch = (input, init) => {
-    const url = new URL(typeof input === 'string' ? input : input.url, location.href)
-    const stream = streams[url.pathname]
-    if (!stream) return nativeFetch(input, init)
-    const encoder = new TextEncoder()
-    const body = new ReadableStream({
-      async start(controller) {
-        for (const [delay, event, name] of stream) {
-          await new Promise(resolve => setTimeout(resolve, delay))
-          controller.enqueue(encoder.encode(`${name ? `event: ${name}\n` : ''}data: ${JSON.stringify(event)}\n\n`))
-        }
-        // Lets a scene switch its mocked server state once the stream has finished.
-        await window.__demoStreamDone?.()
-        controller.close()
-      },
-    })
-    return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
-  }
 }
 
 const motion = page => ({

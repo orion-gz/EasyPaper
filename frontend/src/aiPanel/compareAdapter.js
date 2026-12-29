@@ -9,19 +9,30 @@ export function compareTarget(docs) {
   return { kind: 'compare', id: sorted.map(doc => doc.id).join(','), label: sorted.map(doc => doc.title).join(' · ') }
 }
 
-export function createCompareAdapter({ composerTools = null }) {
+/** docTitle(id): a paper's title; a conversation picked from the list carries only ids. */
+export function createCompareAdapter({ composerTools = null, docTitle = id => id }) {
   return {
     kind: 'compare',
     composerTools,
     targetOf: () => null,
     getContext: () => ({}),
+    // Taking a paper out keeps the conversation: its target stays the full set.
+    docs: (target, { excluded } = {}) => target.id.split(',').filter(id => !excluded?.has(id)).map(id => ({ id, title: docTitle(id) })),
     starterPrompt: () => t('chat:compare.promptMethod'),
-    stream({ target, conversationId, newConversation, messages, onToken, onDone, onError, onEvent }) {
+    stream({ target, conversationId, newConversation, regenerateId, messages, context = {}, onToken, onDone, onError, onEvent }) {
+      const requestedSkills = context.requestedSkills ?? context.requested_skills
       return streamCompareChatAPI({
         doc_ids: target.id.split(','),
+        excluded_doc_ids: context.excludedDocIds || [],
         conversation_id: conversationId || undefined,
         new_conversation: newConversation || undefined,
+        regenerate_message_id: regenerateId || undefined,
         messages,
+        enable_ui: context.enableUi !== undefined ? Boolean(context.enableUi) : true,
+        enable_sandbox_visual: context.enableSandboxVisual !== undefined ? Boolean(context.enableSandboxVisual) : true,
+        ui_action: context.uiAction || undefined,
+        requested_skills: Array.isArray(requestedSkills) && requestedSkills.length ? requestedSkills : undefined,
+        visual_format: context.visualFormat || undefined,
       }, { onToken, onDone, onError, onEvent })
     },
   }

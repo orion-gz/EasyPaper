@@ -11,7 +11,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from services import db, library, cache
+from services import db, glossary, library, cache
 from services.conversations import PAGE_KINDS, compare_target
 
 FORMAT = 'easypaper-user-data'
@@ -25,10 +25,12 @@ USER_TABLES = (
     'user_workspace_settings', 'user_language_settings', 'user_reading_profiles',
     'document_mode_metrics', 'reading_time', 'reading_time_receipts',
     'reading_sessions', 'reading_page_evidence', 'paper_reading_stats', 'folders',
-    'research_whiteboards', 'conversations',
+    'research_whiteboards', 'conversations', 'pending_imports',
 )
 CONVERSATION_MESSAGE_TABLES = ('chats', 'paper2code_chats')
 SCREEN_KINDS = ('graph', 'whiteboard', *PAGE_KINDS)
+# What the link of a chat to a paper that was deleted for good says outside its library.
+DELETED_PAPER = ''
 DOC_TABLES = (
     'translations', 'chats', 'page_insights', 'document_tasks', 'parsing_diagnostics',
     'reparse_previews', 'chat_evidence', 'paper_concepts', 'annotations', 'memos',
@@ -39,7 +41,7 @@ DOC_TABLES = (
 TABLES = ('documents', 'compare_sessions', *USER_TABLES, *DOC_TABLES,
           'document_task_pages', 'question_concepts', 'concepts', 'concept_edges', 'paper_edges')
 OPTIONAL_TABLES = frozenset({
-    'research_whiteboards', 'conversations',
+    'research_whiteboards', 'conversations', 'pending_imports',
     'paper2code_eligibility', 'paper2code_projects', 'paper2code_concepts',
     'paper2code_comments', 'paper2code_chats',
 })
@@ -96,10 +98,20 @@ def _snapshot(conn, username):
     return tables
 
 
+def _chat_lists(conn, username, tables):
+    """AI Chats list state that is not in `tables`: paper groups, and the papers of graph chats."""
+    live = {r['id'] for r in tables['documents']}
+    return {
+        'chat_paper_groups': [r for r in _rows(conn, 'chat_paper_groups', 'WHERE username = ?', (username,)) if r['doc_id'] in live],
+        'conversation_docs': _in_rows(conn, 'conversation_docs', 'conversation_id', {r['id'] for r in tables['conversations']}),
+    }
+
+
 def export_archive(username, browser_data, destination, *, sync_export=None):
     with closing(db.get_db()) as conn:
         conn.execute('BEGIN')
         tables = _snapshot(conn, username)
+        chat_lists = _chat_lists(conn, username, tables)
         conn.rollback()
     if sync_export:
         sync_export.prepare(tables)
@@ -157,9 +169,14 @@ def export_archive(username, browser_data, destination, *, sync_export=None):
         manifest = {'format': FORMAT, 'version': VERSION,
                     'exported_at': datetime.now(timezone.utc).isoformat(),
                     'tables': tables, 'browser_data': filter_browser_data(browser_data, sessions, username, {r['id'] for r in tables['reading_sessions']}),
-                    'system_settings': system_settings(), 'files': files}
+                    'system_settings': system_settings(), 'files': files,
+                    # Not a table: versions that do not know this key ignore it instead of refusing the backup.
+                    'chat_lists': chat_lists}
         if sync_export:
             manifest = sync_export.transform(manifest)
+        else:
+            # Not a table: versions that do not know this key ignore it instead of refusing the backup.
+            manifest['chat_lists'] = chat_lists
         payload = json.dumps(manifest, ensure_ascii=False).encode('utf-8')
         if len(payload) > MAX_MANIFEST_BYTES or expanded_bytes + len(payload) > MAX_EXPANDED_BYTES:
             raise InvalidArchive('Backup manifest exceeds supported size limits.')
@@ -198,6 +215,9 @@ def _read_archive(archive):
     for rows in tables.values():
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise InvalidArchive('Invalid table data.')
+    glossaries = [json.loads(row.get('glossary') or '{}') for row in tables['user_language_settings']]
+    if not all(map(glossary.is_valid, [manifest.get('glossary', {}), *glossaries])):
+        raise InvalidArchive('Invalid glossary.')
     browser = manifest.get('browser_data', {})
     if not isinstance(manifest.get('system_settings', {}), dict):
         raise InvalidArchive('Invalid system settings.')
@@ -235,6 +255,21 @@ def _remap_insight_references(kind, content, document_ids):
         if isinstance(item, dict) and isinstance(item.get('doc_id'), str)
         and item['doc_id'] in document_ids
     ]
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _remap_memory_sources(verification_json, document_ids, board_ids):
+    """Remap the papers and boards that an answer looked up. One that is not here keeps its id, which names nothing."""
+    if not isinstance(verification_json, str) or '"memory"' not in verification_json:
+        return verification_json
+    try:
+        value = json.loads(verification_json)
+    except ValueError:
+        return verification_json
+    sources = value.get('memory') if isinstance(value, dict) else None
+    for source in sources if isinstance(sources, list) else ():
+        if isinstance(source, dict) and isinstance(source.get('id'), str):
+            source['id'] = (board_ids if source.get('kind') == 'board' else document_ids).get(source['id'], source['id'])
     return json.dumps(value, ensure_ascii=False)
 
 
@@ -281,6 +316,74 @@ def _remap_whiteboard_state(state_json, document_ids):
     return json.dumps(state, ensure_ascii=False, separators=(',', ':'))
 
 
+_MAX_CHAT_UI_REMAP_DEPTH = 32
+
+
+def _remap_chat_ui_doc_refs(obj, live_document_ids, _depth=0):
+    """Deep-remap known document reference keys inside a persisted A2UI surface."""
+    if _depth > _MAX_CHAT_UI_REMAP_DEPTH:
+        raise RecursionError("chat ui_payload exceeded max nesting depth")
+    if isinstance(obj, list):
+        return [_remap_chat_ui_doc_refs(item, live_document_ids, _depth + 1) for item in obj]
+    if not isinstance(obj, dict):
+        return obj
+    out = {}
+    for k, v in obj.items():
+        if k in ('doc_id', '_doc_id', 'left_doc_id', 'right_doc_id'):
+            if isinstance(v, str) and v.strip():
+                # Map live doc IDs; replace unknown/foreign IDs with an unowned sentinel
+                # so compile_and_validate_surface drops or clears stale links.
+                out[k] = live_document_ids.get(v.strip(), '__unowned_import_doc__')
+            else:
+                out[k] = v
+        elif k == 'doc_ids' and isinstance(v, list):
+            out[k] = [
+                live_document_ids[d.strip()]
+                for d in v
+                if isinstance(d, str) and d.strip() in live_document_ids
+            ]
+        else:
+            out[k] = _remap_chat_ui_doc_refs(v, live_document_ids, _depth + 1)
+    return out
+
+
+def _remap_and_validate_chat_ui(ui_payload_json, *, live_document_ids, total_pages_by_new_doc, default_doc_id=None):
+    """Remap document IDs and strictly re-validate imported chats.ui_payload."""
+    if not ui_payload_json or not isinstance(ui_payload_json, str):
+        return None
+    try:
+        parsed = json.loads(ui_payload_json)
+    except (TypeError, ValueError, RecursionError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    try:
+        remapped = _remap_chat_ui_doc_refs(parsed, live_document_ids)
+    except RecursionError:
+        return None
+    # Normalize Table row _doc_id / _page_num back to doc_id / page_num before re-compilation
+    for comp in remapped.get('components') or []:
+        if isinstance(comp, dict) and comp.get('type') == 'Table' and isinstance(comp.get('rows'), list):
+            for r in comp['rows']:
+                if isinstance(r, dict):
+                    if '_doc_id' in r and 'doc_id' not in r:
+                        r['doc_id'] = r.pop('_doc_id')
+                    if '_page_num' in r and 'page_num' not in r:
+                        r['page_num'] = r.pop('_page_num')
+    from services.a2ui_protocol import compile_and_validate_surface_dict
+    validated = compile_and_validate_surface_dict(
+        remapped,
+        surface_id=str(remapped.get('surfaceId') or 'imported'),
+        allowed_doc_ids=set(live_document_ids.values()),
+        total_pages_by_doc=total_pages_by_new_doc,
+        default_doc_id=default_doc_id,
+        allow_sandbox_visual=True,
+    )
+    if not validated:
+        return None
+    return json.dumps(validated, ensure_ascii=False, sort_keys=True)
+
+
 def _remap_paper2code_chat_code_ref(code_ref_json, concept_ids):
     """Remap Paper2Code concept IDs embedded inside paper2code_chats.code_ref_json."""
     if not code_ref_json:
@@ -302,6 +405,21 @@ def _remap_paper2code_chat_code_ref(code_ref_json, concept_ids):
     return json.dumps(ref, ensure_ascii=False, separators=(',', ':'))
 
 
+def _restore_chat_lists(conn, lists, username, documents, conversations):
+    """AI Chats list state. Rows about papers or chats outside the backup are left out."""
+    if not isinstance(lists, dict):
+        return
+    for row in lists.get('chat_paper_groups', []):
+        if row['doc_id'] in documents:
+            pin = row['pin_order'] if isinstance(row['pin_order'], int) else None
+            conn.execute('INSERT INTO chat_paper_groups (username, doc_id, title, pin_order, locked) VALUES (?, ?, ?, ?, ?)',
+                         (username, documents[row['doc_id']], str(row['title']), pin, int(bool(row['locked']))))
+    for row in lists.get('conversation_docs', []):
+        if row['conversation_id'] in conversations:
+            conn.execute('INSERT OR IGNORE INTO conversation_docs (conversation_id, doc_id) VALUES (?, ?)',
+                         (conversations[row['conversation_id']], documents.get(row['doc_id'], DELETED_PAPER)))
+
+
 def import_archive(username, source, *, preserve_user_settings=False, sync_context=None):
     """Validate and stage before writing. On failure roll back DB and new files."""
     published = []
@@ -320,6 +438,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                 'documents', 'folders', 'document_tasks', 'reparse_previews',
                 'reading_sessions', 'research_whiteboards',
                 'paper2code_concepts', 'paper2code_comments', 'conversations',
+                'pending_imports',
             ):
                 mapping = {}
                 for row in tables.get(table, []):
@@ -332,6 +451,12 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
             document_count = len(docs)
             file_sessions = set(docs)
             live_document_ids = dict(docs)
+            total_pages_by_new_doc = {
+                live_document_ids[r['id']]: int(r.get('total_pages') or 0)
+                for r in tables.get('documents', [])
+                if r.get('id') in live_document_ids
+            }
+            live_new_doc_ids = set(live_document_ids.values())
 
             def map_document_id(old):
                 if not isinstance(old, str) or not SAFE_ID.fullmatch(old):
@@ -449,6 +574,17 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         row['content'] = _remap_insight_references(row['kind'], row['content'], live_document_ids)
                     if table == 'research_whiteboards':
                         row['state_json'] = _remap_whiteboard_state(row.get('state_json'), live_document_ids)
+                    if table == 'chats' and row.get('ui_payload') is not None:
+                        chat_default_doc = row['doc_id'] if row.get('doc_id') in live_new_doc_ids else None
+                        row['ui_payload'] = _remap_and_validate_chat_ui(
+                            row.get('ui_payload'),
+                            live_document_ids=live_document_ids,
+                            total_pages_by_new_doc=total_pages_by_new_doc,
+                            default_doc_id=chat_default_doc,
+                        )
+                    if table in CONVERSATION_MESSAGE_TABLES:
+                        row['evidence_verification'] = _remap_memory_sources(
+                            row.get('evidence_verification'), live_document_ids, maps['research_whiteboards'])
                     if table == 'conversations':
                         if row.get('legacy'):
                             continue
@@ -482,6 +618,10 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                     if table in ('user_workspace_settings', 'user_language_settings', 'user_reading_profiles'):
                         if preserve_user_settings:
                             continue
+                        if table == 'user_language_settings' and 'glossary' not in row:
+                            # A backup from before the glossary existed must not erase the current one.
+                            kept = conn.execute('SELECT glossary FROM user_language_settings WHERE username=?', (username,)).fetchone()
+                            row['glossary'] = kept['glossary'] if kept else None
                         conn.execute(f'DELETE FROM "{table}" WHERE username=?', (username,))
                     if table == 'reading_time_receipts':
                         row['request_id'] = maps['receipts'][row['request_id']]
@@ -494,7 +634,15 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                         sync_context.record(table, old_id, row.get('id', inserted))
                     if table == 'chats':
                         maps['chats'][old_id] = inserted
+            if sync_context and 'chat_lists' in manifest:
+                conn.execute('DELETE FROM chat_paper_groups WHERE username = ?', (username,))
+                # Links to papers that are gone stay: a server of an older version leaves them out of its answer.
+                conn.executemany('DELETE FROM conversation_docs WHERE conversation_id = ? AND doc_id IN (SELECT id FROM documents)',
+                                 [(conversation,) for conversation in sync_context.old_conversations])
+            _restore_chat_lists(conn, manifest.get('chat_lists'), username, live_document_ids, maps['conversations'])
             if sync_context:
+                if 'glossary' in manifest:
+                    db.db_write_glossary(conn, username, manifest['glossary'])
                 sync_context.move_old_files()
             for path, target, label, new in staged:
                 root = target if label == 'cache' else Path(library.LIBRARY_DIR if label == 'library' else library.UPLOAD_DIR) / new
@@ -510,7 +658,7 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
             conn.commit()
             if sync_context:
                 sync_context.finish()
-            return {'documents': document_count, 'id_map': {**sessions, **maps['folders'], **maps['reading_sessions'], **maps['receipts'], **maps['research_whiteboards']},
+            return {'documents': document_count, 'id_map': {**sessions, **maps['folders'], **maps['reading_sessions'], **maps['receipts'], **maps['research_whiteboards'], **maps['pending_imports']},
                     'browser_data': manifest.get('browser_data', {}),
                     'system_settings': {k: v for k, v in manifest.get('system_settings', {}).items() if k in SYSTEM_KEYS and isinstance(v, str)}}
     except Exception as exc:
@@ -528,8 +676,9 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
 
 SYSTEM_KEYS = ('ollama_host', 'trans_provider', 'trans_model', 'chat_provider', 'chat_model',
                'default_ai_provider', 'default_ai_model', 'analysis_provider', 'analysis_model',
-               'library_provider', 'library_model', 'graph_provider', 'graph_model',
-               'whiteboard_provider', 'whiteboard_model', 'openalex_mailto', 'pdf_parser_engine',
+               'library_provider', 'library_model', 'whiteboard_provider', 'whiteboard_model',
+               'paper2code_provider', 'paper2code_model', 'figure_provider', 'figure_model',
+               'openalex_mailto', 'pdf_parser_engine',
                'translation_prompt_template', 'translation_prompt_editor')
 DOC_STORAGE_PREFIXES = (
     'easypaper_annotations_', 'easypaper_memos_all_hidden_', 'easypaper_memos_',

@@ -3,6 +3,7 @@ import time
 
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from routers.upload import require_session_owner
 from services.llm_client import ephemeral_session_id
@@ -11,20 +12,23 @@ from services.ownership import require_owned_document
 from services.primer import (get_cached_primer, invalidate_primer_cache,
     get_cached_document_overview, invalidate_document_overview,
     generate_adaptive_document_briefing, get_cached_adaptive_briefing,
-    invalidate_adaptive_briefing)
+    invalidate_adaptive_briefing, link_related_papers)
 from services.library import get_primer_figure_path
 
 router = APIRouter()
 
 
-def _validated_languages(session: dict, target_value: str) -> tuple[str, str]:
+def _validated_languages(session: dict, target_value: str | None, username: str) -> tuple[str, str]:
     from services.languages import (
-        api_language_error, normalize_document_language, resolve_source_language,
+        api_language_error, normalize_document_language, resolve_output_language, resolve_source_language,
     )
-    try:
-        target = normalize_document_language(target_value, allow_legacy=True)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(target_value))
+    if target_value is not None:
+        try:
+            target = normalize_document_language(target_value, allow_legacy=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_language_error(target_value))
+    else:
+        target = resolve_output_language(scope="document", doc=session, username=username)
     requested_source = session.get("source_language") or "auto"
     try:
         source = resolve_source_language(session, requested_source)
@@ -141,12 +145,12 @@ def _ensure_generation_started(doc_id: str, target_lang: str, source_lang: str, 
 
 
 @router.get("/library/{doc_id}/primer")
-async def get_primer(doc_id: str, target_lang: str = "ko", current_user: str = Depends(get_current_user)):
+async def get_primer(doc_id: str, target_lang: str | None = None, current_user: str = Depends(get_current_user)):
     """읽기 전 브리핑 콘텐츠를 반환합니다. 업로드 직후 백그라운드로 이미 생성되어
     있으면 캐시에서 즉시 반환하고, 아직 없으면(구버전 문서 등) 백그라운드 생성을
     시작(또는 이미 진행 중이면 그대로 두고)하고 {"status": "pending"}을 반환합니다."""
     session = await asyncio.to_thread(require_session_owner, doc_id, current_user)
-    target_lang, source_lang = _validated_languages(session, target_lang)
+    target_lang, source_lang = _validated_languages(session, target_lang, current_user)
     from services.processing_policy import ensure_processing_allowed
     ensure_processing_allowed(session, "primer")
     document_mode = session.get("document_mode", "research")
@@ -162,7 +166,7 @@ async def get_primer(doc_id: str, target_lang: str = "ko", current_user: str = D
             else get_cached_primer(doc_id, target_lang=target_lang, source_lang=source_lang)
         )
     if cached:
-        return cached
+        return await asyncio.to_thread(link_related_papers, cached, doc_id, current_user)
     from services.document_tasks import list_tasks
     matching = next((task for task in list_tasks(doc_id)
                      if task["kind"] == "primer"
@@ -176,12 +180,12 @@ async def get_primer(doc_id: str, target_lang: str = "ko", current_user: str = D
 
 
 @router.post("/library/{doc_id}/primer/regenerate")
-async def regenerate_primer(doc_id: str, target_lang: str = "ko", current_user: str = Depends(get_current_user)):
+async def regenerate_primer(doc_id: str, target_lang: str | None = None, current_user: str = Depends(get_current_user)):
     """캐시된 브리핑을 지우고 처음부터 다시 생성을 시작합니다. 사용자가 결과가
     부실하다고 느낄 때 수동으로 재시도할 수 있게 하는 용도. GET과 마찬가지로
     생성은 백그라운드로 돌리고 즉시 {"status": "pending"}을 반환한다."""
     session = await asyncio.to_thread(require_session_owner, doc_id, current_user)
-    target_lang, source_lang = _validated_languages(session, target_lang)
+    target_lang, source_lang = _validated_languages(session, target_lang, current_user)
     from services.processing_policy import ensure_processing_allowed
     ensure_processing_allowed(session, "primer")
     document_mode = session.get("document_mode", "research")
@@ -195,6 +199,29 @@ async def regenerate_primer(doc_id: str, target_lang: str = "ko", current_user: 
     _ensure_generation_started(doc_id, target_lang, source_lang, session, current_user)
     await asyncio.sleep(0)
     return {"status": "pending"}
+
+
+class BriefVisualRequest(BaseModel):
+    target_lang: str | None = None
+    force: bool = False
+
+
+@router.get("/library/{doc_id}/brief-visual")
+async def get_brief_visual(doc_id: str, target_lang: str | None = None, current_user: str = Depends(get_current_user)):
+    """브리핑 그림의 상태를 반환합니다. 화면이 반복해서 조회하므로 생성은 시작하지 않습니다."""
+    from services.brief_visual import get_state
+    doc = require_owned_document(doc_id, current_user)
+    target, _ = _validated_languages(doc, target_lang, current_user)
+    return get_state(doc, target)
+
+
+@router.post("/library/{doc_id}/brief-visual")
+async def start_brief_visual(doc_id: str, body: BriefVisualRequest, current_user: str = Depends(get_current_user)):
+    """저장된 브리핑 그림을 반환하거나 백그라운드 생성을 시작합니다. force는 새로 만듭니다."""
+    from services.brief_visual import start
+    doc = require_owned_document(doc_id, current_user)
+    target, _ = _validated_languages(doc, body.target_lang, current_user)
+    return start(doc, target, body.force)
 
 
 @router.get("/library/{doc_id}/primer-figure")

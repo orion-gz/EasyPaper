@@ -157,8 +157,25 @@ test('워크스페이스 모드별 테마와 강조색을 독립적으로 적용
   expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent-mid').trim())).toBe('#e0677a')
   await page.reload()
   await page.locator('#workspace-mode-switch [data-workspace-mode="general"]').click()
+  // Both modes are light by now, so only the accent shows that the switch is done.
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent-mid').trim())).toBe('#5457b8')
   await expect(page.locator('body')).toHaveClass(/light-theme/)
-  expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--accent-mid').trim())).toBe('#5457b8')
+})
+
+test('버튼을 누르고 있는 동안 페이지 문구를 불러와도 클릭이 사라지지 않는다', async ({ page }) => {
+  await mockBaseRoutes(page, { documents: [] })
+  await gotoApp(page)
+  const general = page.locator('#workspace-mode-switch [data-workspace-mode="general"]')
+  const label = await general.evaluateHandle(button => button.firstChild)
+  await general.hover()
+  await page.mouse.down()
+  // Opening a page translates the whole document again.
+  await page.evaluate(() => { location.hash = '#notes' })
+  await expect(page.locator('#page-notes')).toHaveClass(/active/)
+  await page.mouse.up()
+  // WebKit sends no click when the text under the pointer was replaced meanwhile.
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-mode', 'general')
+  expect(await general.evaluate((button, node) => button.firstChild === node, label)).toBe(true)
 })
 
 test('설정 모달을 빠르게 다시 열어도 열린 상태를 유지한다', async ({ page }) => {
@@ -178,7 +195,7 @@ test('설정 카테고리를 키보드로 전환하고 좁은 화면에서 상�
   await page.locator('#sidebar-settings-btn').click()
 
   const categoryButtons = page.locator('.settings-nav .tab-btn')
-  await expect(categoryButtons).toHaveCount(10)
+  await expect(categoryButtons).toHaveCount(12)
   await expect(page.locator('#settings-nav-shortcuts')).toHaveText('단축키')
   await expect(page.locator('#settings-nav-general')).toHaveAttribute('aria-selected', 'true')
 

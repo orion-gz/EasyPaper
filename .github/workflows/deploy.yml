@@ -17,10 +17,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: deploy
-  cancel-in-progress: false
-
+# 워크플로 전체에 concurrency를 걸면 앞선 병합의 테스트가 끝날 때까지 다음 병합의
+# 테스트가 시작조차 못 한다. 배포는 self-hosted runner가 하나뿐이라 어차피 한 번에
+# 하나씩 실행되고, 순서가 뒤바뀐 경우는 아래 Sync 단계에서 건너뛴다.
 jobs:
   backend-tests:
     uses: ./.github/workflows/backend-test.yml
@@ -34,19 +33,29 @@ jobs:
     runs-on: [self-hosted, easypaper]
     steps:
       - name: Sync deploy clone to validated commit
+        id: sync
         env:
           DEPLOY_SHA: ${{ github.sha }}
         working-directory: /home/ubuntu/deploy/EasyPaper
         run: |
           git fetch origin "$DEPLOY_SHA"
+          # 더 새로운 커밋이 먼저 배포됐으면 되돌리지 않는다. 재실행이나 수동 실행은 의도한 롤백으로 본다.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ] \
+            && [ "$(git rev-parse HEAD)" != "$DEPLOY_SHA" ] && git merge-base --is-ancestor "$DEPLOY_SHA" HEAD; then
+            echo "A newer commit is already deployed; skipping $DEPLOY_SHA"
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git checkout --detach "$DEPLOY_SHA"
           git reset --hard "$DEPLOY_SHA"
 
       - name: Install backend dependencies
+        if: steps.sync.outputs.stale != 'true'
         working-directory: /home/ubuntu/deploy/EasyPaper/backend
         run: .venv/bin/pip install -r requirements.txt
 
       - name: Build frontend
+        if: steps.sync.outputs.stale != 'true'
         working-directory: /home/ubuntu/deploy/EasyPaper/frontend
         run: |
           npm ci
@@ -54,9 +63,11 @@ jobs:
           git -C .. rev-parse HEAD > dist/.build-commit
 
       - name: Restart easypaper.service
+        if: steps.sync.outputs.stale != 'true'
         run: sudo systemctl restart easypaper
 
       - name: Health check
+        if: steps.sync.outputs.stale != 'true'
         run: |
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:8000/ >/dev/null; then

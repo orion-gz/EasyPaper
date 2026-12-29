@@ -189,6 +189,8 @@ export function downloadBoardJson(title, state, viewport) {
   triggerDownload(new Blob([payload], { type: 'application/json;charset=utf-8' }), safeFilename(title, 'json'))
 }
 
+const CANVAS_FONT_FAMILY = "Pretendard, 'Hiragino Sans', 'Yu Gothic UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK JP', 'Noto Sans Devanagari', system-ui, sans-serif"
+
 const STICKY_BG = {
   amber: '#fef3c7',
   mint: '#d1fae5',
@@ -273,7 +275,7 @@ export async function downloadBoardPng({ title, state, worldElement, selectedIte
     ctx.stroke()
     ctx.setLineDash([])
     ctx.fillStyle = isLight ? '#18181b' : '#f4f4f5'
-    ctx.font = '600 15px Pretendard, system-ui, sans-serif'
+    ctx.font = `600 15px ${CANVAS_FONT_FAMILY}`
     ctx.fillText(frame.title || '', frame.x + 14, frame.y + 24)
     ctx.restore()
   }
@@ -290,7 +292,7 @@ export async function downloadBoardPng({ title, state, worldElement, selectedIte
     ctx.stroke(p2d)
     ctx.setLineDash([])
     if (conn.label) {
-      ctx.font = '600 12px Pretendard, system-ui, sans-serif'
+      ctx.font = `600 12px ${CANVAS_FONT_FAMILY}`
       const tw = ctx.measureText(conn.label).width + 14
       ctx.fillStyle = isLight ? '#ffffff' : '#1e2028'
       ctx.strokeStyle = isLight ? '#d4d4d8' : '#3f3f46'
@@ -328,7 +330,7 @@ export async function downloadBoardPng({ title, state, worldElement, selectedIte
         } catch {}
       } else {
         ctx.fillStyle = '#71717a'
-        ctx.font = '600 13px Pretendard, system-ui, sans-serif'
+        ctx.font = `600 13px ${CANVAS_FONT_FAMILY}`
         const label = item.type === 'stack'
           ? `Stack (${(item.pages || []).length}p)`
           : `Page ${item.pageNum}`
@@ -385,7 +387,7 @@ export async function downloadBoardPng({ title, state, worldElement, selectedIte
       ctx.fill()
       ctx.stroke()
       ctx.fillStyle = isLight ? '#0f172a' : '#f8fafc'
-      ctx.font = '700 13px Pretendard, system-ui, sans-serif'
+      ctx.font = `700 13px ${CANVAS_FONT_FAMILY}`
       ctx.fillText(item.title || 'Comparison Matrix', item.x + 14, item.y + 24)
       const cols = item.columns || []
       const rows = item.rows || []
@@ -395,11 +397,11 @@ export async function downloadBoardPng({ title, state, worldElement, selectedIte
         ctx.fillStyle = isLight ? '#f1f5f9' : '#252936'
         ctx.fillRect(item.x + 10, headerY, item.w - 20, 26)
         ctx.fillStyle = isLight ? '#0f172a' : '#e2e8f0'
-        ctx.font = '600 11.5px Pretendard, system-ui, sans-serif'
+        ctx.font = `600 11.5px ${CANVAS_FONT_FAMILY}`
         cols.forEach((col, ci) => {
           ctx.fillText(String(col).slice(0, 18), item.x + 16 + ci * colW, headerY + 17)
         })
-        ctx.font = '400 11px Pretendard, system-ui, sans-serif'
+        ctx.font = `400 11px ${CANVAS_FONT_FAMILY}`
         rows.forEach((row, ri) => {
           const ry = headerY + 26 + ri * 28
           if (ry + 24 > item.y + item.h) return
@@ -423,7 +425,7 @@ export async function downloadBoardPng({ title, state, worldElement, selectedIte
       ctx.fill()
       ctx.stroke()
       ctx.fillStyle = '#18181b'
-      ctx.font = '500 13px Pretendard, system-ui, sans-serif'
+      ctx.font = `500 13px ${CANVAS_FONT_FAMILY}`
       wrapText(ctx, item.text || '', item.x + 14, item.y + 28, item.w - 28, 20, Math.floor((item.h - 32) / 20))
     } else if (item.type === 'markdown') {
       ctx.fillStyle = isLight ? '#ffffff' : '#1b1e27'
@@ -434,10 +436,10 @@ export async function downloadBoardPng({ title, state, worldElement, selectedIte
       ctx.fill()
       ctx.stroke()
       ctx.fillStyle = isLight ? '#0f172a' : '#f8fafc'
-      ctx.font = '700 14px Pretendard, system-ui, sans-serif'
+      ctx.font = `700 14px ${CANVAS_FONT_FAMILY}`
       ctx.fillText(item.title || 'Research Note', item.x + 14, item.y + 26)
       ctx.fillStyle = isLight ? '#334155' : '#cbd5e1'
-      ctx.font = '400 12.5px Pretendard, system-ui, sans-serif'
+      ctx.font = `400 12.5px ${CANVAS_FONT_FAMILY}`
       wrapText(ctx, item.content || '', item.x + 14, item.y + 48, item.w - 28, 18, Math.floor((item.h - 56) / 18))
     } else if (item.type === 'shape') {
       const strokeC = item.strokeColor || '#3b82f6'
@@ -496,13 +498,13 @@ export async function downloadBoardPng({ title, state, worldElement, selectedIte
       }
       if (item.label) {
         ctx.fillStyle = isLight ? '#18181b' : '#f4f4f5'
-        ctx.font = '600 13px Pretendard, system-ui, sans-serif'
+        ctx.font = `600 13px ${CANVAS_FONT_FAMILY}`
         ctx.textAlign = 'center'
         ctx.fillText(item.label, item.x + item.w / 2, item.y + item.h / 2 + 4)
       }
     } else if (item.type === 'text') {
       ctx.fillStyle = item.color || (isLight ? '#18181b' : '#f4f4f5')
-      ctx.font = `600 ${item.fontSize || 18}px Pretendard, system-ui, sans-serif`
+      ctx.font = `600 ${item.fontSize || 18}px ${CANVAS_FONT_FAMILY}`
       wrapText(ctx, item.text || '', item.x + 4, item.y + (item.fontSize || 18), item.w - 8, (item.fontSize || 18) * 1.4, 20)
     }
     ctx.restore()

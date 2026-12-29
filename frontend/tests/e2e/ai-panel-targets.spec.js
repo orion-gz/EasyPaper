@@ -111,6 +111,43 @@ test('graph page chats about the selected node in the global panel', async ({ pa
   await expect(page.locator('#rg-ask-ai-btn, #rg-inspector-tab-chat, #rg-chat-input')).toHaveCount(0)
 })
 
+test('graph reference papers show as chips and one can be taken out of the question', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupGraph(page)
+  await selectPaper(page, 'One', 'paper:p1')
+  await page.locator('#ai-panel-toggle').click()
+  const docs = panel(page).locator('.ai-panel-doc')
+  await expect(docs).toHaveText(['Paper One', 'Paper Two'])
+  const removeTwo = docs.nth(1).locator('.ai-panel-chip-remove')
+  await expect(removeTwo).toHaveCSS('opacity', '0')
+  await docs.nth(1).hover()
+  await expect(removeTwo).toHaveCSS('opacity', '1')
+  await removeTwo.click()
+  await expect(docs).toHaveText(['Paper One'])
+  // The last paper stays: a node sent with none would read all of its papers.
+  await expect(docs.locator('.ai-panel-chip-remove')).toHaveCount(0)
+  await expect(panel(page).locator('.ai-panel-scope')).toContainText('1')
+  await ask(page, 'Only the first one?')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Graph answer')
+  expect(bodies[0]).toMatchObject({ primary_doc_id: 'p1', related_doc_ids: [], excluded_doc_ids: ['p2'] })
+  expect(bodies[0].graph_context).not.toContain('Paper Two')
+})
+
+test('taking out the selected graph paper leaves a question about the remaining ones', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupGraph(page)
+  await selectPaper(page, 'One', 'paper:p1')
+  await page.locator('#ai-panel-toggle').click()
+  const docs = panel(page).locator('.ai-panel-doc')
+  await docs.first().hover()
+  await docs.first().locator('.ai-panel-chip-remove').click()
+  await expect(docs).toHaveText(['Paper Two'])
+  await expect(panel(page).locator('.ai-panel-scope')).toHaveText('선택한 1편')
+  await ask(page, 'And this one?')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Graph answer')
+  expect(bodies[0]).toMatchObject({ primary_doc_id: null, node_id: null, node_label: null, graph_context: null, related_doc_ids: ['p2'] })
+})
+
 test('graph node selection updates the context chip without switching conversation', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const { bodies } = await setupGraph(page)
@@ -159,10 +196,10 @@ test('opening the panel on the graph enters its most recent conversation', async
 const emptyState = items => ({ schemaVersion: 1, gridStyle: 'dots', groups: {}, items, frames: {}, connectors: {}, strokes: [], savedViews: [] })
 const sticky = (id, text) => ({ id, type: 'sticky', text, x: 100, y: 100, w: 160, h: 120, z: 1, color: 'amber' })
 
-async function setupWhiteboard(page, conversations = []) {
-  await mockBaseRoutes(page, { documents: [] })
+async function setupWhiteboard(page, conversations = [], { board = emptyState({ n1: sticky('n1', 'Sparse attention idea') }), documents = [] } = {}) {
+  await mockBaseRoutes(page, { documents })
   const boards = new Map([
-    ['wb_1', { id: 'wb_1', title: 'Board One', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: emptyState({ n1: sticky('n1', 'Sparse attention idea') }) }],
+    ['wb_1', { id: 'wb_1', title: 'Board One', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: board }],
     ['wb_2', { id: 'wb_2', title: 'Board Two', version: 1, viewport: { x: 0, y: 0, zoom: 1 }, state: emptyState({ n2: sticky('n2', 'Other idea') }) }],
   ])
   await page.route('**/api/whiteboards', route => route.fulfill({
@@ -212,6 +249,30 @@ test('opening the panel on a whiteboard enters its most recent conversation', as
   await expect(panel(page).locator('.chat-message.assistant')).toContainText('Earlier board answer')
 })
 
+test('whiteboard papers show as chips; a removed one leaves the question with its items', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const board = emptyState({
+    n1: sticky('n1', 'Sparse attention idea'),
+    f1: { id: 'f1', type: 'figure', docId: 'p1', label: 'Figure 1', caption: 'Kept figure', pageNum: 1, x: 300, y: 100, w: 160, h: 120, z: 2 },
+    f2: { id: 'f2', type: 'figure', docId: 'p2', label: 'Figure 2', caption: 'Removed figure', pageNum: 1, x: 500, y: 100, w: 160, h: 120, z: 3 },
+  })
+  const { bodies } = await setupWhiteboard(page, [], { board, documents: [
+    { id: 'p1', filename: 'one.pdf', total_pages: 1, metadata: { title: 'Paper One' }, translated_pages: [] },
+    { id: 'p2', filename: 'two.pdf', total_pages: 1, metadata: { title: 'Paper Two' }, translated_pages: [] },
+  ] })
+  await page.locator('#ai-panel-toggle').click()
+  const docs = panel(page).locator('.ai-panel-doc')
+  await expect(docs).toHaveText(['Paper One', 'Paper Two'])
+  await docs.nth(1).hover()
+  await docs.nth(1).locator('.ai-panel-chip-remove').click()
+  await expect(docs).toHaveText(['Paper One'])
+  await ask(page, 'What is left?')
+  await expect(panel(page).locator('.chat-message.assistant')).toContainText('Board answer')
+  expect(bodies[0]).toMatchObject({ related_doc_ids: ['p1'], excluded_doc_ids: ['p2'] })
+  expect(bodies[0].graph_context).toContain('Kept figure')
+  expect(bodies[0].graph_context).not.toContain('Removed figure')
+})
+
 // ── Compare ──
 const COMPARE_DOCS = [
   { id: 'doc-B', filename: 'b.pdf', total_pages: 2, metadata: { title: 'Document B' }, translated_pages: [] },
@@ -239,6 +300,26 @@ test('library compare opens the AI panel on a compare conversation', async ({ pa
   await expect(panel(page).locator('.chat-message.assistant')).toContainText('Compare answer')
   expect(bodies[0]).toMatchObject({ doc_ids: ['doc-A', 'doc-B'], new_conversation: true })
   await expect(page.locator('#compare-screen')).toHaveCount(0)
+})
+
+test('a compared paper can be taken out without leaving the conversation, and comes back on a new compare', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { bodies } = await setupCompare(page)
+  const compare = () => page.evaluate(() => { location.hash = '#compare?ids=doc-A,doc-B' })
+  await compare()
+  const docs = panel(page).locator('.ai-panel-doc')
+  await expect(docs).toHaveText(['Document A', 'Document B'])
+  await ask(page, 'How do they differ?')
+  await expect(panel(page).locator('.chat-message.assistant')).toHaveCount(1)
+  await docs.first().hover()
+  await docs.first().locator('.ai-panel-chip-remove').click()
+  await expect(docs).toHaveText(['Document B'])
+  await ask(page, 'Only B?')
+  await expect(panel(page).locator('.chat-message.assistant')).toHaveCount(2)
+  expect(bodies[0]).toMatchObject({ doc_ids: ['doc-A', 'doc-B'], excluded_doc_ids: [] })
+  expect(bodies[1]).toMatchObject({ doc_ids: ['doc-A', 'doc-B'], excluded_doc_ids: ['doc-A'], conversation_id: 'compare-c1' })
+  await compare()
+  await expect(docs).toHaveText(['Document A', 'Document B'])
 })
 
 test('#compare?ids= deep link opens the most recent compare conversation', async ({ page }) => {
@@ -306,6 +387,31 @@ test('Paper2Code page chats about the open paper; the editor Ask AI quotes code 
   await expect(panel(page).locator('.chat-message.user')).toContainText('Why is x one?')
   await expect(panel(page).locator('.chat-message.user')).not.toContainText('x = 1')
   await expect(panel(page).locator('.ai-panel-scope')).toHaveText('Core')
+  // One reference document: shown, but it cannot be taken out.
+  await expect(panel(page).locator('.ai-panel-doc')).toHaveText('Document A')
+  await expect(panel(page).locator('.ai-panel-doc .ai-panel-chip-remove')).toHaveCount(0)
+})
+
+test('"This document" lists the paper\'s viewer and Paper2Code conversations together', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const row = (id, kind, target, title) => ({ id, kind, target, title, target_label: 'Paper', legacy: 0, created_at: '2026-12-10T00:00:00Z' })
+  await setupPaper2Code(page, [
+    row('doc-a', 'document', 'doc-A', 'Viewer question'),
+    row('p2c-a', 'paper2code', 'doc-A', 'Code question'),
+    row('doc-b', 'document', 'doc-B', 'Other paper question'),
+  ])
+  await page.locator('#ai-panel-toggle').click()
+  // The page still opens on its own kind, not on the newer viewer conversation.
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Code question')
+  await panel(page).locator('#ai-panel-list-toggle').click()
+  await expect(panel(page).locator('[data-list-scope="target"]')).toHaveAttribute('aria-selected', 'true')
+  await expect(panel(page).locator('.ai-panel-list-title')).toHaveText(['Viewer question', 'Code question'])
+  await expect(panel(page).locator('.ai-panel-list-meta').nth(0)).not.toContainText('Paper2Code')
+  await expect(panel(page).locator('.ai-panel-list-meta').nth(1)).toContainText('Paper2Code')
+  await panel(page).locator('.ai-panel-list-open').first().click()
+  await expect(panel(page).locator('.ai-panel-conv-title')).toHaveText('Viewer question')
+  await panel(page).locator('#ai-panel-list-toggle').click()
+  await expect(panel(page).locator('.ai-panel-list-title')).toHaveText(['Viewer question', 'Code question'])
 })
 
 test('opening the panel on Paper2Code enters the paper\'s most recent code conversation', async ({ page }) => {
@@ -514,6 +620,51 @@ test('Paper2Code conversations use their own provider picker, not the document c
   await page.locator('#ai-panel-toggle').click()
   await expect(panel(page).locator('#ai-panel-paper2code-provider')).toBeVisible()
   await expect(panel(page).locator('#ai-panel-provider')).toHaveCount(0)
+})
+
+test('the Paper2Code page model picker and the Paper2Code settings group are one setting', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  let settings = {
+    ollama_host: '', available_models: [], api_keys: {},
+    default_ai_provider: 'claude_code', default_ai_model: 'claude-fable-5-2|medium',
+    trans_provider: 'claude_code', trans_model: 'claude-fable-5-2|medium',
+    chat_provider: 'claude_code', chat_model: 'sonnet|medium',
+    analysis_provider: 'claude_code', analysis_model: 'sonnet|medium',
+    paper2code_provider: 'claude_code', paper2code_model: 'opus|high',
+  }
+  const saved = []
+  await mockBaseRoutes(page, { documents: [{ id: 'doc-A', filename: 'a.pdf', total_pages: 9, metadata: { title: 'Document A' }, translated_pages: [] }] })
+  await page.route('**/api/availability', route => route.fulfill({ json: { antigravity: false, claude_code: true, codex: true } }))
+  await page.route('**/api/settings/system', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: settings })
+    saved.push(route.request().postDataJSON())
+    settings = { ...settings, ...saved.at(-1) }
+    return route.fulfill({ json: { status: 'ok' } })
+  })
+  await page.addInitScript(() => sessionStorage.setItem('easypaper_paper2code_doc', 'doc-A'))
+  await page.route(/\/api\/paper2code\/papers$/, route => route.fulfill({ json: { papers: [{ doc_id: 'doc-A', title: 'Document A', eligible: true, has_project: true }] } }))
+  await page.route(/\/api\/paper2code\/doc-A$/, route => route.fulfill({ json: P2C_PROJECT }))
+  await gotoApp(page)
+  await page.locator('[data-page="paper2code"]').click()
+
+  const pagePicker = page.locator('#p2c-topbar-model-picker')
+  await expect(pagePicker.locator('.picker-label')).toContainText('Opus 5.6')
+  await page.locator('#p2c-kebab-btn').click()
+  await pagePicker.locator('.provider-picker-btn').click()
+  await pagePicker.locator('.picker-model-item', { hasText: 'Sonnet 5.6' }).click()
+  await expect.poll(() => saved.at(-1)?.paper2code_model).toMatch(/^sonnet\|/)
+  expect(Object.keys(saved.at(-1)).sort()).toEqual(['paper2code_model', 'paper2code_provider'])
+
+  await page.locator('#sidebar-settings-btn').click()
+  await page.locator('#settings-nav-model').click()
+  await page.locator('#tab-model details', { has: page.locator('#setting-paper2code-provider') }).evaluate(el => { el.open = true })
+  const settingPicker = page.locator('#setting-paper2code-provider')
+  await expect(settingPicker.locator('.picker-label')).toContainText('Sonnet 5.6')
+  await expect(page.locator('#setting-graph-provider')).toHaveCount(0)
+  await settingPicker.locator('.provider-picker-btn').click()
+  await settingPicker.locator('.picker-model-item', { hasText: 'Opus 5.6' }).first().click()
+  await expect.poll(() => saved.at(-1)?.paper2code_model).toMatch(/^opus\|/)
+  await expect(pagePicker.locator('.picker-label')).toContainText('Opus 5.6')
 })
 
 test('AI Chats: a view picker in the list header, a readable column, no panel list, and the side panel steps aside', async ({ page }) => {

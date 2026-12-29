@@ -11,13 +11,17 @@ const MODE_DEFAULTS = {
     ignoreRefs: false,
     keywordMode: 'manual',
     summaryMode: 'manual',
+    figureExplanationMode: 'manual',
     disableInsights: false,
     disableCitationOverlay: false,
     disableFigureOverlay: false,
     figureOverlayTrigger: 'hover',
+    figureAutoExplain: false,
     referenceAutoAnalysis: false,
     disablePrimer: false,
     disableSuggestedQuestions: false,
+    disableInteractiveChatWidgets: false,
+    disableSandboxChatVisuals: false,
     focusModeEnabled: false,
     focusBlurStrength: 6,
     focusDimOpacity: 20,
@@ -36,13 +40,17 @@ const MODE_DEFAULTS = {
     ignoreRefs: false,
     keywordMode: 'manual',
     summaryMode: 'manual',
+    figureExplanationMode: 'manual',
     disableInsights: false,
     disableCitationOverlay: true,
     disableFigureOverlay: false,
     figureOverlayTrigger: 'hover',
+    figureAutoExplain: false,
     referenceAutoAnalysis: false,
     disablePrimer: true,
     disableSuggestedQuestions: false,
+    disableInteractiveChatWidgets: false,
+    disableSandboxChatVisuals: false,
     focusModeEnabled: false,
     focusBlurStrength: 6,
     focusDimOpacity: 20,
@@ -74,7 +82,8 @@ const SHARED_LEGACY_PREFERENCES = new Set(['theme', 'accentColor', 'targetLang']
 const BOOLEAN_SETTINGS = new Set([
   'ignoreMath', 'ignoreTable', 'ignoreRefs', 'disableInsights',
   'disableCitationOverlay', 'disableFigureOverlay', 'disablePrimer', 'disableSuggestedQuestions',
-  'focusModeEnabled', 'focusHideOverlays', 'referenceAutoAnalysis',
+  'disableInteractiveChatWidgets', 'disableSandboxChatVisuals',
+  'focusModeEnabled', 'focusHideOverlays', 'figureAutoExplain', 'referenceAutoAnalysis',
 ])
 const NUMBER_SETTINGS = {
   focusBlurStrength: { min: 0, max: 16, step: 1 },
@@ -114,7 +123,7 @@ export function getModeSetting(name, mode, storage = localStorage) {
   }
   if (raw === null) return fallback
   if (name === 'figureOverlayTrigger') return raw === 'click' ? 'click' : 'hover'
-  if (name === 'easyEnglishMode') return raw === 'auto' ? 'auto' : 'manual'
+  if (name === 'easyEnglishMode' || name === 'figureExplanationMode') return raw === 'auto' ? 'auto' : 'manual'
   if (name === "targetLang") {
     const migrated = migrateTargetLanguage(raw)
     if (migrated !== raw) storage.setItem(modeSettingStorageKey(name, normalizedMode), migrated)

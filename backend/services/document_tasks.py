@@ -16,13 +16,27 @@ from services.db import get_db
 TASK_KINDS = {
     "parse", "translate", "keywords", "summary", "primer", "chapter_summary",
     "full_summary", "classification", "paper2code_eligibility",
-    "paper2code_generate", "paper2code_full_example",
+    "paper2code_generate", "paper2code_full_example", "figure_explanations",
 }
 TASK_STATUSES = {"queued", "running", "retry_wait", "succeeded", "partial_failed", "failed", "cancelled"}
 PAGE_STATUSES = {"queued", "running", "retry_wait", "succeeded", "failed", "cancelled"}
 RECOVERABLE_STATUSES = {"queued", "running", "retry_wait"}
 BACKOFF_SECONDS = (2, 10, 30)
 T = TypeVar("T")
+
+# Stopping the server cancels every worker. That is not a user cancellation, so
+# the stored state has to stay recoverable for the next start.
+_shutting_down = False
+_INTERRUPTED_STATUSES = {"cancelled", "failed", "partial_failed"}
+
+
+def set_shutting_down(value: bool) -> None:
+    global _shutting_down
+    _shutting_down = value
+
+
+def is_shutting_down() -> bool:
+    return _shutting_down
 
 
 def _now() -> str:
@@ -120,6 +134,8 @@ def update_task(task_id: str, *, status: Optional[str] = None,
                 increment_attempt: bool = False, cancel_requested: Optional[bool] = None) -> dict:
     if status is not None and status not in TASK_STATUSES:
         raise ValueError("unsupported document task status")
+    if _shutting_down and status in _INTERRUPTED_STATUSES:
+        return get_task(task_id)
     assignments = ["updated_at = ?", "last_error_code = ?", "next_retry_at = ?"]
     params: list[object] = [_now(), last_error_code, next_retry_at]
     if status is not None:
@@ -144,6 +160,8 @@ def update_page(task_id: str, page_num: int, status: str, *,
                 increment_attempt: bool = False) -> dict:
     if status not in PAGE_STATUSES:
         raise ValueError("unsupported document task page status")
+    if _shutting_down and status in _INTERRUPTED_STATUSES:
+        return get_task(task_id)
     assignments = ["status = ?", "last_error_code = ?", "next_retry_at = ?", "updated_at = ?"]
     params: list[object] = [status, last_error_code, next_retry_at, _now()]
     if increment_attempt:
@@ -368,6 +386,17 @@ def recover_document_tasks(sessions: dict) -> None:
                     recover_summary_task(
                         task, document, session["pages"], session.get("pdf_path", document.get("pdf_path", "")),
                     )
+            elif task["kind"] == "figure_explanations":
+                from services.figure_explanation import start_figure_explanation_job
+                options = task["options"]
+                try:
+                    start_figure_explanation_job(
+                        task["doc_id"],
+                        options.get("target_lang", "ko"),
+                        durable_task_id=task["id"],
+                    )
+                except Exception:
+                    request_cancel(task["id"])
 
 
 def list_user_tasks(username: str) -> list[dict]:

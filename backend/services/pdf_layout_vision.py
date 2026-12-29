@@ -60,7 +60,8 @@ def resolver_for_page(pdf_path, page_num, revision):
                   'Return only JSON {"blocks":[{"id":"existing ID","region":"region ID","group":"group ID",'
                   '"direction":"ltr|rtl|vertical-rl|vertical-lr"}]}. Include each existing ID exactly once, '
                   'in reading order. Preserve independent article/slide groups and do not interleave groups. '
-                  'Keep figures, tables, equations and their captions together after body text; footnotes after body. '
+                  'Keep figures, tables and their captions together after body text; footnotes after body. '
+                  'Equations with text stay between the paragraphs where they are printed. '
                   'Do not invent, split or rewrite blocks. Coordinates are unrotated top-left points. Blocks: '
                   + json.dumps(payload, ensure_ascii=False))
 

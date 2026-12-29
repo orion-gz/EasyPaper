@@ -5,6 +5,7 @@ from services.usage_tracker import usage_labeled
 import asyncio
 import contextlib
 import functools
+import hashlib
 import httpx
 import inspect
 import json
@@ -12,9 +13,10 @@ import logging
 import re
 import threading
 import weakref
+from contextvars import ContextVar
 from typing import Any, AsyncGenerator, Optional
 from services.atomic_io import atomic_write_text
-from services.generation_errors import GenerationError
+from services.generation_errors import GenerationError, provider_error
 from config import (
     DEFAULT_PROMPT_TEMPLATE,
     get_ollama_host,
@@ -26,10 +28,10 @@ from config import (
     get_analysis_model,
     get_library_provider,
     get_library_model,
-    get_graph_provider,
-    get_graph_model,
     get_whiteboard_provider,
     get_whiteboard_model,
+    get_figure_provider,
+    get_figure_model,
     get_openai_api_key,
     get_gemini_api_key,
     get_claude_api_key,
@@ -52,9 +54,55 @@ logger = logging.getLogger(__name__)
 # 그 락을 영원히 붙잡아 해당 문서의 번역/채팅/인사이트 호출이 서버
 # 재시작 전까지 전부 막히는 문제가 있었다.
 CLI_STALL_TIMEOUT_SECONDS = 120
+# Claude Code는 답을 다 만든 뒤 한 번에 출력해서, 첫 출력까지의 시간이 곧 생성 시간이다.
+# 긴 답변이 중간에 잘리지 않게 더 기다린다.
+CLAUDE_CODE_ANSWER_TIMEOUT_SECONDS = 600
 # stdout이 이미 EOF로 닫힌 뒤에는 프로세스가 곧 종료되어야 정상이므로,
 # wait()에는 훨씬 짧은 타임아웃만 준다.
 CLI_EXIT_TIMEOUT_SECONDS = 10
+# 이벤트 한 줄에 답변 전체나 읽은 이미지가 들어온다. asyncio 기본값(64KB)으로는 긴 답변에서 끊긴다.
+CLI_LINE_LIMIT = 64 * 1024 * 1024
+
+
+class AnswerRestart(str):
+    """A token that replaces everything yielded before it: the model wrote its answer anew, after
+    reading an image or after a dropped connection."""
+
+
+_live_output: ContextVar = ContextVar("llm_live_output", default=False)
+
+
+async def live_tokens(stream):
+    """Read ``stream`` with the CLI providers handing over text as it is written.
+
+    Only for callers that show the text at once and handle AnswerRestart. All others get the
+    finished answer, so they never see text that is taken back."""
+    async with contextlib.aclosing(stream):
+        while True:
+            mark = _live_output.set(True)
+            try:
+                token = await anext(stream)
+            except StopAsyncIteration:
+                return
+            finally:
+                _live_output.reset(mark)
+            yield token
+
+
+async def _spawn_cli(label: str, cmd: list, **kwargs):
+    """CLI 서브프로세스를 띄운다. 실행 파일이 없으면 "설치 필요"로 구분되는 오류를 던진다."""
+    try:
+        return await asyncio.create_subprocess_exec(*_exec_args(cmd), **kwargs)
+    except FileNotFoundError as exc:
+        raise GenerationError("cli_not_installed", f"{label} 실행 파일을 찾을 수 없습니다: {cmd[0]}", provider=label) from exc
+
+
+async def _spawn_cli(label: str, cmd: list, **kwargs):
+    """CLI 서브프로세스를 띄운다. 실행 파일이 없으면 "설치 필요"로 구분되는 오류를 던진다."""
+    try:
+        return await asyncio.create_subprocess_exec(*_exec_args(cmd), **kwargs)
+    except FileNotFoundError as exc:
+        raise GenerationError("cli_not_installed", f"{label} 실행 파일을 찾을 수 없습니다: {cmd[0]}", provider=label) from exc
 
 
 async def _kill_process_safely(process):
@@ -69,13 +117,14 @@ async def _kill_process_safely(process):
         pass
 
 
-async def _read_chunk_with_timeout(process, size: int = 1024, label: str = "CLI"):
+async def _read_chunk_with_timeout(process, size: int = 1024, label: str = "CLI", timeout: float | None = None):
     """process.stdout.read()에 정체 타임아웃을 적용. 타임아웃 시 프로세스를 죽이고 예외를 던진다."""
+    seconds = timeout or CLI_STALL_TIMEOUT_SECONDS
     try:
-        return await asyncio.wait_for(process.stdout.read(size), timeout=CLI_STALL_TIMEOUT_SECONDS)
+        return await asyncio.wait_for(process.stdout.read(size), timeout=seconds)
     except asyncio.TimeoutError:
         await _kill_process_safely(process)
-        raise GenerationError("cli_response_timeout", f"{label} 응답이 {CLI_STALL_TIMEOUT_SECONDS}초 이상 없어 중단했습니다(멈춘 것으로 판단).", seconds=CLI_STALL_TIMEOUT_SECONDS)
+        raise GenerationError("cli_response_timeout", f"{label} 응답이 {seconds}초 이상 없어 중단했습니다(멈춘 것으로 판단).", seconds=seconds, provider=label)
 
 
 async def _readline_with_timeout(process, label: str = "CLI"):
@@ -84,7 +133,7 @@ async def _readline_with_timeout(process, label: str = "CLI"):
         return await asyncio.wait_for(process.stdout.readline(), timeout=CLI_STALL_TIMEOUT_SECONDS)
     except asyncio.TimeoutError:
         await _kill_process_safely(process)
-        raise GenerationError("cli_response_timeout", f"{label} 응답이 {CLI_STALL_TIMEOUT_SECONDS}초 이상 없어 중단했습니다(멈춘 것으로 판단).", seconds=CLI_STALL_TIMEOUT_SECONDS)
+        raise GenerationError("cli_response_timeout", f"{label} 응답이 {CLI_STALL_TIMEOUT_SECONDS}초 이상 없어 중단했습니다(멈춘 것으로 판단).", seconds=CLI_STALL_TIMEOUT_SECONDS, provider=label)
 
 
 async def _wait_with_timeout(process, label: str = "CLI"):
@@ -93,7 +142,7 @@ async def _wait_with_timeout(process, label: str = "CLI"):
         await asyncio.wait_for(process.wait(), timeout=CLI_EXIT_TIMEOUT_SECONDS)
     except asyncio.TimeoutError:
         await _kill_process_safely(process)
-        raise GenerationError("cli_exit_timeout", f"{label} 프로세스가 출력 종료 후에도 {CLI_EXIT_TIMEOUT_SECONDS}초 이상 종료되지 않아 강제 종료했습니다.", seconds=CLI_EXIT_TIMEOUT_SECONDS)
+        raise GenerationError("cli_exit_timeout", f"{label} 프로세스가 출력 종료 후에도 {CLI_EXIT_TIMEOUT_SECONDS}초 이상 종료되지 않아 강제 종료했습니다.", seconds=CLI_EXIT_TIMEOUT_SECONDS, provider=label)
 
 
 def _start_stderr_drain(process):
@@ -130,6 +179,41 @@ async def _finish_stderr_drain(stderr_task) -> str:
         return ""
     return data.decode("utf-8", errors="replace") if data else ""
 
+_LANGUAGE_SPECIFIC_RULES: dict[str, str] = {
+    "ja": (
+        "Use consistent Japanese academic plain style (だ・である調) throughout; "
+        "do not mix です・ます調. Keep established English technical terms and "
+        "model/dataset names consistent with the glossary."
+    ),
+    "zh-Hant": (
+        "Use Traditional Chinese academic terminology standard in Taiwan/Hong Kong "
+        "(e.g., 演算法, 網路, 資訊, 強健性) rather than character-converting Mainland Simplified terms."
+    ),
+    "hi": (
+        "Write natural academic Hindi while preserving established English STEM/CS technical terms "
+        "(transliterated or in original English where researchers normally keep them); avoid forced "
+        "archaic Sanskrit neologisms. Keep ASCII Arabic numerals (0-9) and standard SI/engineering units."
+    ),
+    "bn": (
+        "Write natural academic Bengali while preserving established English STEM technical terms, "
+        "ASCII numerals (0-9), and standard units."
+    ),
+}
+
+
+# PDF 텍스트 추출은 수식을 "x¯L,t"처럼 평평한 글자로 풀어 놓는다. 이를 LaTeX로 되돌리라고
+# 명시하지 않으면 깨진 기호를 그대로 베끼는 모델이 있어, 뷰어가 수식으로 렌더링할 수 없다
+# (실측: Antigravity의 Claude Sonnet은 수식 문장 8개 중 8개를 베꼈고, Gemini·Claude Code·Codex는
+# 스스로 LaTeX로 썼다. 이 규칙을 넣으면 네 조합 모두 0개).
+MATH_RULE = (
+    r"Write every mathematical expression in LaTeX: $...$ inline, including single variables with subscripts or accents, "
+    r"and $$...$$ for displayed equations. PDF text extraction flattens formulas, so restore the notation the authors wrote: "
+    r'"θˆi,j" is $\hat{\theta}_{i,j}$ and "L = 1 N P i kxi − yik 2" is $$L = \frac{1}{N} \sum_i \|x_i - y_i\|^2$$. '
+    r"Never copy flattened math as plain text. Preserve its meaning, variables, labels, and equation numbers. "
+    r"Keep ordinary numbers, percentages, units, currency, and citations outside formulas as plain text."
+)
+
+
 def build_translation_prompt(
     text: str,
     source_lang: str,
@@ -149,10 +233,14 @@ def build_translation_prompt(
     preview_locale: str = "en",
 ) -> str:
     """Build the provider-neutral English translation prompt."""
-    from services.languages import language_name
+    from services.languages import language_name, normalize_document_language
 
     source_name = language_name(source_lang)
     target_name = language_name(target_lang)
+    try:
+        canonical_target = normalize_document_language(target_lang)
+    except ValueError:
+        canonical_target = target_lang
     if source_lang in {"auto", "mul", "und"}:
         language_instruction = (
             f"Identify the source language for each passage. Output only {target_name} "
@@ -173,15 +261,20 @@ def build_translation_prompt(
         document_policy_rules,
         style_rules.get(style, style_rules["academic"]),
         "Prefer terminology actually used by specialists writing in the target language. Preserve established untranslated technical terms, model names, dataset names, product names, and proper nouns.",
+    ]
+    lang_rule = _LANGUAGE_SPECIFIC_RULES.get(canonical_target)
+    if lang_rule and (canonical_target != "ja" or style == "academic"):
+        rules.append(lang_rule)
+    rules.extend([
         "Preserve paragraph breaks, URLs, DOIs, author names, email addresses, numbers, dates, units, code, commands, paths, and identifiers.",
         "Return the result immediately, without a preface, commentary, notes, or a translation label.",
         "Preserve every sentence marker such as [S0] or [S3:I] exactly once and in order. Never merge two source markers or invent a marker.",
         "Copy fenced code blocks (```...```) unchanged in place: never translate, reformat, or add markers inside them.",
         "Preserve **bold spans** using the same Markdown delimiters. Do not add bold elsewhere.",
-    ]
+    ])
     rules.append(
         "Omit mathematical expressions." if ignore_math
-        else "Preserve mathematical meaning, variables, labels, and equation numbers; use valid LaTeX delimiters where needed."
+        else MATH_RULE
     )
     rules.append(
         "Omit tables completely and never emit Markdown tables." if ignore_table
@@ -385,27 +478,26 @@ async def _stream_translation(
         yield token
 
 
-class _ProviderResponseError(RuntimeError):
-    pass
-
-
 async def _ensure_provider_response_ok(
     response: httpx.Response, provider: str, include_body: bool = True
 ) -> None:
-    """원격 provider의 비정상 응답을 기존 RuntimeError 계약으로 변환한다."""
+    """원격 provider의 비정상 응답을 원인 코드가 붙은 GenerationError로 변환한다."""
     if response.status_code == 200:
         return
-    body = await response.aread()
-    detail = f": {body.decode()[:200]}" if include_body else ""
-    raise _ProviderResponseError(f"{provider} API 오류 (HTTP {response.status_code}){detail}")
+    body = (await response.aread()).decode(errors="replace")
+    detail = f": {body[:200]}" if include_body else ""
+    raise provider_error(
+        provider, f"{provider} API 오류 (HTTP {response.status_code}){detail}", body,
+        status=response.status_code, retry_after=response.headers.get("retry-after"),
+    )
 
 
 def _raise_provider_transport_error(provider: str, exc: Exception) -> None:
     """세 provider가 공유하는 연결/타임아웃 오류 문구를 일관되게 만든다."""
     if isinstance(exc, httpx.ConnectError):
-        raise RuntimeError(f"{provider} 서버에 연결할 수 없습니다.")
+        raise GenerationError("network_error", f"{provider} 서버에 연결할 수 없습니다.", provider=provider)
     if isinstance(exc, httpx.TimeoutException):
-        raise RuntimeError(f"{provider} 요청 시간이 초과되었습니다.")
+        raise GenerationError("timeout", f"{provider} 요청 시간이 초과되었습니다.", provider=provider)
     raise exc
 
 
@@ -507,21 +599,22 @@ def _build_claude_payload(
 
     cache_prompt puts prompt-cache breakpoints on the system prompt and on the
     message before the latest question, so the next turn reads system + history
-    from cache. Prefixes under the model's minimum (512-4096 tokens) just don't cache."""
+    from cache. Prefixes under the model's minimum (512-4096 tokens) just don't cache.
+    Every system message gets its own breakpoint, so a change in a later one keeps the earlier ones cached."""
     claude_messages = []
-    system_prompt = ""
+    system_prompts = []
     for msg in messages:
         if msg["role"] == "system":
-            system_prompt = msg["content"]
+            system_prompts.append(msg["content"])
         else:
             claude_messages.append({
                 "role": msg["role"],
                 "content": msg["content"],
             })
 
+    system_prompt = "\n\n".join(system_prompts)
     if cache_prompt:
-        if system_prompt:
-            system_prompt = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
+        system_prompt = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}} for text in system_prompts if text]
         if len(claude_messages) >= 2 and claude_messages[-2]["content"]:
             prior = claude_messages[-2]
             blocks = prior["content"] if isinstance(prior["content"], list) else [{"type": "text", "text": prior["content"]}]
@@ -597,7 +690,7 @@ def _build_gemini_payload(
     effort = normalize_effort(effort_override)
     if effort:
         model_lower = (model or "").strip().lower()
-        if model_lower.startswith(("gemini-3", "gemini-4")):
+        if model_lower.startswith(("gemini-3", "gemini-4", "gemini-helium")):
             level = "LOW" if effort == "low" else ("MEDIUM" if effort == "medium" else "HIGH")
             generation_config["thinkingConfig"] = {"thinkingLevel": level}
             generation_config["maxOutputTokens"] = max(generation_config["maxOutputTokens"], 16384)
@@ -695,11 +788,7 @@ async def _stream_ollama_chat(
                 f"{ollama_host}/api/chat",
                 json=constrain_payload(payload),
             ) as response:
-                if response.status_code != 200:
-                    body = await response.aread()
-                    raise RuntimeError(
-                        f"Ollama API 오류 (HTTP {response.status_code}): {body.decode()[:200]}"
-                    )
+                await _ensure_provider_response_ok(response, "Ollama")
 
                 async for line in response.aiter_lines():
                     if not line.strip():
@@ -708,7 +797,7 @@ async def _stream_ollama_chat(
                         data = json.loads(line)
 
                         if data.get("error"):
-                            raise RuntimeError(f"Ollama 오류: {data['error']}")
+                            raise provider_error("Ollama", f"Ollama 오류: {data['error']}", str(data["error"]))
 
                         message = data.get("message", {})
                         token = message.get("content", "")
@@ -723,9 +812,9 @@ async def _stream_ollama_chat(
                         continue
 
     except httpx.ConnectError:
-        raise RuntimeError(f"Ollama 서버에 연결할 수 없습니다. ({ollama_host})")
+        raise GenerationError("network_error", f"Ollama 서버에 연결할 수 없습니다. ({ollama_host})", provider="Ollama")
     except httpx.TimeoutException:
-        raise RuntimeError(timeout_msg)
+        raise GenerationError("timeout", timeout_msg, provider="Ollama")
     except httpx.HTTPStatusError as e:
         raise RuntimeError(f"Ollama HTTP 오류: {e.response.status_code}")
 
@@ -753,9 +842,10 @@ def _map_cli_effort(provider: str, model: Optional[str], effort: Optional[str]) 
         return "max" if norm == "ultra" else norm
     if provider == "codex":
         is_gpt6 = model_base.startswith(("gpt-6-", "gpt-6.")) or model_base == "gpt-6"
-        if not is_gpt6:
+        is_luna = model_base.startswith(("gpt-6-luna", "gpt-5.6-luna"))
+        if not is_gpt6 and not is_luna:
             return "high" if norm in ("max", "ultra") else norm
-        if model_base.startswith("gpt-6-luna"):
+        if is_luna:
             return "max" if norm == "ultra" else norm
         return norm
     if provider == "antigravity":
@@ -791,7 +881,7 @@ async def _stream_openai_impl(
     if local_vllm and not api_key:
         api_key = 'local'
     if not api_key:
-        raise RuntimeError("OpenAI API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.")
+        raise GenerationError("api_key_missing", "OpenAI API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.", provider="OpenAI")
         
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -917,7 +1007,7 @@ async def stream_gemini(
 ) -> AsyncGenerator[str, None]:
     api_key = get_gemini_api_key()
     if not api_key:
-        raise RuntimeError("Gemini API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.")
+        raise GenerationError("api_key_missing", "Gemini API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.", provider="Gemini")
 
     headers = {
         "Content-Type": "application/json",
@@ -1015,7 +1105,7 @@ async def stream_gemini(
 
     except (httpx.ConnectError, httpx.TimeoutException) as exc:
         _raise_provider_transport_error("Gemini", exc)
-    except _ProviderResponseError:
+    except GenerationError:
         raise
     except Exception:
         raise RuntimeError("Gemini 요청 처리 중 오류가 발생했습니다.")
@@ -1030,7 +1120,7 @@ async def stream_claude(
 ) -> AsyncGenerator[str, None]:
     api_key = get_claude_api_key()
     if not api_key:
-        raise RuntimeError("Claude API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.")
+        raise GenerationError("api_key_missing", "Claude API Key가 설정되지 않았습니다. 설정에서 입력해 주세요.", provider="Claude")
         
     headers = {
         "x-api-key": api_key,
@@ -1108,7 +1198,7 @@ def _save_chat_capture_image(session_id: str, image_b64: str) -> str:
 
     capture_dir = os.path.abspath(os.path.join(LIBRARY_DIR, session_id, "chat_captures"))
     os.makedirs(capture_dir, exist_ok=True)
-    file_path = os.path.join(capture_dir, f"capture_{int(time.time() * 1000)}.png")
+    file_path = os.path.join(capture_dir, f"capture_{int(time.time() * 1000)}_{os.urandom(4).hex()}.png")
     with open(file_path, "wb") as f:
         f.write(_base64.b64decode(image_b64))
     return file_path
@@ -1155,6 +1245,27 @@ def _recent_history(history: list) -> list:
     return recent
 
 
+_CODEX_A2UI_TURN_REMINDER = (
+    "[Skills reminder] Whenever explaining an architecture, algorithm, math/geometric intuition, "
+    "chart, comparison, simulator, or quiz where a visual helps, do NOT draw Mermaid/ASCII or write HTML code — "
+    "end with ONE exact line (after <<<SQ>>> if present): <<<SKILL:a2ui|brief focus>>> "
+    "(keep focus concise and always close with >>>). Omit only for plain factual/short answers."
+)
+
+_CODEX_GENERIC_TURN_REMINDER = (
+    "[Skills reminder] If a previously listed skill genuinely helps this turn, append ONE line "
+    "at the very end: <<<SKILL:name|short focus>>>. Omit otherwise."
+)
+
+
+def _codex_turn_skills_reminder(skills_catalog: str) -> str:
+    if not skills_catalog:
+        return ""
+    if "- a2ui:" in skills_catalog:
+        return _CODEX_A2UI_TURN_REMINDER
+    return _CODEX_GENERIC_TURN_REMINDER
+
+
 def _turn_context_block(header: str, evidence, already_sent: dict | None = None) -> str:
     """이번 질문에 딸린 문서 컨텍스트. CLI 세션이 이미 본문을 받은 근거는 ID만 적는다."""
     from services.context_retrieval import format_evidence_block
@@ -1175,6 +1286,34 @@ def _turn_context_block(header: str, evidence, already_sent: dict | None = None)
     return "\n\n".join(parts)
 
 
+def _memory_version(memory_prompt: str) -> str:
+    return hashlib.sha256(memory_prompt.encode("utf-8")).hexdigest()[:16] if memory_prompt else ""
+
+
+def _memory_turn(session_id: str, provider: str, memory_prompt: Optional[str], memory_reminder: str) -> str:
+    """이어 가는 CLI 대화에 이번에 보낼 기억 안내. 이미 받은 목차면 한 줄 알림만, 달라졌으면 전체를 다시 보낸다."""
+    if memory_prompt is None:
+        return ""
+    known = (get_provider_session_meta(session_id, provider) or {}).get("memory_version")
+    if (known or "") == _memory_version(memory_prompt):
+        return memory_reminder if memory_prompt else ""
+    if not memory_prompt:
+        return "(The reader turned memory off. Do not use the earlier list and do not ask for stored things.)"
+    return memory_prompt if known is None else f"(This list replaces the earlier one.)\n{memory_prompt}"
+
+
+def _record_memory(session_id: str, provider: str, memory_prompt: Optional[str]) -> None:
+    """방금 보낸 기억 안내를 장부에 적는다. 목차를 받은 적 없는 대화에는 "꺼짐"을 적지 않는다."""
+    if memory_prompt is None:
+        return
+    version = _memory_version(memory_prompt)
+
+    def update(meta: dict) -> None:
+        if version or "memory_version" in meta:
+            meta["memory_version"] = version
+    _update_provider_meta(session_id, provider, update)
+
+
 @usage_labeled(lambda args: args["usage_label"] or args["config_group"])
 @lab_scoped
 async def stream_chat(
@@ -1187,6 +1326,12 @@ async def stream_chat(
     turn_header: str = "",
     turn_evidence=(),
     page_image_page: int = None,
+    effort_override: Optional[str] = None,
+    context_key: str = "",
+    skills_catalog: str = "",
+    skills_catalog_version: str = "",
+    memory_prompt: Optional[str] = None,
+    memory_reminder: str = "",
 ) -> AsyncGenerator[str, None]:
     """
     논문 관련 질문 답변 결과를 스트리밍합니다. (선택된 AI Provider에 따름)
@@ -1199,13 +1344,23 @@ async def stream_chat(
     최신 질문 메시지에 이미지를 싣고, CLI provider에는 파일로 저장해 경로를 알린다
     (codex는 --image로 직접 첨부). page_image_page는 자동 렌더링한 페이지 번호로,
     CLI 세션이 그 페이지 이미지를 이미 받았으면 다시 보내지 않는다.
+
+    context_key는 사용자가 질문에서 뺀 문서 집합이다. CLI 세션은 한 번 받은 본문을 계속
+    기억하므로, 이 값이 바뀌면 새 세션을 열어 지금 문서만 다시 보낸다.
+
+    memory_prompt는 다른 대화와 생성물을 찾아보는 규칙과 목차다(chat_memory). None이면 기억을 모르는
+    호출, ""이면 사용자가 끈 것이다. API에는 system 뒤에 매번 붙고, CLI 세션은 처음과 바뀔 때만 받는다.
+    그 사이 질문에는 memory_reminder 한 줄만 붙는다.
     """
-    if config_group == "graph":
-        provider = get_graph_provider()
-        model = get_graph_model()
-    elif config_group == "whiteboard":
+    if config_group == "whiteboard":
         provider = get_whiteboard_provider()
         model = get_whiteboard_model()
+    elif config_group == "figure":
+        provider = get_figure_provider()
+        model = get_figure_model()
+    elif config_group == "analysis":
+        provider = get_analysis_provider()
+        model = get_analysis_model()
     elif config_group == "chat":
         provider = get_chat_provider()
         model = get_chat_model()
@@ -1219,6 +1374,10 @@ async def stream_chat(
         # 근거 본문을 갖고 있다. 첫 턴에만 system 지시를 붙이고, 이후에는 장부에
         # 없는 근거만 본문째 보낸다. 사용량 기록은 각 streamer가 한다.
         _rotate_large_session(session_id, provider)
+        if _chat_context_already_sent(session_id, provider) and context_key != (
+                get_provider_session_meta(session_id, provider) or {}).get("context_key", ""):
+            from services.library import reset_cli_session
+            reset_cli_session(session_id)
         include_full_context = not _chat_context_already_sent(session_id, provider)
         sent = {} if include_full_context else get_sent_evidence(session_id, provider)
         # 이미 본 페이지 이미지(약 1.5k token)는 다시 싣지 않는다.
@@ -1234,17 +1393,43 @@ async def stream_chat(
         if image_path and provider != "codex":
             question += _CAPTURE_IMAGE_NOTE.format(path=image_path)
 
+        needs_catalog_catchup = (
+            (not include_full_context)
+            and bool(skills_catalog_version)
+            and bool(skills_catalog)
+            and (provider_meta.get("skills_catalog_version") != skills_catalog_version)
+        )
+        needs_codex_reminder = (
+            provider == "codex"
+            and (not include_full_context)
+            and (not needs_catalog_catchup)
+            and bool(skills_catalog)
+            and "[Skill queued:" not in (turn_header or "")
+        )
+        codex_reminder = _codex_turn_skills_reminder(skills_catalog) if needs_codex_reminder else ""
+        full_system = f"{system_prompt}\n\n{memory_prompt}" if memory_prompt else system_prompt
+        memory_turn = _memory_turn(session_id, provider, memory_prompt, memory_reminder)
+
         def cli_prompt(full: bool, already_sent: dict) -> str:
-            parts = [f"System instructions:\n{system_prompt}\n"] if full else []
+            parts = [f"System instructions:\n{full_system}\n"] if full else []
+            if not full and needs_catalog_catchup:
+                parts.append(skills_catalog)
             block = _turn_context_block(turn_header, turn_evidence, already_sent)
             if block:
                 parts.append(block)
+            if not full and codex_reminder:
+                parts.append(codex_reminder)
+            # 근거 본문 위에 두면 모델이 놓친다. 질문 바로 앞에 둔다.
+            if not full and memory_turn:
+                parts.append(memory_turn)
             if history_messages:
                 parts.append(f"User Question:\n{question}")
             return "\n".join(parts)
 
         streamer = {"antigravity": stream_antigravity, "claude_code": stream_claude_code, "codex": stream_codex}[provider]
         extra = {"image_path": image_path} if provider == "codex" else {}
+        if effort_override is not None:
+            extra["effort_override"] = effort_override
         # fresh_prompt: 이어 붙일 대화가 사라져 새 세션을 열면 대신 보낼 전체 프롬프트.
         # 그때 streamer가 provider meta를 비우므로 장부도 함께 비워진다.
         prompt = cli_prompt(include_full_context, sent)
@@ -1263,6 +1448,15 @@ async def stream_chat(
                 with contextlib.suppress(OSError):
                     os.remove(image_path)
         _mark_chat_context_sent(session_id, provider)
+        if context_key:
+            _update_provider_meta(session_id, provider, lambda meta: meta.__setitem__("context_key", context_key))
+        if skills_catalog_version:
+            _update_provider_meta(
+                session_id,
+                provider,
+                lambda meta: meta.__setitem__("skills_catalog_version", skills_catalog_version),
+            )
+        _record_memory(session_id, provider, memory_prompt)
         _add_sent_chars(session_id, provider, sent_chars)
         if turn_evidence:
             _record_sent_evidence(session_id, provider, turn_evidence)
@@ -1276,18 +1470,26 @@ async def stream_chat(
         history_messages = history_messages[:-1] + [
             {**history_messages[-1], "content": f"{block}\n\nUser Question:\n{question_text}"}
         ]
-    messages = [{"role": "system", "content": system_prompt}] + _recent_history(history_messages)
+    system_messages = [{"role": "system", "content": system_prompt}]
+    if memory_prompt and provider == "claude":
+        # 목차가 바뀌어도 앞의 system prompt는 캐시에서 읽게 따로 싣는다.
+        system_messages.append({"role": "system", "content": memory_prompt})
+    elif memory_prompt:
+        system_messages[0]["content"] += f"\n\n{memory_prompt}"
+    messages = system_messages + _recent_history(history_messages)
+
+    effort_kwargs = {"effort_override": effort_override} if effort_override is not None else {}
 
     if provider == "openai":
         chat_messages = _messages_with_trailing_image(
             messages, page_image_b64,
             lambda: {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{page_image_b64}"}}
         )
-        async for token in stream_openai(chat_messages, model=model, temperature=0.5):
+        async for token in stream_openai(chat_messages, model=model, temperature=0.5, **effort_kwargs):
             yield token
         return
     elif provider == "gemini":
-        async for token in stream_gemini(messages, model=model, temperature=0.5, image_b64=page_image_b64):
+        async for token in stream_gemini(messages, model=model, temperature=0.5, image_b64=page_image_b64, **effort_kwargs):
             yield token
         return
     elif provider == "claude":
@@ -1297,7 +1499,7 @@ async def stream_chat(
         )
         # 대화를 이어가는 세션만 cache write(1.25배)가 다음 턴의 read로 회수된다.
         cache_prompt = bool(session_id) and not is_ephemeral_session(session_id)
-        async for token in stream_claude(chat_messages, model=model, temperature=0.5, cache_prompt=cache_prompt):
+        async for token in stream_claude(chat_messages, model=model, temperature=0.5, cache_prompt=cache_prompt, **effort_kwargs):
             yield token
         return
 
@@ -1318,6 +1520,7 @@ async def stream_chat(
         temperature=0.5,
         num_ctx=16384,  # 논문 컨텍스트가 들어가므로 16k 컨텍스트 윈도우 사용
         num_predict=4096,
+        **effort_kwargs,
     )
 
     async for token in _stream_ollama_chat(
@@ -1728,15 +1931,6 @@ def _get_claude_code_session_lock(session_id: str):
     return _keyed_lock(_claude_code_session_locks, session_id, asyncio.Lock)
 
 
-_CLAUDE_CODE_CONTROL_PREFIXES = ("Not logged in", "Login expired", "No conversation found")
-
-
-def _may_be_claude_code_control_output(text: str) -> bool:
-    """실패 안내가 답변처럼 스트리밍되지 않도록 출력 앞부분만 잠시 보류한다."""
-    stripped = text.lstrip()
-    return any(prefix.startswith(stripped) or stripped.startswith(prefix) for prefix in _CLAUDE_CODE_CONTROL_PREFIXES)
-
-
 # CLI는 사용자 자신의 설정(hook·plugin·language·MCP·CLAUDE.md)을 그대로 불러와 EasyPaper
 # 호출마다 수천 token을 더하고 답변 언어까지 바꿨다(실측: Claude Code "OK" 한 번에
 # 10.8k token, 영어 질문에 한국어 답). Windows cmd.exe가 인자 속 개행을 자르므로 한 줄.
@@ -1764,6 +1958,47 @@ def _cli_support_file(name: str, content: str) -> str:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     atomic_write_text(path, content)
     return path
+
+
+class _ClaudeLiveAnswer:
+    """Reads the events of ``claude --output-format stream-json --include-partial-messages``."""
+
+    def __init__(self):
+        self.shown = ""  # what the reader has of the current answer
+        self.result = ""  # what text output would have printed, or the reason of a failure
+        self.stray = []
+        self._restart = False
+
+    def feed(self, line: bytes) -> Optional[str]:
+        """The next token to hand over, if this line has one."""
+        try:
+            event = json.loads(line)
+        except ValueError:
+            self.stray.append(line.decode("utf-8", errors="replace"))
+            return None
+        if event.get("type") == "result":
+            self.result = event.get("result") or "\n".join(event.get("errors") or [])
+        inner = event.get("event") or {}
+        if inner.get("type") == "message_start":
+            # 파일을 읽기 전에 한 말이나 끊긴 답은 최종 답이 아니다. text 출력도 마지막 메시지만 낸다.
+            self._restart = bool(self.shown)
+        text = (inner.get("delta") or {}).get("text") if inner.get("type") == "content_block_delta" else None
+        if not text:
+            return None
+        if self._restart:
+            self._restart = False
+            self.shown = text
+            return AnswerRestart(text)
+        self.shown += text
+        return text
+
+    def rest(self) -> Optional[str]:
+        """What is still missing from the finished answer."""
+        if not self.result or self.shown.strip() == self.result.strip():
+            return None
+        if self.result.startswith(self.shown):
+            return self.result[len(self.shown):]
+        return AnswerRestart(self.result)
 
 
 @lab_scoped
@@ -1809,11 +2044,14 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
     #
     # 사용자 hook·language·slash command·MCP를 끄고 Claude Code 기본 코딩 에이전트 system
     # prompt를 출력 지침으로 바꾼다(실측 10.8k→2.6k token). --bare는 OAuth를 안 읽어 못 쓴다.
+    live = _ClaudeLiveAnswer() if _live_output.get() else None
     base_cmd = [
         claude_path, "--permission-mode", "dontAsk", "--tools", "Read",
         "--settings", _cli_support_file("claude_code_settings.json", _CLAUDE_CODE_SETTINGS),
         "--disable-slash-commands", "--strict-mcp-config", "--system-prompt", _CLI_OUTPUT_GUIDE,
-        "--output-format", "text", "--print", "-",
+        *(["--output-format", "stream-json", "--include-partial-messages", "--verbose"] if live
+          else ["--output-format", "text"]),
+        "--print", "-",
     ]
 
     # 인증은 사용자의 Claude Code 설정(로그인 키체인/자격증명 파일)을 그대로 쓴다.
@@ -1898,8 +2136,8 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
             process = None
             stderr_task = None
             try:
-                process = await asyncio.create_subprocess_exec(
-                    *_exec_args(cmd),
+                process = await _spawn_cli(
+                    "Claude Code", cmd,
                     stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
@@ -1912,41 +2150,40 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                 await process.stdin.drain()
                 process.stdin.close()
 
+                # text 모드는 답변을 다 만든 뒤 한 번에 출력하고(실측: 첫 조각 29.03초, EOF 29.36초)
+                # 한도·모델·로그인 오류도 stdout에 쓴다. 종료 코드를 볼 때까지 들고 있어야 오류
+                # 안내가 답변처럼 나가지 않는다.
+                # 실시간 출력(stream-json)은 오류를 답변과 다른 이벤트로 알려 주므로 바로 넘긴다.
                 decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-                produced_output = False
-                held_output = ""
-                stdout_tail = ""
-
+                output = []
+                pending = b""
                 while True:
-                    chunk = await _read_chunk_with_timeout(process, label="Claude Code CLI")
+                    chunk = await _read_chunk_with_timeout(
+                        process, label="Claude Code CLI", timeout=CLAUDE_CODE_ANSWER_TIMEOUT_SECONDS,
+                        **({"size": 65536} if live else {}))
+                    if live:
+                        *lines, pending = (pending + (chunk or b"\n")).split(b"\n")
+                        for line in filter(None, lines):
+                            if token := live.feed(line):
+                                yield token
                     if not chunk:
                         break
-                    decoded = decoder.decode(chunk)
-                    if decoded:
-                        stdout_tail = (stdout_tail + decoded)[-2000:]
-                        if not produced_output:
-                            held_output += decoded
-                            if len(held_output) <= 2000 and _may_be_claude_code_control_output(held_output):
-                                continue
-                            decoded, held_output = held_output, ""
-                        produced_output = True
-                        yield decoded
-
-                final_decoded = decoder.decode(b"", final=True)
-                if final_decoded:
-                    stdout_tail = (stdout_tail + final_decoded)[-2000:]
-                    if produced_output:
-                        yield final_decoded
-                    else:
-                        held_output += final_decoded
+                    if not live:
+                        output.append(decoder.decode(chunk))
+                output.append(decoder.decode(b"", final=True))
 
                 await _wait_with_timeout(process, label="Claude Code CLI")
+                if live:
+                    if process.returncode == 0 and (token := live.rest()):
+                        yield token
+                    output = [] if process.returncode == 0 else [live.result, *live.stray]
 
                 if process.returncode == 0:
-                    if held_output:
-                        yield held_output
-                    # ponytail: Claude Code는 --output-format text라 token 수를 모른다(호출 수만 기록).
-                    # 측정이 필요해지면 stream-json으로 바꿔 result 이벤트의 usage를 읽는다.
+                    for part in output:
+                        if part:
+                            yield part
+                    # ponytail: text 출력은 token 수를 알려 주지 않아 호출 수만 기록한다. 측정이 필요해지면
+                    # 모든 호출을 stream-json으로 바꿔 result 이벤트의 usage를 읽는다.
                     _record_cli_call("claude_code", model_name, usage_label, is_chat)
                     # provider_switched였을 때만이 아니라 매번 기록해야 한다 - 그래야
                     # antigravity를 한 번도 안 써서 ai_session.json이 아예 없던
@@ -1958,6 +2195,7 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                     return
 
                 stderr_out = await _finish_stderr_drain(stderr_task)
+                stdout_out = "".join(output).strip()
 
                 # --resume 대상 세션이 아직 존재하지 않는 최초 호출인 경우에만
                 # --session-id로 세션을 새로 만들며 1회 재시도한다. (provider가
@@ -1965,10 +2203,9 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                 # 폴더로 바꾸는 배포 시점처럼 이전에 다른 cwd에서 만들어진
                 # 세션이라 이번 cwd에서는 못 찾는 경우도 여기로 들어온다.)
                 if (
-                    not produced_output
-                    and attempt == 0
+                    attempt == 0
                     and session_flag[:1] == ["--resume"]
-                    and "No conversation found" in (stderr_out + stdout_tail)
+                    and "No conversation found" in (stderr_out + stdout_out)
                 ):
                     session_flag = ["--session-id", cli_session_id]
                     # 새로 만드는 세션은 이전 대화를 전혀 모른다. "이미 보냄"
@@ -1983,19 +2220,16 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
                     encoded_prompt = f"{catchup_prefix}{prompt}".encode("utf-8")
                     continue
 
-                logger.error("Claude Code CLI 실패: code=%s stderr=%s", process.returncode, stderr_out)
-                if any(marker in (stderr_out + stdout_tail) for marker in ("Not logged in", "Login expired", "Please run /login")):
-                    raise GenerationError(
-                        "authentication_failed",
-                        "Claude Code CLI 로그인이 필요합니다. 터미널에서 `claude`에 로그인한 뒤 다시 시도해 주세요.",
-                    )
+                logger.error("Claude Code CLI 실패: code=%s stdout=%s stderr=%s", process.returncode, stdout_out[:500], stderr_out)
                 # 실패를 조용히 삼키고 그냥 return하면, 호출부는 빈 결과를 "정상
                 # 번역 완료"로 착각해 빈 문자열을 캐시에 영구 저장해버린다.
                 # 예외를 던져서 라우터/job 쪽의 기존 실패 처리 로직(에러 응답,
                 # failed_pages 기록 등)이 실제로 작동하게 한다.
-                raise RuntimeError(
+                raise provider_error(
+                    "Claude Code",
                     f"Claude Code CLI 실행 실패 (code={process.returncode}): "
-                    f"{stderr_out.strip()[:500] or '알 수 없는 오류'}"
+                    f"{(stdout_out or stderr_out.strip())[:500] or '알 수 없는 오류'}",
+                    stdout_out, stderr_out, fallback="cli_execution_failed", exit_code=process.returncode,
                 )
             except Exception as e:
                 logger.error(f"Claude Code CLI 실행 예외: {e}")
@@ -2017,6 +2251,98 @@ def _get_codex_session_lock(session_id: str) -> asyncio.Lock:
     return _keyed_lock(_codex_session_locks, session_id, asyncio.Lock)
 
 
+async def _codex_live_turn(cmd, env, cwd, model, effort, thread_id, ephemeral, text, image_path, turn):
+    """One question over ``codex app-server``, the only Codex interface that sends text as it is written.
+
+    Fills ``turn``: ``thread_id``, ``usage`` and ``thread_usage`` (of the whole conversation); ``begun`` once the
+    question was accepted; ``done`` after a complete answer; else ``error``."""
+    process = await _spawn_cli(
+        "Codex", cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE, env=env, cwd=cwd, limit=CLI_LINE_LIMIT)
+    stderr_task = _start_stderr_drain(process)
+
+    async def send(**message):
+        # 바로 끝난 프로세스의 이유는 아래에서 stdout과 stderr로 읽는다.
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            process.stdin.write(json.dumps(message).encode() + b"\n")
+            await process.stdin.drain()
+
+    try:
+        await send(id=0, method="initialize", params={"clientInfo": {"name": "easypaper", "version": "1"}})
+        await send(method="initialized")
+        options = {"cwd": cwd, "sandbox": "read-only", "approvalPolicy": "never", **({"model": model} if model else {})}
+        if thread_id:
+            await send(id=1, method="thread/resume", params={**options, "threadId": thread_id, "excludeTurns": True})
+        else:
+            await send(id=1, method="thread/start", params={**options, "ephemeral": ephemeral})
+        answer, written, unfinished, restart = "", "", False, False
+        aside, aside_text = "", ""  # 답을 쓰기 전에 하는 진행 설명. 답이 따로 없을 때만 쓴다.
+        while line := await _readline_with_timeout(process, label="Codex CLI"):
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            method, params = message.get("method"), message.get("params") or {}
+            item = params.get("item") or {}
+            if method and "id" in message:  # 승인을 물어도 답할 사람이 없다.
+                await send(id=message["id"], error={"code": -32601, "message": "Not supported"})
+            elif "error" in message and not method:
+                turn["error"] = str(message["error"].get("message") or "")
+                return
+            elif message.get("id") == 1:
+                turn["thread_id"] = message["result"]["thread"]["id"]
+                question = [{"type": "text", "text": text}]
+                if image_path:
+                    question.append({"type": "localImage", "path": image_path})
+                await send(id=2, method="turn/start", params={
+                    "threadId": turn["thread_id"], "input": question, **({"effort": effort} if effort else {})})
+            elif message.get("id") == 2:
+                turn["begun"] = message["result"]["turn"]["id"]
+            elif method == "thread/tokenUsage/updated" and params.get("turnId") == turn.get("begun"):
+                # 이어받은 thread는 지난 질문의 사용량부터 다시 알려 준다.
+                names = {"input_tokens": "inputTokens", "output_tokens": "outputTokens",
+                         "cache_read_tokens": "cachedInputTokens", "cache_write_tokens": "cacheWriteInputTokens"}
+                last, total = params["tokenUsage"]["last"], params["tokenUsage"].get("total") or {}
+                used = turn.setdefault("usage", {})
+                for key, name in names.items():
+                    used[key] = used.get(key, 0) + (last.get(name) or 0)
+                turn["thread_usage"] = {key: total.get(name) or 0 for key, name in names.items()}
+            elif item.get("type") == "agentMessage" and item.get("phase") == "commentary":
+                aside, aside_text = item["id"], item.get("text") or aside_text
+            elif method == "item/started" and item.get("type") == "agentMessage":
+                restart = unfinished and bool(written)  # 연결이 끊겨 처음부터 다시 쓰는 답
+                written, unfinished = "", True
+            elif method == "item/agentMessage/delta" and params.get("itemId") != aside:
+                written += params["delta"]
+                yield AnswerRestart(answer + written) if restart else params["delta"]
+                restart = False
+            elif method == "item/completed" and item.get("type") == "agentMessage":
+                full = item.get("text") or written
+                if restart or not full.startswith(written):
+                    yield AnswerRestart(answer + full)
+                elif len(full) > len(written):
+                    yield full[len(written):]
+                answer, written, unfinished, restart = answer + full, "", False, False
+            elif method == "error" and not params.get("willRetry"):
+                turn["error"] = str((params.get("error") or {}).get("message") or "")
+            elif method == "turn/completed":
+                failure = params["turn"].get("error") or {}
+                turn["error"] = str(failure.get("message") or turn.get("error") or "")
+                if not answer and aside_text and params["turn"].get("status") == "completed":
+                    answer = aside_text
+                    yield answer
+                turn["done"] = params["turn"].get("status") == "completed" and bool(answer)
+                process.stdin.close()  # 입력이 닫히면 대화를 저장하고 스스로 끝난다.
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(process.wait(), timeout=CLI_EXIT_TIMEOUT_SECONDS)
+                return
+        turn["error"] = turn.get("error") or await _finish_stderr_drain(stderr_task)
+    finally:
+        if process.returncode is None:
+            await _kill_process_safely(process)
+        stderr_task.cancel()
+
+
 @lab_scoped
 async def stream_codex(prompt: str, model: str = None, session_id: str = None, is_chat: bool = False, usage_label: str = None, effort_override: str = None, image_path: str = None, fresh_prompt: str = None) -> AsyncGenerator[str, None]:
     from services.lab import settings as lab_settings
@@ -2028,10 +2354,8 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
 
     """Codex CLI(`codex exec`)로 번역/채팅/인사이트를 생성합니다.
 
-    codex exec --json은 claude/antigravity와 달리 토큰 단위 스트리밍을 제공하지
-    않고, 한 턴이 끝나면 완성된 메시지를 item.completed 이벤트 하나로 통째로
-    내려준다. 그래서 응답을 받은 뒤 작은 조각으로 나눠 짧은 지연을 두고
-    순차적으로 yield해 다른 provider와 동일한 점진적 스트리밍 UX를 흉내낸다.
+    codex exec --json은 한 턴이 끝나면 완성된 메시지를 통째로 내려준다. 답을 바로 보여 주는
+    호출(live_tokens)은 codex app-server로 묻고, 그 방식을 못 쓰는 버전이면 exec로 답한다.
     """
     import asyncio
     import os
@@ -2072,6 +2396,14 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
         effort_level = _map_cli_effort("codex", model_name, effort_level) or effort_level
 
     ephemeral = is_ephemeral_session(session_id)
+    live = _live_output.get()
+    # 코딩 에이전트 기본 지침 대신 출력 지침을 쓰고(실측 15.2k→11.8k token) 사용자 hook을
+    # 끈다. 값이 TOML로 안 읽히면 문자열로 쓰이므로 경로를 그대로 넘긴다. 모르는 key는
+    # 구버전이 무시하므로 프롬프트 앞 출력 지침(output_guide)은 그대로 둔다.
+    config_args = ["-c", f"model_instructions_file={_cli_support_file('codex_instructions.md', _CLI_OUTPUT_GUIDE)}",
+                   "-c", "features.hooks=false"]
+    if effort_level:
+        config_args += ["-c", f"model_reasoning_effort={effort_level}"]
 
     def build_cmd(resume_id, use_ephemeral_flag=True):
         cmd = [codex_path, "exec"]
@@ -2083,16 +2415,9 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
         # 혹시라도 모델이 툴을 사용하려 들 경우를 대비해 read-only 샌드박스로 제한한다.
         # (`-s/--sandbox`는 `codex exec resume` 서브커맨드에서는 지원되지 않으므로,
         # resume에도 공통으로 통하는 `-c sandbox_mode=` config override를 사용한다.)
-        cmd += ["--json", "--skip-git-repo-check", "-c", "sandbox_mode=read-only"]
-        # 코딩 에이전트 기본 지침 대신 출력 지침을 쓰고(실측 15.2k→11.8k token) 사용자 hook을
-        # 끈다. 값이 TOML로 안 읽히면 문자열로 쓰이므로 경로를 그대로 넘긴다. 모르는 key는
-        # 구버전이 무시하므로 프롬프트 앞 출력 지침(output_guide)은 그대로 둔다.
-        cmd += ["-c", f"model_instructions_file={_cli_support_file('codex_instructions.md', _CLI_OUTPUT_GUIDE)}",
-                "-c", "features.hooks=false"]
+        cmd += ["--json", "--skip-git-repo-check", "-c", "sandbox_mode=read-only", *config_args]
         if model_name:
             cmd += ["-m", model_name]
-        if effort_level:
-            cmd += ["-c", f"model_reasoning_effort={effort_level}"]
         # codex CLI는 -i/--image로 로컬 이미지 파일을 프롬프트에 직접 첨부하는
         # 기능을 공식 지원한다(exec, exec resume 서브커맨드 모두). agy처럼 모델이
         # 파일 도구로 직접 열어보게 유도할 필요 없이, CLI 자체가 이미지를 읽어
@@ -2121,16 +2446,55 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
         output_guide = f"{_CLI_OUTPUT_GUIDE}\n\n"
         encoded_prompt = f"{output_guide}{catchup_prefix}{prompt}".encode("utf-8")
 
+        def start_new_thread():
+            # 새 thread는 이전 대화를 모르므로 Claude Code 경로와 같이
+            # 플래그를 버리고 전체 프롬프트·채팅 이력으로 시작한다.
+            nonlocal thread_id, prompt, catchup_prefix, encoded_prompt
+            thread_id = None
+            _forget_native_session(session_id, "codex")
+            if fresh_prompt:
+                prompt = fresh_prompt
+            if is_chat and not catchup_prefix:
+                catchup_prefix = _build_catchup_prefix(session_id)
+            encoded_prompt = f"{output_guide}{catchup_prefix}{prompt}".encode("utf-8")
+
         for attempt in range(2):
+            if live:
+                turn = {}
+                async for token in _codex_live_turn(
+                    [codex_path, "app-server", *config_args], env, session_cwd, model_name, effort_level,
+                    thread_id, ephemeral, encoded_prompt.decode("utf-8"), image_path, turn,
+                ):
+                    yield token
+                if turn.get("done"):
+                    _record_cli_call("codex", model_name, usage_label, is_chat, turn.get("usage"))
+                    if session_id:
+                        save_provider_session_meta(session_id, provider="codex", conversation_id=turn["thread_id"],
+                                                   thread_usage=turn.get("thread_usage"))
+                    return
+                reason = turn.get("error") or ""
+                if turn.get("begun"):
+                    logger.error(f"Codex CLI 실패(app-server): {reason[:500]}")
+                    raise provider_error(
+                        "Codex", f"Codex CLI 실행 실패: {reason.strip()[:500] or '알 수 없는 오류'}",
+                        reason, fallback="cli_execution_failed",
+                    )
+                if attempt == 0 and thread_id and "no rollout found" in reason:
+                    start_new_thread()
+                    continue
+                logger.warning(f"Codex app-server를 쓸 수 없어 exec로 답합니다: {reason[:300]}")
+                live = False
             cmd = build_cmd(thread_id, use_ephemeral_flag)
+            process = None
             try:
-                process = await asyncio.create_subprocess_exec(
-                    *_exec_args(cmd),
+                process = await _spawn_cli(
+                    "Codex", cmd,
                     stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     env=env,
-                    cwd=session_cwd
+                    cwd=session_cwd,
+                    limit=CLI_LINE_LIMIT,
                 )
                 stderr_task = _start_stderr_drain(process)
 
@@ -2141,6 +2505,7 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                 new_thread_id = None
                 message_parts = []
                 turn_usage = {}
+                reported_error = ""  # codex --json은 한도·모델·버전 오류를 stderr가 아니라 이벤트로 알린다
 
                 while True:
                     line = await _readline_with_timeout(process, label="Codex CLI")
@@ -2158,6 +2523,9 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                         new_thread_id = event.get("thread_id")
                     elif ev_type == "turn.completed":
                         turn_usage = event.get("usage") or {}
+                    elif ev_type in ("error", "turn.failed"):
+                        failure = event.get("error") if isinstance(event.get("error"), dict) else event
+                        reported_error = str(failure.get("message") or reported_error)
                     elif ev_type == "item.completed":
                         item = event.get("item") or {}
                         if item.get("type") == "agent_message":
@@ -2170,21 +2538,25 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
 
                 if process.returncode == 0 and final_text:
                     # codex의 input_tokens는 캐시에서 읽은 것(cached_input_tokens)을 포함한다.
-                    _record_cli_call("codex", model_name, usage_label, is_chat, {
-                        "input_tokens": turn_usage.get("input_tokens"),
-                        "output_tokens": turn_usage.get("output_tokens"),
-                        "cache_read_tokens": turn_usage.get("cached_input_tokens"),
-                        "cache_write_tokens": turn_usage.get("cache_write_input_tokens"),
-                    } if turn_usage else None)
-                    CHUNK_SIZE = 24
-                    for i in range(0, len(final_text), CHUNK_SIZE):
-                        yield final_text[i:i + CHUNK_SIZE]
-                        await asyncio.sleep(0.012)
-
+                    thread_usage = {
+                        "input_tokens": turn_usage.get("input_tokens") or 0,
+                        "output_tokens": turn_usage.get("output_tokens") or 0,
+                        "cache_read_tokens": turn_usage.get("cached_input_tokens") or 0,
+                        "cache_write_tokens": turn_usage.get("cache_write_input_tokens") or 0,
+                    } if turn_usage else None
+                    usage = thread_usage
+                    if usage and thread_id:
+                        # exec는 이 질문이 아니라 이어받은 대화 전체의 합계를 알려 준다. 앞선 합계를
+                        # 모르는 대화(이전 버전에서 시작)는 이번 한 번만 호출 수로 기록한다.
+                        before = provider_meta.get("thread_usage")
+                        usage = {key: max(0, count - before[key]) for key, count in usage.items()} if before else None
+                    _record_cli_call("codex", model_name, usage_label, is_chat, usage)
+                    yield final_text
                     if session_id:
                         # resume한 기존 thread는 new_thread_id 이벤트가 없을 수 있어도,
                         # 이 provider가 마지막으로 사용됐다는 정보는 갱신해야 한다.
-                        save_provider_session_meta(session_id, provider="codex", conversation_id=new_thread_id)
+                        save_provider_session_meta(session_id, provider="codex", conversation_id=new_thread_id,
+                                                   thread_usage=thread_usage)
                     return
 
                 stderr_out = await _finish_stderr_drain(stderr_task)
@@ -2196,33 +2568,31 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                     and thread_id
                     and ("no rollout found" in stderr_out or "thread/resume" in stderr_out)
                 ):
-                    # 새 thread는 이전 대화를 모르므로 Claude Code 경로와 같이
-                    # 플래그를 버리고 전체 프롬프트·채팅 이력으로 시작한다.
-                    thread_id = None
-                    _forget_native_session(session_id, "codex")
-                    if fresh_prompt:
-                        prompt = fresh_prompt
-                    if is_chat and not catchup_prefix:
-                        catchup_prefix = _build_catchup_prefix(session_id)
-                    encoded_prompt = f"{output_guide}{catchup_prefix}{prompt}".encode("utf-8")
+                    start_new_thread()
                     continue
                 # --ephemeral을 모르는 구버전 codex는 플래그 없이 1회 재시도한다.
                 if not final_text and attempt == 0 and ephemeral and "--ephemeral" in stderr_out:
                     use_ephemeral_flag = False
                     continue
 
-                logger.error(f"Codex CLI 실패: code={process.returncode} stderr={stderr_out}")
+                logger.error(f"Codex CLI 실패: code={process.returncode} error={reported_error[:500]} stderr={stderr_out}")
                 # 실패를 조용히 삼키고 그냥 return하면, 호출부는 빈 결과를 "정상
                 # 번역 완료"로 착각해 빈 문자열을 캐시에 영구 저장해버린다.
                 # 예외를 던져서 라우터/job 쪽의 기존 실패 처리 로직(에러 응답,
                 # failed_pages 기록 등)이 실제로 작동하게 한다.
-                raise RuntimeError(
+                raise provider_error(
+                    "Codex",
                     f"Codex CLI 실행 실패 (code={process.returncode}): "
-                    f"{stderr_out.strip()[:500] or '알 수 없는 오류'}"
+                    f"{(reported_error or stderr_out).strip()[:500] or '알 수 없는 오류'}",
+                    reported_error, stderr_out, fallback="cli_execution_failed", exit_code=process.returncode,
                 )
             except Exception as e:
                 logger.error(f"Codex CLI 실행 예외: {e}")
                 raise
+            finally:
+                # 사용자가 답을 멈추면 CLI도 함께 끝낸다. 두면 끝까지 답을 만들며 사용량을 쓴다.
+                if process is not None and process.returncode is None:
+                    await _kill_process_safely(process)
 
 
 def translation_session_id(doc_id: str) -> str:
@@ -2353,7 +2723,8 @@ def _write_session_meta(path: str, data: dict) -> None:
     atomic_write_text(path, json.dumps(data))
 
 
-def save_provider_session_meta(session_id: str, provider: str, conversation_id: str = None) -> None:
+def save_provider_session_meta(session_id: str, provider: str, conversation_id: str = None,
+                               thread_usage: Optional[dict] = None) -> None:
     """특정 provider의 세션만 갱신하고 다른 provider 항목은 보존합니다."""
     if not session_id or not provider or is_ephemeral_session(session_id):
         return
@@ -2362,7 +2733,11 @@ def save_provider_session_meta(session_id: str, provider: str, conversation_id: 
             existing = _load_session_meta(session_id) or {"providers": {}}
             provider_meta = existing.setdefault("providers", {}).setdefault(provider, {})
             if conversation_id:
+                if conversation_id != provider_meta.get("conversation_id"):
+                    provider_meta.pop("thread_usage", None)
                 provider_meta["conversation_id"] = conversation_id
+            if thread_usage:
+                provider_meta["thread_usage"] = thread_usage
             existing["last_provider"] = provider
             _write_session_meta(_ai_session_meta_path(session_id), existing)
     except Exception as e:
@@ -2422,6 +2797,15 @@ def get_sent_evidence(session_id: str, provider: str) -> dict:
     meta = get_provider_session_meta(session_id, provider) or {}
     sent = meta.get("sent_evidence")
     return dict(sent) if isinstance(sent, dict) else {}
+
+
+def resumed_evidence(session_id: str, provider: str) -> dict:
+    """이번 질문이 이어 갈 CLI 대화가 이미 본문을 받은 근거. 대화가 너무 커서 새로 시작할 차례면
+    먼저 갈아타므로, 새 대화가 모르는 페이지를 받았다고 알리지 않는다. API provider는 늘 비어 있다."""
+    if provider not in _CLI_PROVIDERS:
+        return {}
+    _rotate_large_session(session_id, provider)
+    return get_sent_evidence(session_id, provider) if _chat_context_already_sent(session_id, provider) else {}
 
 
 def _record_sent_evidence(session_id: str, provider: str, evidence) -> None:
@@ -2593,8 +2977,9 @@ async def stream_antigravity(
     fresh_prompt: str = None,
     _retrying_lost_conversation: bool = False,
 ) -> AsyncGenerator[str, None]:
-    if model and model.strip() == "gemini-pro-orchestrator-g1-pro":
-        model = "gemini-pro-orchestrator-argon"
+    # agy no longer knows the Argon orchestrator (or its older G1 Pro ID) and rejects it.
+    if model and model.strip() in ("gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-g1-pro"):
+        model = "gemini-pro-orchestrator"
 
     from services.lab import settings as lab_settings
     if lab_settings()['enabled']:
@@ -2687,8 +3072,8 @@ async def stream_antigravity(
             init_cmd.extend(["--print", init_prompt])
 
             try:
-                init_proc = await asyncio.create_subprocess_exec(
-                    *_exec_args(init_cmd),
+                init_proc = await _spawn_cli(
+                    "Antigravity", init_cmd,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     env=get_agy_env(),
@@ -2759,8 +3144,8 @@ async def stream_antigravity(
     cmd.extend(["--print", guided_prompt])
 
     try:
-        process = await asyncio.create_subprocess_exec(
-            *_exec_args(cmd),
+        process = await _spawn_cli(
+            "Antigravity", cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=get_agy_env(),
@@ -2811,11 +3196,11 @@ async def stream_antigravity(
                     yield token
                 return
             logger.error(f"Antigravity CLI 실패: code={process.returncode} stderr={stderr_out[:500]}")
-            raise GenerationError(
-                "cli_execution_failed",
+            raise provider_error(
+                "Antigravity",
                 f"Antigravity CLI 실행 실패 (code={process.returncode}): "
                 f"{stderr_out.strip()[:500] or '알 수 없는 오류'}",
-                exit_code=process.returncode,
+                stderr_out, fallback="cli_execution_failed", exit_code=process.returncode,
             )
         if session_id:
             # 이미 존재하던 conversation을 resume한 호출도 마지막 provider를
@@ -2945,6 +3330,8 @@ async def _dispatch_stream_with_override(
     bypass_local_vllm: bool = False,
     turn_header: str = "",
     turn_evidence=(),
+    memory_prompt: Optional[str] = None,
+    memory_reminder: str = "",
 ) -> AsyncGenerator[str, None]:
     from services import lab
 
@@ -2977,9 +3364,14 @@ async def _dispatch_stream_with_override(
         if not active_model:
             raise ValueError(f"model is required for provider '{active_provider}'")
 
-    def with_turn_context(already_sent: dict) -> list:
-        """이번 질문의 문서 컨텍스트를 마지막 사용자 메시지 앞에 붙인 history."""
-        block = _turn_context_block(turn_header, turn_evidence, already_sent)
+    # 코드 생성처럼 대화가 아닌 호출은 기억을 받지 않는다.
+    if not is_chat:
+        memory_prompt = None
+    full_system = f"{system_prompt}\n\n{memory_prompt}" if memory_prompt else system_prompt
+
+    def with_turn_context(already_sent: dict, memory_turn: str = "") -> list:
+        """이번 질문의 문서 컨텍스트와 기억 안내를 마지막 사용자 메시지 앞에 붙인 history."""
+        block = "\n\n".join(filter(None, [_turn_context_block(turn_header, turn_evidence, already_sent), memory_turn]))
         if not block or not history_messages or history_messages[-1].get("role") != "user":
             return list(history_messages or [])
         last = history_messages[-1]
@@ -2995,9 +3387,10 @@ async def _dispatch_stream_with_override(
             _rotate_large_session(session_id, active_provider)
         first_cli_turn = (not is_chat) or (not _chat_context_already_sent(session_id, active_provider))
         sent = {} if first_cli_turn else get_sent_evidence(session_id, active_provider)
+        memory_turn = "" if first_cli_turn else _memory_turn(session_id, active_provider, memory_prompt, memory_reminder)
         cli_prompt = _format_cli_override_prompt(
-            system_prompt,
-            with_turn_context(sent),
+            full_system,
+            with_turn_context(sent, memory_turn),
             include_system=first_cli_turn,
             include_prior_recap=first_cli_turn,
             is_chat=is_chat,
@@ -3007,7 +3400,7 @@ async def _dispatch_stream_with_override(
         if not first_cli_turn:
             # 이어 붙일 대화가 사라져 새 세션을 열면 첫 턴과 같은 전체 프롬프트를 보낸다.
             cli_kwargs["fresh_prompt"] = _format_cli_override_prompt(
-                system_prompt, with_turn_context({}), include_system=True, include_prior_recap=True, is_chat=is_chat,
+                full_system, with_turn_context({}), include_system=True, include_prior_recap=True, is_chat=is_chat,
             )
         streamer = cli_streamers[active_provider](
             cli_prompt,
@@ -3027,12 +3420,13 @@ async def _dispatch_stream_with_override(
         # streamer가 플래그를 지웠고, 이제 다시 전체 컨텍스트를 받은 상태다.
         if is_chat and session_id and not use_lab_selection and not lab.settings()["enabled"]:
             _mark_chat_context_sent(session_id, active_provider)
+            _record_memory(session_id, active_provider, memory_prompt)
             _add_sent_chars(session_id, active_provider, sent_chars)
             if turn_evidence:
                 _record_sent_evidence(session_id, active_provider, turn_evidence)
         return
 
-    messages = ([{"role": "system", "content": system_prompt}] if system_prompt else []) + with_turn_context({})
+    messages = ([{"role": "system", "content": full_system}] if full_system else []) + with_turn_context({})
     if active_provider == "openai":
         openai_kwargs: dict[str, Any] = {
             "model": active_model,
@@ -3091,6 +3485,8 @@ async def _stream_with_override_scoped(
     use_lab_selection: bool = True,
     turn_header: str = "",
     turn_evidence=(),
+    memory_prompt: Optional[str] = None,
+    memory_reminder: str = "",
 ) -> AsyncGenerator[str, None]:
     async for token in _dispatch_stream_with_override(
         system_prompt,
@@ -3106,6 +3502,8 @@ async def _stream_with_override_scoped(
         bypass_local_vllm=False,
         turn_header=turn_header,
         turn_evidence=turn_evidence,
+        memory_prompt=memory_prompt,
+        memory_reminder=memory_reminder,
     ):
         yield token
 
@@ -3124,11 +3522,14 @@ async def stream_with_override(
     usage_label: str = "paper2code",
     turn_header: str = "",
     turn_evidence=(),
+    memory_prompt: Optional[str] = None,
+    memory_reminder: str = "",
 ) -> AsyncGenerator[str, None]:
     """Stream completion using explicit provider/model/effort overrides while respecting Lab Mode.
 
     turn_header/turn_evidence는 stream_chat과 같다: 마지막 질문에 붙고, CLI 채팅 세션은
-    이미 본문을 받은 근거를 ID로만 받는다."""
+    이미 본문을 받은 근거를 ID로만 받는다. memory_prompt/memory_reminder도 stream_chat과 같고,
+    대화(is_chat)에만 쓴다."""
     from services import lab
 
     lab_enabled = bool(lab.settings()["enabled"])
@@ -3147,6 +3548,8 @@ async def stream_with_override(
             use_lab_selection=lab_enabled,
             turn_header=turn_header,
             turn_evidence=turn_evidence,
+            memory_prompt=memory_prompt,
+            memory_reminder=memory_reminder,
         ):
             yield token
         return
@@ -3165,6 +3568,8 @@ async def stream_with_override(
         bypass_local_vllm=(explicit_provider == "openai"),
         turn_header=turn_header,
         turn_evidence=turn_evidence,
+        memory_prompt=memory_prompt,
+        memory_reminder=memory_reminder,
     ):
         yield token
 
@@ -3554,18 +3959,27 @@ JSON Array:"""
     )
 
 
-async def generate_reading_recommendations(titles: List[str], categories: List[str], session_id: str = None) -> List[dict]:
+async def generate_reading_recommendations(
+    titles: List[str],
+    categories: List[str],
+    session_id: str = None,
+    target_lang: str = "en",
+) -> List[dict]:
     """읽은 논문 제목/카테고리를 근거로 다음에 읽으면 좋을 논문 후보와 그
     이유를 추천한다. 반환값: [{"title": str, "reason": str}, ...]. 여기서
     추천된 제목은 LLM의 환각(존재하지 않는 논문을 지어내는 것)이 섞여 있을
     수 있고, 호출부(knowledge_graph.get_reading_recommendations)의 OpenAlex
     검증에서 일부가 걸러지므로, 최종 노출 목표(5개 이상)보다 넉넉하게
     8~12개를 요청해 필터링 후에도 충분한 개수가 남게 한다."""
+    from services.languages import language_name, resolve_output_language
+
+    lang = resolve_output_language(scope="workspace", requested=target_lang)
+    lang_label = f"{language_name(lang)} ({lang})"
     titles_list = "\n".join(f"- {t}" for t in titles)
-    categories_line = ", ".join(categories) if categories else "(알 수 없음)"
+    categories_line = ", ".join(categories) if categories else "(unknown)"
     prompt = f"""You are an expert research advisor. A researcher has read the following papers (research areas: {categories_line}). Recommend 8 to 12 OTHER real, existing academic papers they should read next to deepen or extend this line of research, with a short reason for each.
 
-Output ONLY a pure JSON array, with no markdown code fences, no explanations, and no extra prose. Each element must be an object with a "title" key (the paper's real title) and a "reason" key (one short sentence, in Korean, explaining why it's a good next read).
+Output ONLY a pure JSON array, with no markdown code fences, no explanations, and no extra prose. Each element must be an object with a "title" key (the paper's real title) and a "reason" key (one short sentence, in {lang_label}, explaining why it's a good next read).
 
 Already Read:
 {titles_list}
@@ -3580,7 +3994,11 @@ JSON Array:"""
     )
 
 
-async def generate_dashboard_insights(profile: dict, session_id: str = None) -> List[dict]:
+async def generate_dashboard_insights(
+    profile: dict,
+    session_id: str = None,
+    target_lang: str = "en",
+) -> List[dict]:
     """사용자의 최근 질문/메모 내용, 읽은 논문 통계, 관심 개념/카테고리를 근거로
     대시보드 "AI 인사이트" 카드에 표시할 개인화된 인사이트 3~5개를 생성한다.
     규칙 기반 격차 감지(knowledge_graph.get_knowledge_gaps)처럼 매번 똑같은 두
@@ -3591,21 +4009,25 @@ async def generate_dashboard_insights(profile: dict, session_id: str = None) -> 
     knowledge_graph.get_ai_insights가 만든다: {"stats": {...}, "notes": [str],
     "questions": [str], "concepts": [str], "categories": [str],
     "gap_hints": [str]}."""
+    from services.languages import language_name, resolve_output_language
+
+    lang = resolve_output_language(scope="workspace", requested=target_lang)
+    lang_label = f"{language_name(lang)} ({lang})"
     stats = profile.get("stats") or {}
-    notes_block = "\n".join(f"- {n}" for n in profile.get("notes") or []) or "(없음)"
-    questions_block = "\n".join(f"- {q}" for q in profile.get("questions") or []) or "(없음)"
-    concepts_line = ", ".join(profile.get("concepts") or []) or "(없음)"
-    categories_line = ", ".join(profile.get("categories") or []) or "(알 수 없음)"
-    gap_hints_block = "\n".join(f"- {g}" for g in profile.get("gap_hints") or []) or "(없음)"
+    notes_block = "\n".join(f"- {n}" for n in profile.get("notes") or []) or "(none)"
+    questions_block = "\n".join(f"- {q}" for q in profile.get("questions") or []) or "(none)"
+    concepts_line = ", ".join(profile.get("concepts") or []) or "(none)"
+    categories_line = ", ".join(profile.get("categories") or []) or "(unknown)"
+    gap_hints_block = "\n".join(f"- {g}" for g in profile.get("gap_hints") or []) or "(none)"
 
     prompt = f"""You are an experienced professor and thesis advisor mentoring this researcher on their reading and research practice, reviewing their actual recent questions and notes below before a 1-on-1 meeting. Do NOT write generic praise or generic advice that could apply to anyone - every insight must be clearly traceable to something specific in the data given.
 
-Write 3 to 5 short insights in Korean, covering a MIX of these four angles (skip an angle entirely if there isn't real evidence for it - never force a filler insight):
+Write 3 to 5 short insights in {lang_label}, covering a MIX of these four angles (skip an angle entirely if there isn't real evidence for it - never force a filler insight):
 
-1. "gap_diagnosis" (이해도 진단) - Read the QUESTIONS closely for signs of shallow or missing understanding: repeated confusion about the same concept, a surface-level question about something conceptually deep, or a prerequisite concept they seem to be missing given what they're reading. When you spot one, name the specific concept and suggest a concrete next step (what to review, what paper/section to revisit, or a sharper question to ask themselves).
-2. "mentor_advice" (교수자의 조언) - Give the kind of pointed, sometimes candid feedback a thesis advisor gives about research direction, reading habits, or blind spots - grounded in the actual pattern of what they've read/asked/noted, not generic productivity tips.
-3. "perspective" (바라보는 관점) - Help them step back and see their own recent activity from an angle they probably haven't noticed themselves: a connection between papers/concepts, a shift in focus over time, or a way to reframe what they're working on.
-4. "encouragement" (근거 있는 격려) - When there is concrete evidence of real progress (a well-formed question, growing depth, consistent effort), name that evidence specifically. Do not hand out generic cheerleading with no basis.
+1. "gap_diagnosis" (understanding diagnosis) - Read the QUESTIONS closely for signs of shallow or missing understanding: repeated confusion about the same concept, a surface-level question about something conceptually deep, or a prerequisite concept they seem to be missing given what they're reading. When you spot one, name the specific concept and suggest a concrete next step (what to review, what paper/section to revisit, or a sharper question to ask themselves).
+2. "mentor_advice" (advisor feedback) - Give the kind of pointed, sometimes candid feedback a thesis advisor gives about research direction, reading habits, or blind spots - grounded in the actual pattern of what they've read/asked/noted, not generic productivity tips.
+3. "perspective" (fresh perspective) - Help them step back and see their own recent activity from an angle they probably haven't noticed themselves: a connection between papers/concepts, a shift in focus over time, or a way to reframe what they're working on.
+4. "encouragement" (evidence-based encouragement) - When there is concrete evidence of real progress (a well-formed question, growing depth, consistent effort), name that evidence specifically. Do not hand out generic cheerleading with no basis.
 
 Research areas: {categories_line}
 Frequently studied concepts: {concepts_line}
@@ -3622,7 +4044,7 @@ Rule-detected gaps (for reference only, rephrase naturally and go deeper instead
 
 Output ONLY a pure JSON array, with no markdown code fences, no explanations, and no extra prose. Each element must be an object with:
 - "type": exactly one of "gap_diagnosis", "mentor_advice", "perspective", "encouragement"
-- "message": the insight itself, in Korean, one to three sentences, specific enough that the researcher would recognize exactly what it's referring to.
+- "message": the insight itself, in {lang_label}, one to three sentences, specific enough that the researcher would recognize exactly what it's referring to.
 
 JSON Array:"""
     return await _llm_json_array_with_retry(

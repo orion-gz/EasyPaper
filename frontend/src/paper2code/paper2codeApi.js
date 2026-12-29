@@ -4,6 +4,7 @@
  */
 
 import { errorMessage } from '../i18n.js'
+import { fitsKeepalive } from '../keepalive.js'
 
 const API_BASE = '/api'
 
@@ -208,14 +209,15 @@ export async function cancelPaper2CodeTaskAPI(docId) {
   )
 }
 
+function codePatchInit(options) {
+  const body = JSON.stringify(buildCodePatchBody(options))
+  return { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body, keepalive: fitsKeepalive(body) }
+}
+
 export async function saveConceptCodeAPI(docId, conceptId, options = {}) {
   return requestJson(
     `/paper2code/${encodeURIComponent(docId)}/concepts/${encodeURIComponent(conceptId)}`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildCodePatchBody(options)),
-    },
+    codePatchInit(options),
     'Failed to save concept code',
   )
 }
@@ -223,11 +225,7 @@ export async function saveConceptCodeAPI(docId, conceptId, options = {}) {
 export async function saveFullExampleCodeAPI(docId, options = {}) {
   return requestJson(
     `/paper2code/${encodeURIComponent(docId)}/full-example`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildCodePatchBody(options)),
-    },
+    codePatchInit(options),
     'Failed to save full example code',
   )
 }

@@ -1,4 +1,4 @@
-import { projectSourceRects, sourceMappingMatchesRevision, mergePdfSentenceLineRects } from './pdfSentenceGeometry.js'
+import { projectSourceRects, sourceMappingMatchesRevision, textContentPieces } from './pdfSentenceGeometry.js'
 /**
  * PDF.js 기반 연속 스크롤 뷰어
  * - 모든 페이지를 세로로 쌓아 스크롤
@@ -8,6 +8,12 @@ import { projectSourceRects, sourceMappingMatchesRevision, mergePdfSentenceLineR
 
 import { alignTextLayer, collectTextContent, recoveredTextContent } from './pdfTextLayer.js'
 import { pdfResources } from './pdfResources.js'
+import {
+  percentToUnitRegion,
+  computeTargetCropWidthPx,
+  createBoundedCropCache,
+  renderPageRegionToCanvas,
+} from './pdfCrop.js'
 import {
   drawCachedPageToCanvas,
   scheduleStoreRenderedPageCanvas,
@@ -51,14 +57,16 @@ let scrollSettleListeners = new Set()
 
 function markScrollingActive() {
   activeScrolling = true
-  if (scrollSettleTimer !== null) clearTimeout(scrollSettleTimer)
-  scrollSettleTimer = setTimeout(() => {
-    scrollSettleTimer = null
-    activeScrolling = false
-    const listeners = [...scrollSettleListeners]
-    scrollSettleListeners.clear()
-    for (const fn of listeners) fn()
-  }, 150)
+  clearTimeout(scrollSettleTimer)
+  scrollSettleTimer = setTimeout(settleScrolling, 150)
+}
+
+function settleScrolling() {
+  clearTimeout(scrollSettleTimer)
+  activeScrolling = false
+  const listeners = [...scrollSettleListeners]
+  scrollSettleListeners.clear()
+  for (const fn of listeners) fn()
 }
 
 function waitForScrollSettleOrImmediate(isUrgent, signal) {
@@ -91,9 +99,8 @@ async function loadPDFJS() {
   return pdfjsLib
 }
 
-export async function loadPDF(url, onProgress, signal) {
+export async function loadPDF(url, onProgress) {
   await loadPDFJS()
-  if (signal?.aborted) return null
   const myGeneration = ++loadGeneration
   // WebKit은 파괴된 worker의 진행 중인 렌더를 즉시 reject할 수 있다.
   // 새 문서가 로드되기 시작한 시점부터 기존 렌더를 오래된 작업으로 표시해
@@ -106,7 +113,6 @@ export async function loadPDF(url, onProgress, signal) {
     if (myGeneration === loadGeneration) onProgress?.(progress)
   }
   pdfLoadingTask = loadingTask
-  signal?.addEventListener('abort', () => { void loadingTask.destroy().catch(() => {}) }, { once: true })
 
   if (previousLoadingTask && previousLoadingTask !== loadingTask) {
     previousLoadingTask.destroy().catch(() => {})
@@ -116,7 +122,7 @@ export async function loadPDF(url, onProgress, signal) {
   try {
     nextPdfDoc = await loadingTask.promise
   } catch (error) {
-    if (myGeneration !== loadGeneration || signal?.aborted) return null
+    if (myGeneration !== loadGeneration) return null
     throw error
   }
   if (myGeneration !== loadGeneration) {
@@ -146,74 +152,138 @@ export async function loadPDF(url, onProgress, signal) {
 
 // pageNum이 현재 화면에 렌더링되어 있지 않아도(가상 스크롤로 아직 마운트 전이거나
 // 이미 스크롤을 벗어나 언마운트됐어도) 크롭할 수 있도록, DOM의 canvas에 의존하지
-// 않고 pdfDoc에서 직접 해당 페이지를 오프스크린 캔버스로 렌더링해 크롭한다.
+// 않고 pdfDoc에서 직접 해당 영역만 크롭 크기 캔버스로 벡터 래스터화한다.
 // 문서 어디서든 본문이 "Figure 1"을 언급하면 그 그림이 실제로는 다른 페이지에
 // 있을 수 있기 때문에 필요하다. 같은 좌표를 반복 호버할 때 매번 다시 렌더링하지
-// 않도록 결과를 캐싱한다(문서를 새로 열면 loadPDF에서 캐시를 비운다).
-const figureCropCache = new Map()
+// 않도록 유한 LRU 캐시에 저장한다(문서를 새로 열면 loadPDF에서 캐시를 비운다).
+const figureCropCache = createBoundedCropCache()
 
-export async function renderFigureCrop(pageNum, imgPercent) {
-  if (!pdfDoc) return null
-  const cacheKey = `${pageNum}:${imgPercent.left}:${imgPercent.top}:${imgPercent.width}:${imgPercent.height}`
-  if (figureCropCache.has(cacheKey)) return figureCropCache.get(cacheKey)
+function getDocumentUiScale() {
+  return Number.parseFloat(document.documentElement?.style?.zoom) || 1
+}
+
+export async function renderFigureCrop(pageNum, imgPercent, options = {}) {
+  const source = pdfDoc
+  if (!source || options.signal?.aborted) return null
+  const unitRegion = percentToUnitRegion(imgPercent)
+  if (!unitRegion) return null
+
+  const targetWidthPx = Number.isFinite(options.targetWidthPx) && options.targetWidthPx > 0
+    ? options.targetWidthPx
+    : computeTargetCropWidthPx({
+      displayWidth: options.displayWidth,
+      dpr: options.dpr ?? (window.devicePixelRatio || 1),
+      uiScale: options.uiScale ?? getDocumentUiScale(),
+    })
+
+  const cacheKey = `${pageNum}:${unitRegion.left}:${unitRegion.top}:${unitRegion.width}:${unitRegion.height}`
+  const cached = figureCropCache.getBest(cacheKey, targetWidthPx)
+  if (cached) return cached.dataUrl
 
   try {
-    const page = await pdfDoc.getPage(pageNum)
-    const viewport = page.getViewport({ scale: 2.5 })
+    const page = await source.getPage(pageNum)
+    if (source !== pdfDoc || options.signal?.aborted) return null
 
-    const pageCanvas = document.createElement('canvas')
-    pageCanvas.width = Math.floor(viewport.width)
-    pageCanvas.height = Math.floor(viewport.height)
-    await page.render({ canvasContext: pageCanvas.getContext('2d'), viewport }).promise
+    const rendered = await renderPageRegionToCanvas(page, unitRegion, {
+      targetWidthPx,
+      signal: options.signal,
+    })
+    if (!rendered) return null
 
-    const leftPx   = (imgPercent.left   / 100) * pageCanvas.width
-    const topPx    = (imgPercent.top    / 100) * pageCanvas.height
-    const widthPx  = (imgPercent.width  / 100) * pageCanvas.width
-    const heightPx = (imgPercent.height / 100) * pageCanvas.height
-
-    const cropCanvas = document.createElement('canvas')
-    cropCanvas.width = widthPx
-    cropCanvas.height = heightPx
-    cropCanvas.getContext('2d').drawImage(
-      pageCanvas, leftPx, topPx, widthPx, heightPx, 0, 0, widthPx, heightPx
-    )
-
-    const dataUrl = cropCanvas.toDataURL('image/png')
-    figureCropCache.set(cacheKey, dataUrl)
-    return dataUrl
+    const { canvas, geometry } = rendered
+    try {
+      if (source !== pdfDoc || options.signal?.aborted) return null
+      const dataUrl = canvas.toDataURL('image/png')
+      figureCropCache.set(cacheKey, {
+        dataUrl,
+        width: geometry.width,
+        maxedOut: geometry.maxedOut,
+      })
+      return dataUrl
+    } finally {
+      canvas.width = canvas.height = 0
+    }
   } catch (e) {
+    if (options.signal?.aborted || e?.name === 'RenderingCancelledException') return null
     console.error(`Figure crop render failed p.${pageNum}:`, e)
     return null
   }
 }
 
+// Text pieces of one page, in scale-1 page coordinates, whether or not it is on screen.
+export async function getPageEquationPieces(pageNum) {
+  const page = await pdfDoc.getPage(pageNum)
+  const viewport = page.getViewport({ scale: 1 })
+  const content = pdfNativeTextContentCache.get(pageNum) || await page.getTextContent()
+  return { pieces: textContentPieces(content, viewport), width: viewport.width, height: viewport.height }
+}
+
+// A bounded, uncached high-res data URL snapshot for arbitrary user drag-captures (AI chat).
+export async function renderRegionDataUrl(pageNum, region, options = {}) {
+  const source = pdfDoc
+  if (!source || options.signal?.aborted) return null
+  const targetWidthPx = Number.isFinite(options.targetWidthPx) && options.targetWidthPx > 0
+    ? options.targetWidthPx
+    : computeTargetCropWidthPx({
+      displayWidth: options.displayWidth ?? 640,
+      dpr: options.dpr ?? (window.devicePixelRatio || 1),
+      uiScale: options.uiScale ?? getDocumentUiScale(),
+      minTargetWidth: 1280,
+    })
+  try {
+    const page = await source.getPage(pageNum)
+    if (source !== pdfDoc || options.signal?.aborted) return null
+    const rendered = await renderPageRegionToCanvas(page, region, {
+      targetWidthPx,
+      signal: options.signal,
+    })
+    if (!rendered) return null
+    const { canvas } = rendered
+    try {
+      if (source !== pdfDoc || options.signal?.aborted) return null
+      return canvas.toDataURL('image/png')
+    } finally {
+      canvas.width = canvas.height = 0
+    }
+  } catch (e) {
+    if (options.signal?.aborted || e?.name === 'RenderingCancelledException') return null
+    console.error(`Region crop render failed p.${pageNum}:`, e)
+    return null
+  }
+}
+
 // A bounded, uncached snapshot: arbitrary user regions must not fill the figure cache.
-export async function renderPinnedCapture(pageNum, region) {
+export async function renderPinnedCapture(pageNum, region, options = {}) {
   const source = pdfDoc
   if (!source) throw new Error('No PDF loaded')
+  const targetWidthPx = Number.isFinite(options.targetWidthPx) && options.targetWidthPx > 0
+    ? options.targetWidthPx
+    : computeTargetCropWidthPx({
+      displayWidth: options.displayWidth ?? 400,
+      dpr: options.dpr ?? (window.devicePixelRatio || 1),
+      uiScale: options.uiScale ?? getDocumentUiScale(),
+      minTargetWidth: 960,
+    })
   const page = await source.getPage(pageNum)
-  const base = page.getViewport({ scale: 1 })
-  const scale = Math.min(2.5, 4096 / base.width, 4096 / base.height,
-    Math.sqrt(8_000_000 / (base.width * base.height)))
-  const viewport = page.getViewport({ scale })
-  const canvas = document.createElement('canvas')
-  const crop = document.createElement('canvas')
+  if (source !== pdfDoc) throw new Error('Document changed')
+  if (options.signal?.aborted) {
+    throw Object.assign(new Error('Capture aborted'), { name: 'AbortError' })
+  }
+  const rendered = await renderPageRegionToCanvas(page, region, {
+    targetWidthPx,
+    signal: options.signal,
+  })
+  if (options.signal?.aborted) {
+    throw Object.assign(new Error('Capture aborted'), { name: 'AbortError' })
+  }
+  if (!rendered) throw new Error('Capture encoding failed')
+  const { canvas } = rendered
   try {
-    canvas.width = Math.ceil(viewport.width)
-    canvas.height = Math.ceil(viewport.height)
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise
     if (source !== pdfDoc) throw new Error('Document changed')
-    crop.width = Math.max(1, Math.round(region.width * canvas.width))
-    crop.height = Math.max(1, Math.round(region.height * canvas.height))
-    crop.getContext('2d').drawImage(canvas,
-      region.left * canvas.width, region.top * canvas.height,
-      region.width * canvas.width, region.height * canvas.height,
-      0, 0, crop.width, crop.height)
-    return await new Promise((resolve, reject) => crop.toBlob(blob =>
+    return await new Promise((resolve, reject) => canvas.toBlob(blob =>
       blob ? resolve(blob) : reject(new Error('Capture encoding failed')), 'image/png'))
   } finally {
     canvas.width = canvas.height = 0
-    crop.width = crop.height = 0
   }
 }
 
@@ -224,7 +294,7 @@ export async function renderPinnedCapture(pageNum, region) {
  * @param {Object}      callbacks
  *   onPageVisible(pageNum)  - 페이지가 뷰포트에 들어올 때마다 호출
  */
-export async function renderScrollView(container, zoom, { onPageVisible, onWindowSettled, initialPage, preserveCanvas = false } = {}) {
+export async function renderScrollView(container, zoom, { onPageVisible, onWindowSettled, onLayout, initialPage, preserveCanvas = false } = {}) {
   lastScrollView = { container, zoom, onPageVisible, onWindowSettled }
   if (!pdfDoc || suspended) return
   disposeScrollView(preserveCanvas)
@@ -536,6 +606,9 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
     if (first !== renderPriorityPage) direction = Math.sign(first - renderPriorityPage)
     const key = first + '/' + last + '/' + direction
     if (key === previousWindow) return
+    // Scrolling before the first frame only held the zoom anchor or went to the saved page.
+    // The reader is not scrolling, so it must not hold back this render.
+    if (!previousWindow) settleScrolling()
     previousWindow = key
     renderPriorityPage = first
     visibleEnd = last
@@ -705,6 +778,8 @@ export async function renderScrollView(container, zoom, { onPageVisible, onWindo
     const transBlock = wrapper.parentElement?.querySelector('.trans-page-block')
     if (transBlock) transBlock.style.height = `${Math.floor(height)}px`
   })
+  // Runs before the browser can paint the new page sizes.
+  onLayout?.()
 
   if (initialPage > 1) scrollToPage(container, initialPage, { instant: true })
   pageObserver = new IntersectionObserver(requestReconcile, { root: container, threshold: [0, 0.01, 1] })
@@ -752,7 +827,9 @@ async function _mountDeferredTextLayer(job, generation) {
       }
     }
     textLayerDiv.dataset.sourceRevision = recovery?.layout?.layout_revision || recovery?.layout?.source_revision || ''
-    if (recovery?.layout?.needs_review) {
+    // Unmapped glyphs alone (e.g. MinerU LaTeX) fall back to text alignment and
+    // keep the parser's order; only an actual order doubt needs the reader's review.
+    if (recovery?.layout?.reasons?.some(reason => reason !== 'source_mapping_failed')) {
       const notice = document.createElement('div')
       notice.className = 'pdf-text-recovery-notice'
       notice.setAttribute('role', 'status')
@@ -849,10 +926,14 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
     let earlyCacheRendered = false
     let canvas = null
     let textLayerDiv = null
+    // After a zoom the old bitmap still fills the page. A first pass with fewer pixels would only
+    // blur it until the full-resolution render, so let the old bitmap stand in for the first pass.
+    const previous = inner.querySelector('canvas[data-rendered]')
+    const keepsBitmap = Boolean(useTwoStagePreview && cachedDim && previous?.width >= Math.floor(cachedDim.width * currentScale))
 
     // Fast path: if we know the page dimensions and have a cached bitmap in L1/IndexedDB,
     // draw and mount the cached canvas BEFORE awaiting pdfDoc.getPage(pageNum) from the worker!
-    if (docId && cachedDim) {
+    if (docId && cachedDim && !keepsBitmap) {
       const estWidth = cachedDim.width * currentScale
       const estHeight = cachedDim.height * currentScale
       const targetPixelW = Math.floor(estWidth * firstPassRatio)
@@ -881,7 +962,8 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
         inner.style.height = `${estHeight}px`
         wrapper.style.minHeight = ''
         const transBlock = wrapper.parentElement?.querySelector('.trans-page-block')
-        if (transBlock) transBlock.style.height = `${Math.floor(estHeight)}px`
+        // A zoom preview (main.js) owns the translation height while the page is transformed.
+        if (transBlock && !wrapper.style.transform) transBlock.style.height = `${Math.floor(estHeight)}px`
 
         canvas.dataset.rendered = 'true'
         job.canvasRendered = true
@@ -918,7 +1000,7 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
 
     if (!earlyCacheRendered) {
       // 캔버스
-      canvas = document.createElement('canvas')
+      canvas = keepsBitmap ? previous : document.createElement('canvas')
       canvas.style.width  = `${viewport.width}px`
       canvas.style.height = `${viewport.height}px`
 
@@ -937,7 +1019,7 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
 
       // 번역 블록의 높이를 실제 렌더링된 PDF 높이와 동기화
       const transBlock = wrapper.parentElement?.querySelector('.trans-page-block')
-      if (transBlock) {
+      if (transBlock && !wrapper.style.transform) {
         transBlock.style.height = `${Math.floor(viewport.height)}px`
       }
     } else if (textLayerDiv) {
@@ -1007,14 +1089,14 @@ async function _renderPage(wrapper, pageNum, generation, job, onCanvasReady) {
     job.dpr = dpr
     job.needsHiResUpgrade = useTwoStagePreview
     if (!earlyCacheRendered) {
-      const firstOk = await renderCanvasAtScale(canvas, firstPassRatio)
+      const firstOk = keepsBitmap || await renderCanvasAtScale(canvas, firstPassRatio)
       if (!firstOk || stale()) { canvas.width = 0; canvas.height = 0; return }
 
       canvas.dataset.rendered = 'true'
       job.canvasRendered = true
-      job.hiResRendered = !useTwoStagePreview && dpr > 1.15
+      job.hiResRendered = keepsBitmap && canvas.width > Math.floor(viewport.width)
       window.onTextLayerReleased?.(inner.querySelector('.textLayer'), pageNum)
-      inner.querySelectorAll('canvas').forEach(previous => { previous.width = 0; previous.height = 0 })
+      inner.querySelectorAll('canvas').forEach(old => { if (old !== canvas) { old.width = 0; old.height = 0 } })
       inner.replaceChildren(canvas, textLayerDiv)
       onCanvasReady?.(canvas)
     }
@@ -1111,11 +1193,10 @@ export async function getPDFOutline() {
   }
 }
 
-export function sourceMappingRects(pageNum, mapping, { mergeLines = false } = {}) {
+export function sourceMappingRects(pageNum, mapping) {
   const layer = renderedTextLayers.get(Number(pageNum))
   if (!layer || !sourceMappingMatchesRevision(mapping, layer.container.dataset.sourceRevision)) return []
-  const rects = projectSourceRects(mapping, layer.viewport)
-  return mergeLines ? mergePdfSentenceLineRects(rects) : rects
+  return projectSourceRects(mapping, layer.viewport)
 }
 
 

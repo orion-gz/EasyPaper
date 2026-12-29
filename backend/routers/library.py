@@ -1,4 +1,4 @@
-from fastapi import Request, APIRouter, HTTPException, Depends, Query
+from fastapi import Request, APIRouter, BackgroundTasks, HTTPException, Depends, Query
 from fastapi.responses import FileResponse, Response
 from pathlib import Path
 from datetime import date
@@ -51,8 +51,9 @@ class DocumentTitleUpdateRequest(BaseModel):
     title: str
 
 class DocumentLanguagesUpdateRequest(BaseModel):
-    source_language: str
+    source_language: Optional[str] = None
     preferred_target_language: Optional[str] = None
+    reading_mode: Optional[str] = None
 
 class DocumentProcessingPolicyUpdateRequest(BaseModel):
     processing_policy: str
@@ -173,8 +174,8 @@ async def patch_library_folder(folder_id: str, body: FolderUpdateRequest, curren
     return {"ok": True}
 
 @router.delete("/library/folders/{folder_id}")
-async def delete_library_folder(folder_id: str, delete_papers: bool = False, current_user: str = Depends(get_current_user)):
-    if not delete_folder(current_user, folder_id, delete_papers): raise HTTPException(status_code=404, detail="폴더를 찾을 수 없습니다.")
+async def delete_library_folder(folder_id: str, delete_papers: bool = False, document_mode: Optional[str] = None, current_user: str = Depends(get_current_user)):
+    if not delete_folder(current_user, folder_id, delete_papers, document_mode): raise HTTPException(status_code=404, detail="폴더를 찾을 수 없습니다.")
     return {"ok": True}
 
 @router.post("/library/documents/move")
@@ -232,11 +233,15 @@ async def empty_library_trash(
 
 @router.get("/library/command-search")
 async def command_search(
+    background: BackgroundTasks,
     q: str = Query(default="", max_length=200),
     document_mode: Literal["research", "general"] = "research",
     current_user: str = Depends(get_current_user),
 ):
     from services.workspace_search import search_workspace
+    if not q.strip():  # the palette just opened: catch up on synced or imported documents before the user types
+        from services.library_passages import index_missing_documents
+        background.add_task(index_missing_documents, current_user)
     return {"results": await asyncio.to_thread(search_workspace, current_user, q, document_mode)}
 
 
@@ -462,6 +467,14 @@ async def get_library_dashboard(current_user: str = Depends(get_current_user)):
     """
     from services.knowledge_graph import get_dashboard_summary
     return await get_dashboard_summary(current_user)
+
+
+@router.get("/library/dashboard/insights")
+async def get_library_dashboard_insights(current_user: str = Depends(get_current_user)):
+    """대시보드 "AI 인사이트" 카드의 내용을 반환합니다. 하루 단위 캐시가 없으면
+    LLM 응답을 기다리므로 /library/dashboard와 분리되어 있습니다."""
+    from services.knowledge_graph import get_shared_ai_insights
+    return {"insights": await get_shared_ai_insights(current_user)}
 
 
 class ReadingHeartbeatRequest(BaseModel):
@@ -890,14 +903,14 @@ async def get_library_translation(
         doc, target_lang, style, ignore_math, ignore_table, ignore_refs,
     )
         
-    from services.library import get_translation_full
+    from services.library import get_translation_full, place_sentences
     full_cached = get_translation_full(doc_id, page_num, suffix)
     if not full_cached.get("translation"):
         raise HTTPException(status_code=404, detail="번역이 없습니다.")
     return {
         "page": page_num,
         "translation": full_cached["translation"],
-        "sentences": full_cached.get("sentences", []),
+        "sentences": place_sentences(doc_id, page_num, full_cached.get("sentences", [])),
         "warnings": full_cached.get("warnings", [])
     }
 
@@ -960,6 +973,7 @@ class ExportPdfRequest(BaseModel):
     ignore_math: Optional[bool] = None
     ignore_table: Optional[bool] = None
     ignore_refs: Optional[bool] = None
+    ui_locale: Optional[str] = None
 
 
 @router.post("/library/{doc_id}/export-pdf")
@@ -976,10 +990,20 @@ async def export_annotated_pdf(
     doc = require_owned_document(doc_id, current_user)
     pdf_path = doc.get("pdf_path") if doc.get("content_kind") == "html_article" else get_pdf_path(doc_id)
     if not pdf_path:
-        raise HTTPException(status_code=404, detail="문서 파일을 찾을 수 없습니다.")
+        raise HTTPException(status_code=404, detail="Document file not found.")
+
+    from services.languages import resolve_output_language
+    from services.pdf_export import get_export_labels
+
+    ui_locale = resolve_output_language(
+        scope="ui", requested=payload.ui_locale, username=current_user
+    )
+    resolved_target_lang = resolve_output_language(
+        scope="document", requested=payload.target_lang, doc=doc, username=current_user
+    )
 
     suffix = _document_translation_suffix(
-        doc, payload.target_lang, payload.style, payload.ignore_math,
+        doc, resolved_target_lang, payload.style, payload.ignore_math,
         payload.ignore_table, payload.ignore_refs,
     )
 
@@ -996,19 +1020,35 @@ async def export_annotated_pdf(
         if doc.get("content_kind") == "html_article":
             from services.pdf_export import generate_article_pdf
             manifest = json.loads(Path(pdf_path).read_text(encoding="utf-8"))
-            pdf_bytes = generate_article_pdf(manifest, translations, payload.memos, payload.annotations, str(Path(pdf_path).parent))
+            pdf_bytes = await asyncio.to_thread(
+                generate_article_pdf,
+                manifest,
+                translations,
+                payload.memos,
+                payload.annotations,
+                str(Path(pdf_path).parent),
+                target_lang=resolved_target_lang,
+                ui_locale=ui_locale,
+            )
         else:
             from services.pdf_export import generate_annotated_pdf
-            pdf_bytes = generate_annotated_pdf(
-                pdf_path, payload.annotations, translations, payload.memos
+            pdf_bytes = await asyncio.to_thread(
+                generate_annotated_pdf,
+                pdf_path,
+                payload.annotations,
+                translations,
+                payload.memos,
+                target_lang=resolved_target_lang,
+                ui_locale=ui_locale,
             )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"PDF 생성 실패: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to generate PDF: {str(e)}")
 
     from fastapi.responses import Response
     from urllib.parse import quote
     base_filename = (doc.get("filename") or "document").rsplit(".", 1)[0]
-    export_filename = f"{base_filename}_번역_주석.pdf"
+    filename_suffix = get_export_labels(ui_locale)["pdf_filename_suffix"]
+    export_filename = f"{base_filename}{filename_suffix}"
     encoded_filename = quote(export_filename)
     return Response(
         content=pdf_bytes,
@@ -1129,11 +1169,17 @@ async def get_library_document_images(doc_id: str, current_user: str = Depends(g
     if page is not None and page < 1:
         raise HTTPException(status_code=422, detail="Invalid page")
     try:
+        from services.db import db_has_page_insight
+        has_figure_explanations = db_has_page_insight(doc_id, "figure_explanation", page_num=0)
         if page is not None:
             import asyncio
             from services.image_window import load_image_window
-            return await asyncio.to_thread(load_image_window, doc_id, doc, pdf_path, page, single=single)
-        return {"images": await _load_document_images(doc_id, doc, pdf_path)}
+            window = await asyncio.to_thread(load_image_window, doc_id, doc, pdf_path, page, single=single)
+            return {**window, "has_figure_explanations": has_figure_explanations}
+        return {
+            "images": await _load_document_images(doc_id, doc, pdf_path),
+            "has_figure_explanations": has_figure_explanations,
+        }
     except Exception as e:
         import logging
         logging.getLogger(__name__).exception("Image region extraction failed for %s", doc_id)
@@ -1181,7 +1227,7 @@ async def get_library_figure_image(doc_id: str, index: int, current_user: str = 
 
 @router.get("/library/{doc_id}/references")
 async def get_library_references(doc_id: str, current_user: str = Depends(get_current_user)):
-    """참고문헌 목록(번호 -> 원문 텍스트)을 반환합니다.
+    """참고문헌 목록(키 -> 원문 텍스트)과 본문의 인용 방식, 목록이 시작하는 쪽을 반환합니다.
 
     외부 API 호출 없이 PDF 텍스트만 파싱한다 - 실제 외부 링크 조회는
     사용자가 본문에서 특정 인용 표기를 클릭했을 때만
@@ -1190,36 +1236,17 @@ async def get_library_references(doc_id: str, current_user: str = Depends(get_cu
     외부 API 레이트리밋에 바로 걸리고 대부분은 클릭되지도 않아 낭비다.
     """
     doc = require_owned_document(doc_id, current_user)
+    return await _reference_list(doc)
 
-    from services.library import get_page_insight, save_page_insight
 
-    cached = get_page_insight(doc_id, 0, "reference_list")
-    if cached is not None:
-        try:
-            return {"references": json.loads(cached)}
-        except Exception:
-            pass
-
-    pdf_path = get_pdf_path(doc_id)
-    if not pdf_path:
-        raise HTTPException(status_code=404, detail="PDF 파일을 찾을 수 없습니다.")
-
-    import asyncio
-    from services.reference_parser import extract_reference_list
+async def _reference_list(doc: dict) -> dict:
+    from services.reference_parser import load_reference_list
     try:
-        # ensure_session()/get_cached_pages()와 같은 디스크 캐시를 공유한다 -
-        # 그렇지 않으면 세션이 아직 복원되지 않은 상태(서버 재시작 직후 첫
-        # 열람)에서 텍스트를 한 번 더 처음부터 추출하게 된다.
-        from services.reparse import load_document_pages
-        pages = await asyncio.to_thread(load_document_pages, doc_id, doc, pdf_path)
-        references = extract_reference_list(pages)
-    except Exception as exc:
-        if doc.get("parser_engine") in {"marker", "mineru"}:
-            raise HTTPException(status_code=503, detail=f"{doc['parser_engine']} 파서 실행 실패: {exc}") from exc
-        references = {}
-
-    save_page_insight(doc_id, 0, "reference_list", json.dumps(references, ensure_ascii=False))
-    return {"references": references}
+        return await asyncio.to_thread(load_reference_list, doc)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="PDF 파일을 찾을 수 없습니다.") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/library/{doc_id}/references/{ref_num}")
@@ -1227,11 +1254,12 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
     """특정 번호의 참고문헌을 외부(OpenAlex, 가능하면 arXiv)에서
     검색해 링크를 반환합니다. 결과(성공/실패 모두)는 캐시해 같은 항목을
     반복 조회하지 않습니다."""
-    require_owned_document(doc_id, current_user)
+    doc = require_owned_document(doc_id, current_user)
 
     from services.library import get_page_insight, save_page_insight
 
-    cache_suffix = f"v2_{ref_num}"
+    # v3: the list reader can now give a key to a different entry than before.
+    cache_suffix = f"v3_{ref_num}"
     cached = get_page_insight(doc_id, 0, "reference_url", suffix=cache_suffix)
     if cached is not None:
         try:
@@ -1242,18 +1270,12 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
             raise HTTPException(status_code=404, detail="외부에서 일치하는 논문을 찾지 못했습니다.")
         return data
 
-    ref_list_cached = get_page_insight(doc_id, 0, "reference_list")
-    references = {}
-    if ref_list_cached:
-        try:
-            references = json.loads(ref_list_cached)
-        except Exception:
-            references = {}
-
-    ref_text = references.get(ref_num)
+    ref_text = (await _reference_list(doc))["references"].get(ref_num)
     if not ref_text:
         raise HTTPException(status_code=404, detail="해당 번호의 참고문헌을 찾을 수 없습니다.")
 
+    from services.processing_policy import ensure_external_lookup_allowed
+    ensure_external_lookup_allowed(doc)
     from services.reference_linker import resolve_reference
     result = await resolve_reference(ref_text)
     save_page_insight(doc_id, 0, "reference_url", json.dumps(result or {}, ensure_ascii=False), suffix=cache_suffix)
@@ -1263,41 +1285,33 @@ async def resolve_library_reference(doc_id: str, ref_num: str, current_user: str
     return result
 
 
-class ReferenceAnalysisRequest(BaseModel):
-    page_num: int | None = Field(default=None, ge=1)
-    target_lang: str = "ko"
+class ReferenceRankingRequest(BaseModel):
+    target_lang: Optional[str] = None
     force: bool = False
 
     @field_validator("target_lang")
     @classmethod
     def validate_language(cls, value):
+        if value is None:
+            return None
         from services.languages import normalize_document_language
         return normalize_document_language(value)
 
 
-@router.get("/library/{doc_id}/references/{ref_key}/analysis")
-async def get_reference_analysis(doc_id: str, ref_key: str, target_lang: str = "ko",
-                                 page_num: int | None = Query(default=None, ge=1),
-                                 current_user: str = Depends(get_current_user)):
-    require_owned_document(doc_id, current_user)
-    from services.languages import normalize_document_language
-    from services.reference_analysis import cache_suffix
-    from services.library import get_page_insight
-    try:
-        target_lang = normalize_document_language(target_lang)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    cached = get_page_insight(doc_id, 0, "reference_analysis", suffix=cache_suffix(ref_key, target_lang, page_num))
-    return json.loads(cached) if cached else {"status": "not_analyzed"}
+def _document_language(value: Optional[str], *, doc: Optional[dict] = None, username: Optional[str] = None) -> str:
+    from services.languages import normalize_document_language, resolve_output_language
+    if value is not None:
+        try:
+            return normalize_document_language(value)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return resolve_output_language(scope="document", doc=doc, username=username)
 
 
-@router.post("/library/{doc_id}/references/{ref_key}/analysis")
-async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceAnalysisRequest,
-                                  current_user: str = Depends(get_current_user)):
-    doc = require_owned_document(doc_id, current_user)
-    from services.reference_analysis import request_analysis
+async def _reference_evaluation(doc_id: str, work):
+    """Await an evaluation and turn its failures into the status codes the viewer knows."""
     try:
-        return await request_analysis(doc, ref_key, body.target_lang, body.force, body.page_num)
+        return await work
     except HTTPException:
         raise
     except asyncio.TimeoutError as exc:
@@ -1306,6 +1320,152 @@ async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceAnal
         import logging
         logging.getLogger(__name__).exception("Reference analysis failed for %s", doc_id)
         raise HTTPException(502, "Reference analysis failed; retry later") from exc
+
+
+def _reference_view(doc_id: str, ref_key: str, target_lang: str, current_user: str) -> dict:
+    """One reference as the ranking shows it, so no surface can disagree with another."""
+    from services.reference_ranking import load_ranking, ranking_view
+    ranking = load_ranking(doc_id, target_lang)
+    if not ranking:
+        return {"status": "not_analyzed"}
+    item = ranking_view(doc_id, ranking, current_user)["items"].get(ref_key)
+    if item is None:
+        raise HTTPException(404, "Reference not found")
+    return {"status": "complete", "key": ref_key, **item}
+
+
+@router.get("/library/{doc_id}/reference-ranking")
+async def get_reference_ranking(doc_id: str, target_lang: Optional[str] = None, current_user: str = Depends(get_current_user)):
+    doc = require_owned_document(doc_id, current_user)
+    from services.reference_ranking import load_ranking, ranking_view
+    resolved_lang = _document_language(target_lang, doc=doc, username=current_user)
+    ranking = load_ranking(doc_id, resolved_lang)
+    return ranking_view(doc_id, ranking, current_user) if ranking else {"status": "not_analyzed"}
+
+
+@router.post("/library/{doc_id}/reference-ranking")
+async def post_reference_ranking(doc_id: str, body: ReferenceRankingRequest,
+                                 current_user: str = Depends(get_current_user)):
+    doc = require_owned_document(doc_id, current_user)
+    from services.reference_ranking import ranking_view, request_ranking
+    resolved_lang = _document_language(body.target_lang, doc=doc, username=current_user)
+    ranking = await _reference_evaluation(doc_id, request_ranking(doc, resolved_lang, body.force))
+    return ranking_view(doc_id, ranking, current_user)
+
+
+@router.get("/library/{doc_id}/references/{ref_key}/analysis")
+async def get_reference_analysis(doc_id: str, ref_key: str, target_lang: Optional[str] = None,
+                                 current_user: str = Depends(get_current_user)):
+    doc = require_owned_document(doc_id, current_user)
+    resolved_lang = _document_language(target_lang, doc=doc, username=current_user)
+    return _reference_view(doc_id, ref_key, resolved_lang, current_user)
+
+
+@router.post("/library/{doc_id}/references/{ref_key}/analysis")
+async def post_reference_analysis(doc_id: str, ref_key: str, body: ReferenceRankingRequest,
+                                  current_user: str = Depends(get_current_user)):
+    doc = require_owned_document(doc_id, current_user)
+    from services.reference_ranking import request_reference_detail
+    resolved_lang = _document_language(body.target_lang, doc=doc, username=current_user)
+    await _reference_evaluation(doc_id, request_reference_detail(doc, ref_key, resolved_lang))
+    return _reference_view(doc_id, ref_key, resolved_lang, current_user)
+
+
+class EquationBBox(BaseModel):
+    left: float
+    top: float
+    width: float
+    height: float
+
+
+class FigureExplanationRequest(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    target_lang: str = "ko"
+    figure_page: int | None = Field(default=None, ge=1)
+    force: bool = False
+    bbox: EquationBBox | None = None
+
+    @field_validator("target_lang")
+    @classmethod
+    def validate_language(cls, value):
+        from services.languages import normalize_document_language
+        return normalize_document_language(value)
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        from services.figure_explanation import normalize_equation_bbox, parse_figure_label
+        if self.bbox is not None:
+            if (self.label or "").strip() != "Equation":
+                raise ValueError("Bounding box is only supported for unnumbered Equation targets")
+            if self.figure_page is None:
+                raise ValueError("figure_page is required for unnumbered Equation targets")
+            norm = normalize_equation_bbox(self.bbox.model_dump())
+            self.label = "Equation"
+            self.bbox = EquationBBox(**norm)
+            return self
+        kind, identifier = parse_figure_label(self.label)
+        self.label = f"{kind} {identifier}"
+        return self
+
+
+@router.get("/library/{doc_id}/figures/explanation")
+async def get_figure_explanation(
+    doc_id: str,
+    label: str = Query(min_length=1, max_length=80),
+    figure_page: int = Query(ge=1),
+    target_lang: str = "ko",
+    left: float | None = Query(default=None),
+    top: float | None = Query(default=None),
+    width: float | None = Query(default=None),
+    height: float | None = Query(default=None),
+    current_user: str = Depends(get_current_user),
+):
+    doc = require_owned_document(doc_id, current_user)
+    from services.languages import normalize_document_language
+    from services.figure_explanation import get_cached_explanation, normalize_equation_bbox, parse_figure_label
+    coords = (left, top, width, height)
+    has_any_coord = any(v is not None for v in coords)
+    bbox = None
+    try:
+        target_lang = normalize_document_language(target_lang)
+        if has_any_coord:
+            if any(v is None for v in coords):
+                raise ValueError("All bounding box coordinates (left, top, width, height) are required")
+            if (label or "").strip() != "Equation":
+                raise ValueError("Bounding box is only supported for unnumbered Equation targets")
+            bbox = normalize_equation_bbox({"left": left, "top": top, "width": width, "height": height})
+        else:
+            parse_figure_label(label)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return get_cached_explanation(doc, label, figure_page, target_lang, bbox=bbox)
+
+
+@router.post("/library/{doc_id}/figures/explanation")
+async def post_figure_explanation(
+    doc_id: str,
+    body: FigureExplanationRequest,
+    current_user: str = Depends(get_current_user),
+):
+    doc = require_owned_document(doc_id, current_user)
+    from services import figure_explanation
+    try:
+        return await figure_explanation.request_explanation(
+            doc,
+            body.label,
+            body.target_lang,
+            figure_page=body.figure_page,
+            force=body.force,
+            bbox=body.bbox.model_dump() if body.bbox is not None else None,
+        )
+    except HTTPException:
+        raise
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(504, "Figure explanation timed out") from exc
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).exception("Figure explanation failed for %s", doc_id)
+        raise HTTPException(502, "Figure explanation failed; retry later") from exc
 
 
 @router.get("/library/{doc_id}/annotations")
@@ -1456,21 +1616,78 @@ async def get_library_bibliography(
     """Library 상세 패널 Quick Info의 Venue/DOI/ArXiv/Citations를 채운다. 논문
     자체의 서지 정보는 데이터베이스에 없으므로, 제목으로 OpenAlex를 검색해서
     찾는다(참고문헌 링크 연결과 동일한 무료/키 불필요 API - services/
-    reference_linker.py). refresh=True 시 기존 캐시를 지우고 재검색합니다."""
+    reference_linker.py). refresh=True 시 기존 캐시를 지우고 재검색하되,
+    사용자가 잠근 citekey와 기존 구조화 필드는 보존합니다."""
     doc = require_owned_document(doc_id, current_user)
     meta = doc.get("metadata") or {}
 
-    cached = meta.get("bibliography")
+    cached = meta.get("bibliography") if isinstance(meta.get("bibliography"), dict) else None
     if cached and not refresh:
         return cached
 
-    from services.reference_linker import resolve_paper_metadata
-    title = meta.get("title") or doc.get("filename") or ""
-    result = await resolve_paper_metadata(title)
+    empty = {"venue": None, "doi": None, "arxiv_id": None, "citation_count": None}
+    from services.processing_policy import has_local_only
+    if has_local_only([doc]):
+        return cached or empty  # not cached: lifting the policy later should look it up
 
-    bibliography = result or {"venue": None, "doi": None, "arxiv_id": None, "citation_count": None}
-    patch_document_metadata(doc_id, {"bibliography": bibliography})
+    from services.bibliography import collect_user_citekeys, normalize_bibliography
+    from services.reference_linker import PaperLookupUnavailable, resolve_paper_metadata
+    title = meta.get("title") or doc.get("filename") or ""
+    existing_doi = cached.get("doi") if cached else None
+    existing_arxiv = cached.get("arxiv_id") if cached else None
+    try:
+        result = await resolve_paper_metadata(
+            title, doi=existing_doi, arxiv_id=existing_arxiv, raise_unavailable=True,
+        )
+    except PaperLookupUnavailable:
+        return cached or empty  # not cached: the next visit tries again
+
+    locked_citekey = (
+        str(cached.get("citekey")).strip()
+        if cached and cached.get("citekey_locked") and cached.get("citekey")
+        else None
+    )
+    if result or cached:
+        merged = dict(cached or {})
+        if isinstance(result, dict):
+            if not locked_citekey:
+                merged.pop("citekey", None)
+                merged["citekey_locked"] = False
+            for key, value in result.items():
+                if key in ("citekey", "citekey_locked"):
+                    continue
+                if value is not None and value != "" and value != []:
+                    merged[key] = value
+                elif key not in merged:
+                    merged[key] = value
+        existing_keys = collect_user_citekeys(current_user, exclude_doc_id=doc_id, research_only=True)
+        bibliography = normalize_bibliography(
+            merged,
+            fallback_title=title,
+            existing_keys=existing_keys,
+            keep_locked_citekey=locked_citekey,
+        )
+    else:
+        bibliography = empty
+
+    persisted_meta = patch_document_metadata(doc_id, {"bibliography": bibliography})
+    from routers.upload import sessions
+    if doc_id in sessions and persisted_meta is not None:
+        sessions[doc_id]["metadata"] = persisted_meta
     return bibliography
+
+
+def _stale_bibliography_keys(doc: dict) -> tuple[str, ...]:
+    """A new title invalidates only a bibliography that was looked up by title.
+
+    One the user edited, locked, or imported from another tool is their data.
+    """
+    bibliography = (doc.get("metadata") or {}).get("bibliography")
+    if isinstance(bibliography, dict) and (
+        bibliography.get("citekey_locked") or bibliography.get("source") not in (None, "", "openalex")
+    ):
+        return ()
+    return ("bibliography",)
 
 
 @router.put("/library/{doc_id}/title")
@@ -1480,7 +1697,7 @@ async def update_doc_title(
     current_user: str = Depends(get_current_user),
 ):
     """Update a document title through an explicit, persistent write path."""
-    require_owned_document(doc_id, current_user)
+    doc = require_owned_document(doc_id, current_user)
     title = body.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="제목을 입력해주세요.")
@@ -1490,7 +1707,7 @@ async def update_doc_title(
     persisted_meta = patch_document_metadata(
         doc_id,
         {"title": title, "title_source": "manual"},
-        remove_keys=("bibliography",),
+        remove_keys=_stale_bibliography_keys(doc),
     )
 
     from routers.upload import sessions
@@ -1568,7 +1785,7 @@ async def update_doc_metadata(
         updates["title_source"] = "manual"
 
     if "title" in payload and payload["title"] != old_title:
-        remove_keys = ("bibliography",)
+        remove_keys = _stale_bibliography_keys(doc)
     else:
         remove_keys = ()
 
@@ -1591,27 +1808,87 @@ async def update_document_languages(
     body: DocumentLanguagesUpdateRequest,
     current_user: str = Depends(get_current_user),
 ):
-    require_owned_document(doc_id, current_user)
-    from services.languages import api_language_error, normalize_document_language
-    from services.db import db_update_document_languages
-    try:
-        source_language = normalize_document_language(body.source_language, allow_auto=True)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(body.source_language, source=True))
-    try:
-        target_language = (
-            normalize_document_language(body.preferred_target_language)
-            if body.preferred_target_language is not None else None
-        )
-    except ValueError:
-        raise HTTPException(status_code=400, detail=api_language_error(body.preferred_target_language or ""))
+    doc = require_owned_document(doc_id, current_user)
+    from services.languages import (
+        api_language_error,
+        api_reading_mode_error,
+        normalize_document_language,
+        normalize_reading_mode,
+        resolve_output_language,
+        resolve_reading_mode,
+        resolve_source_language,
+    )
+    from services.db import db_get_language_settings, db_update_document_languages
+
+    fields_set = body.model_fields_set
+    if "source_language" in fields_set:
+        try:
+            source_language = normalize_document_language(body.source_language or "", allow_auto=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_language_error(body.source_language or "", source=True))
+    else:
+        source_language = doc.get("source_language") or "auto"
+
+    if "preferred_target_language" in fields_set:
+        try:
+            target_language = (
+                normalize_document_language(body.preferred_target_language)
+                if body.preferred_target_language is not None else None
+            )
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_language_error(body.preferred_target_language or ""))
+    else:
+        target_language = doc.get("preferred_target_language")
+
+    has_reading_mode = "reading_mode" in fields_set
+    if has_reading_mode:
+        try:
+            requested_reading_mode = normalize_reading_mode(body.reading_mode, allow_none=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=api_reading_mode_error(body.reading_mode))
+
     db_update_document_languages(doc_id, source_language, target_language)
+
+    persisted_meta = None
+    if has_reading_mode:
+        if requested_reading_mode is None:
+            persisted_meta = patch_document_metadata(doc_id, {}, remove_keys=("reading_mode",))
+        else:
+            persisted_meta = patch_document_metadata(doc_id, {"reading_mode": requested_reading_mode})
+
+    updated_meta = persisted_meta if persisted_meta is not None else (doc.get("metadata") or {})
+    try:
+        stored_reading_mode = normalize_reading_mode(updated_meta.get("reading_mode"), allow_none=True)
+    except ValueError:
+        stored_reading_mode = None
+
+    user_settings = db_get_language_settings(current_user)
+    resolved_source_lang = resolve_source_language(doc, source_language)
+    resolved_target_lang = resolve_output_language(
+        scope="document",
+        doc={**doc, "preferred_target_language": target_language},
+        user_settings=user_settings,
+    )
+    effective_reading_mode = resolve_reading_mode(
+        doc={**doc, "metadata": updated_meta},
+        user_settings=user_settings,
+        resolved_source_lang=resolved_source_lang,
+        target_lang=resolved_target_lang,
+    )
 
     from routers.upload import sessions
     if doc_id in sessions:
         sessions[doc_id]["source_language"] = source_language
         sessions[doc_id]["preferred_target_language"] = target_language
-    return {"source_language": source_language, "preferred_target_language": target_language}
+        if persisted_meta is not None:
+            sessions[doc_id]["metadata"] = persisted_meta
+
+    return {
+        "source_language": source_language,
+        "preferred_target_language": target_language,
+        "reading_mode": stored_reading_mode,
+        "effective_reading_mode": effective_reading_mode,
+    }
 
 @router.get("/library/{doc_id}/article")
 async def get_article_manifest(doc_id: str, current_user: str = Depends(get_current_user)):

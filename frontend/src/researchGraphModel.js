@@ -1,6 +1,9 @@
 // Pure data model, visual specs, enrichment, summary, and heatmap sorting helpers
 // for Research Mode's Research Graph and Concept Heatmap.
 
+import { extractCitationTitle } from './citationSearch.js'
+import { citationSource } from './referenceRanking.js'
+
 export const NODE_TYPE_ORDER = ['paper', 'concept', 'tag', 'note', 'figure']
 
 export const NODE_TYPE_SPECS = {
@@ -80,6 +83,13 @@ export const DEFAULT_PHYSICS_CONFIG = {
   nodeScale: 1.0,
   textFadeThreshold: 0.52,
   showArrows: true,
+}
+
+// How strongly two papers are linked, 0-100: the AI relevance of a citation, or the score of an
+// automatic link. Null for links that nothing has rated.
+export function paperEdgeStrength({ relevance, score }) {
+  const value = relevance ?? (score ?? NaN) * 100
+  return Number.isFinite(value) ? Math.round(value) : null
 }
 
 export const EDGE_TYPE_SPECS = {
@@ -1121,6 +1131,29 @@ export function buildRecommendationGhostElements(recommendations, graphData) {
 }
 
 /**
+ * Temporary nodes for the most related references of one paper that the user does not have yet,
+ * each linked to the paper with the reason it is cited.
+ */
+export function buildRelatedReferenceGhostElements(paperNodeId, ranking) {
+  const docId = paperNodeId.replace(/^paper:/, '')
+  const nodes = []
+  const edges = []
+  for (const key of ranking.top || []) {
+    const item = ranking.items[key]
+    if (item.library_doc_id) continue
+    const label = extractCitationTitle(item.text) || item.text
+    const id = `ref:${docId}:${key}`
+    const evaluation = { evaluated: true, relevance: item.score, relation: item.relation, reason: item.reason, concepts: item.concepts }
+    nodes.push({
+      id, type: 'recommendation', isGhost: true, label, shortLabel: truncateNodeLabel(label, 22), ...citationSource(item.text, label),
+      ...evaluation, rank: item.rank, refKey: key, sourceDocId: docId, linkedDocIds: [docId], url: '', importance: 5,
+    })
+    edges.push({ source: paperNodeId, target: id, type: 'citation', isGhost: true, ref_num: key, ...evaluation })
+  }
+  return { nodes, edges }
+}
+
+/**
  * Map backend `/library/graph/gaps` items to concrete Cytoscape node IDs.
  */
 export function collectGapNodeIds(gaps) {
@@ -1541,7 +1574,7 @@ export function placeLabelsWithoutOverlap(candidates, { padX = 10, padY = 6 } = 
  * (concepts, tags, notes, figures, user links, citations) for the Research Graph
  * right-sidebar AI Q&A context.
  */
-export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPapers = 5, activeNode = null } = {}) {
+export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPapers = 5, activeNode = null, excluded = null } = {}) {
   const nodes = Array.isArray(graphData?.nodes) ? graphData.nodes : []
   const edges = Array.isArray(graphData?.edges) ? graphData.edges : []
   const nodeById = new Map(nodes.map(n => [n.id, n]))
@@ -1752,7 +1785,8 @@ export function collectGraphChatContext(graphData, nodeId = null, { maxRelatedPa
 
   // Case 1: Paper node
   if (focusNode?.type === 'paper' && focusNode.doc_id) {
-    const relatedPapers = collectRelatedPapersForPaper(focusNode.id)
+    // This text names the related papers, so the ones the user took out (`excluded` doc ids) go first.
+    const relatedPapers = collectRelatedPapersForPaper(focusNode.id).filter(rp => !excluded?.has(rp.docId))
     const data = collectPaperData(focusNode.id)
     const lines = [`Focused Paper: ${focusNode.label || focusNode.doc_id}`]
     if (relatedPapers.length) {

@@ -41,6 +41,118 @@ export function sanitizeMarkedHtml(html) {
   return DOMPurify.sanitize(html)
 }
 
+const EVIDENCE_MATH_RE = /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|(?<!\$)\$[^\$\n]+?\$(?!\$)|\\\([\s\S]*?\\\)/g
+
+export function normalizeEvidenceText(raw) {
+  if (raw === null || raw === undefined) return ''
+  let text = String(raw).trim()
+  if (!text) return ''
+  if (text.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(text)
+      if (parsed && typeof parsed === 'object' && typeof parsed.translation === 'string') {
+        text = parsed.translation.trim()
+      }
+    } catch {
+      const match = text.match(/^\{\s*"translation"\s*:\s*"/)
+      if (match) {
+        const body = text.slice(match[0].length)
+        let out = ''
+        for (let i = 0; i < body.length; i += 1) {
+          const ch = body[i]
+          if (ch === '"') break
+          if (ch === '\\') {
+            if (i + 1 >= body.length) break
+            const next = body[i + 1]
+            if (next === 'n') { out += '\n'; i += 1 }
+            else if (next === 'r') { out += '\r'; i += 1 }
+            else if (next === 't') { out += '\t'; i += 1 }
+            else if (next === '"' || next === '\\' || next === '/') { out += next; i += 1 }
+            else if (next === 'u' && i + 5 < body.length) {
+              const code = parseInt(body.slice(i + 2, i + 6), 16)
+              if (!Number.isNaN(code)) { out += String.fromCharCode(code); i += 5 }
+              else { out += next; i += 1 }
+            } else {
+              out += next; i += 1
+            }
+          } else {
+            out += ch
+          }
+        }
+        text = out.trim()
+      }
+    }
+  }
+  return text.replace(/\[[sS]\d+(?::[A-Za-z]+)?\]/g, '').trim()
+}
+
+export function truncatePreservingLatex(text, maxLen = 360) {
+  if (!text || text.length <= maxLen) return text || ''
+  let cut = maxLen
+  EVIDENCE_MATH_RE.lastIndex = 0
+  let match
+  while ((match = EVIDENCE_MATH_RE.exec(text)) !== null) {
+    const start = match.index
+    const end = start + match[0].length
+    if (start < cut && end > cut) {
+      cut = end <= maxLen + 80 ? end : start
+      break
+    }
+    if (start >= cut) break
+  }
+  return text.slice(0, cut).trimEnd() + (cut < text.length ? '…' : '')
+}
+
+export function formatEvidenceHtml(raw, { maxLen = 360, katex } = {}) {
+  const text = truncatePreservingLatex(normalizeEvidenceText(raw), maxLen)
+  if (!text) return ''
+
+  const mathBlocks = []
+  const pushMath = (formula, display) => {
+    const id = mathBlocks.push({ formula: formula.trim(), display }) - 1
+    return `EASYPAPEREVIDENCEMATH${id}END`
+  }
+
+  let working = text
+    .replace(/\$\$([\s\S]*?)\$\$/g, (_, f) => pushMath(f, true))
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, f) => pushMath(f, true))
+    .replace(/(?<!\$)\$([^\$\n]+?)\$(?!\$)/g, (_, f) => pushMath(f, false))
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_, f) => pushMath(f, false))
+
+  working = working
+    .replace(/\\+\*\*/g, '**')
+    .replace(/\\+__/g, '__')
+    .replace(/\n{3,}/g, '\n\n')
+
+  let html = escapeHtml(working)
+    .replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\n\n/g, '<br><br>')
+    .replace(/\n/g, '<br>')
+
+  const katexEngine = katex === undefined ? globalThis.window?.katex : katex
+  html = html.replace(/EASYPAPEREVIDENCEMATH(\d+)END/g, (placeholder, idText) => {
+    const item = mathBlocks[Number(idText)]
+    if (!item) return placeholder
+    const encodedFormula = encodeURIComponent(item.formula)
+    if (katexEngine && typeof katexEngine.renderToString === 'function') {
+      try {
+        const rendered = katexEngine.renderToString(item.formula, {
+          displayMode: item.display,
+          throwOnError: false,
+          output: 'htmlAndMathml',
+        })
+        const className = item.display ? 'katex-display-wrap' : 'katex-inline-wrap'
+        return `<span class="${className}" data-formula="${encodedFormula}" data-display="${item.display}">${rendered}</span>`
+      } catch {
+        return `<code class="math-error" data-formula="${encodedFormula}" data-display="${item.display}">${escapeHtml(item.formula)}</code>`
+      }
+    }
+    const delimiter = item.display ? '$$' : '$'
+    return `<code class="math-pending" data-formula="${encodedFormula}" data-display="${item.display}">${escapeHtml(delimiter + item.formula + delimiter)}</code>`
+  })
+  return html
+}
+
 export function attachEvidenceToBubble(bubble, evidenceItems = []) {
   if (!bubble || !evidenceItems.length) return
   const byId = new Map(evidenceItems.map(item => [item.evidence_id, item]))
@@ -58,25 +170,151 @@ export function attachEvidenceToBubble(bubble, evidenceItems = []) {
       : !hasExplicitLinks && candidates?.length === 1 ? candidates[0] : null
     if (!item) return
     button.dataset.evidenceId = item.evidence_id
+    if (item.doc_id) button.dataset.docId = item.doc_id
     button.dataset.evidenceQuote = item.quote || ""
     button.dataset.evidenceOccurrence = String(item.occurrence || 1)
     const card = document.createElement("span")
     card.className = "chat-evidence-card"
     const heading = document.createElement("strong")
+    heading.className = "chat-evidence-heading"
     heading.textContent = item.section || t("chat:evidence.source")
     const quote = document.createElement("span")
-    quote.textContent = (item.quote || "").slice(0, 360)
+    quote.className = "chat-evidence-text"
+    quote.innerHTML = formatEvidenceHtml(item.quote || "")
     card.append(heading, quote)
     if (item.translation_quote) {
       const translationHeading = document.createElement("strong")
-      translationHeading.className = "chat-evidence-translation-heading"
+      translationHeading.className = "chat-evidence-heading chat-evidence-translation-heading"
       translationHeading.textContent = t("chat:evidence.translation")
       const translation = document.createElement("span")
-      translation.textContent = item.translation_quote.slice(0, 360)
+      translation.className = "chat-evidence-text"
+      translation.innerHTML = formatEvidenceHtml(item.translation_quote)
       card.append(translationHeading, translation)
     }
     button.appendChild(card)
   })
+}
+
+export function resetEvidenceCardPosition(card) {
+  if (!card) return
+  card.classList.remove('is-fixed-floating')
+  card.style.left = ''
+  card.style.top = ''
+  card.style.maxWidth = ''
+  card.style.maxHeight = ''
+}
+
+export function positionEvidenceCard(citation, card) {
+  if (!citation || !card) return
+  const anchorRect = citation.getBoundingClientRect()
+  if (!anchorRect.width && !anchorRect.height) return
+
+  card.classList.add('is-fixed-floating')
+  card.style.left = '0px'
+  card.style.top = '0px'
+  card.style.maxWidth = ''
+  card.style.maxHeight = ''
+
+  const origin = card.getBoundingClientRect()
+  if (!origin.width && !origin.height) {
+    resetEvidenceCardPosition(card)
+    return
+  }
+  card.style.left = '100px'
+  const ratio = (card.getBoundingClientRect().left - origin.left) / 100 || 1
+  card.style.left = '0px'
+
+  const margin = 8 * ratio
+  const gap = 8 * ratio
+  const maxViewportWidth = Math.max(180 * ratio, window.innerWidth - margin * 2)
+  card.style.maxWidth = `${Math.floor(maxViewportWidth / ratio)}px`
+
+  const cardRect = card.getBoundingClientRect()
+  const cardWidth = Math.min(cardRect.width, maxViewportWidth)
+
+  let minLeft = margin
+  let maxLeft = Math.max(margin, window.innerWidth - cardWidth - margin)
+  const panel = citation.closest('.ai-panel')
+  if (panel) {
+    const panelRect = panel.getBoundingClientRect()
+    if (panelRect.width >= cardWidth + margin * 2) {
+      const panelMin = Math.max(margin, panelRect.left + margin)
+      const panelMax = Math.min(window.innerWidth - cardWidth - margin, panelRect.right - cardWidth - margin)
+      if (panelMin <= panelMax) {
+        minLeft = panelMin
+        maxLeft = panelMax
+      }
+    }
+  }
+  const anchorCenter = anchorRect.left + anchorRect.width / 2
+  const left = Math.max(minLeft, Math.min(anchorCenter - cardWidth / 2, maxLeft))
+
+  const topbar = document.querySelector('#tab-workspace .workspace-topnav')
+  const topSafe = topbar ? Math.max(margin, topbar.getBoundingClientRect().bottom + margin / 2) : margin
+  const spaceAbove = anchorRect.top - gap - topSafe
+  const spaceBelow = window.innerHeight - anchorRect.bottom - gap - margin
+  const openBelow = spaceAbove < cardRect.height && spaceBelow > spaceAbove
+  const availableHeight = Math.max(120 * ratio, openBelow ? spaceBelow : spaceAbove)
+  card.style.maxHeight = `${Math.floor(availableHeight / ratio)}px`
+
+  const finalHeight = card.getBoundingClientRect().height
+  const top = openBelow
+    ? Math.min(window.innerHeight - finalHeight - margin, anchorRect.bottom + gap)
+    : Math.max(topSafe, anchorRect.top - gap - finalHeight)
+
+  card.style.left = `${(left - origin.left) / ratio}px`
+  card.style.top = `${(top - origin.top) / ratio}px`
+}
+
+export function bindEvidenceCardPositioning(messagesEl) {
+  if (!messagesEl) return () => {}
+  let activeCitation = null
+
+  const update = citation => {
+    const card = citation?.querySelector('.chat-evidence-card')
+    if (!citation || !card) return
+    activeCitation = citation
+    positionEvidenceCard(citation, card)
+  }
+
+  const onEnter = event => {
+    const citation = event.target?.closest?.('.chat-page-citation')
+    if (citation && messagesEl.contains(citation)) update(citation)
+  }
+
+  const onLeave = event => {
+    if (!activeCitation) return
+    const next = event.relatedTarget
+    if (next && activeCitation.contains(next)) return
+    activeCitation = null
+  }
+
+  const onReposition = () => {
+    if (!activeCitation) return
+    if (!activeCitation.isConnected || !activeCitation.matches(':hover, :focus-visible')) {
+      activeCitation = null
+      return
+    }
+    const card = activeCitation.querySelector('.chat-evidence-card')
+    if (card) positionEvidenceCard(activeCitation, card)
+  }
+
+  messagesEl.addEventListener('mouseover', onEnter)
+  messagesEl.addEventListener('focusin', onEnter)
+  messagesEl.addEventListener('mouseout', onLeave)
+  messagesEl.addEventListener('focusout', onLeave)
+  messagesEl.addEventListener('scroll', onReposition, { passive: true })
+  window.addEventListener('resize', onReposition)
+
+  return () => {
+    messagesEl.removeEventListener('mouseover', onEnter)
+    messagesEl.removeEventListener('focusin', onEnter)
+    messagesEl.removeEventListener('mouseout', onLeave)
+    messagesEl.removeEventListener('focusout', onLeave)
+    messagesEl.removeEventListener('scroll', onReposition)
+    window.removeEventListener('resize', onReposition)
+    activeCitation = null
+  }
 }
 
 export function renderVerificationBadge(messageElement, verification) {
@@ -92,7 +330,35 @@ export function renderVerificationBadge(messageElement, verification) {
   messageElement.appendChild(badge)
 }
 
-export function formatChatHtml(text, { totalPages = 0, verification = null } = {}) {
+const MEMORY_KINDS = {
+  brief: () => t('chat:memory.brief'),
+  summary: () => t('chat:memory.summary'),
+  code: () => t('chat:memory.code'),
+  whiteboard: () => t('chat:memory.whiteboard'),
+  memo: () => t('chat:memory.memo'),
+  question: () => t('chat:memory.question'),
+}
+
+/** What the AI looked up for this answer: papers and boards as links, each with the kinds of what was found there. */
+export function renderMemorySources(messageElement, sources) {
+  if (!sources?.length) return
+  const line = document.createElement('div')
+  line.className = 'chat-memory-sources'
+  line.append(`${t('chat:memory.sources')} `)
+  sources.forEach(({ id, kind, title, found }, index) => {
+    if (index) line.append(', ')
+    if (kind === 'other') { line.append(t('chat:memory.otherChats')); return }
+    const link = document.createElement('a')
+    link.className = 'chat-memory-link'  // without a class it gets the theme's link color, too dim at this size
+    link.href = (kind === 'board' ? '#whiteboard?board=' : '#viewer?id=') + encodeURIComponent(id)
+    link.textContent = title
+    line.append(link, ` (${found.map(name => MEMORY_KINDS[name]?.() || name).join(', ')})`)
+  })
+  messageElement.append(line)
+}
+
+/** Without `totalPages` (an answer about several documents) only citations backed by `evidence` become links. */
+export function formatChatHtml(text, { totalPages = 0, verification = null, evidence = [] } = {}) {
   if (!text) return ''
 
   // 0. 문장 정렬용 태그([S0], [S1] 등) 제거
@@ -183,7 +449,8 @@ export function formatChatHtml(text, { totalPages = 0, verification = null } = {
   if (linkedCitations.length) {
     html = html.replace(new RegExp(`${marker}(\\d+)END`, 'g'), (_, index) => {
       const { citation, id } = linkedCitations[Number(index)]
-      return linkPageCitations(citation, totalPages, id)
+      const known = evidence.some(item => item.evidence_id === id)
+      return linkPageCitations(citation, totalPages || (known ? Number.MAX_SAFE_INTEGER : 0), id)
     })
   }
   return decorateCodeBlocks(html)
@@ -218,9 +485,14 @@ export function formatUserChatHtml(content, { imageSrc } = {}) {
         imgSrc = imageSrc?.(quoteId) || null
       }
 
+      const pageMatch = pageInfo.match(/\(Page (\d+)\)/)
+      const fallbackLabel = pageMatch
+        ? t('chat:quote.imageFallback', { page: pageMatch[1], fallback: `Quoted image (Page ${pageMatch[1]})` })
+        : t('chat:quote.imageFallbackNoPage', { fallback: 'Quoted image' })
+
       const quoteBodyHtml = imgSrc
-        ? `<img class="message-quote-img" src="${imgSrc}" alt="Quoted Figure" onerror="${escapeHtml(`window.__quoteImgFallback(this, ${JSON.stringify(pageInfo)})`)}" />`
-        : `<span class="quote-body" style="font-size: 11px; opacity: 0.85;">${icon('image', 12, 'style="vertical-align:-2px;margin-right:2px"')}${escapeHtml(pageInfo)}</span>`
+        ? `<img class="message-quote-img" src="${imgSrc}" alt="${escapeHtml(fallbackLabel)}" onerror="${escapeHtml(`window.__quoteImgFallback(this, ${JSON.stringify(fallbackLabel)})`)}" />`
+        : `<span class="quote-body" style="font-size: 11px; opacity: 0.85;">${icon('image', 12, 'style="vertical-align:-2px;margin-right:2px"')}${escapeHtml(fallbackLabel)}</span>`
       return `<div class="message-quote"><span class="quote-symbol">❝</span>${quoteBodyHtml}</div><div class="message-text">${escapeHtml(questionText)}</div>`
     }
   }

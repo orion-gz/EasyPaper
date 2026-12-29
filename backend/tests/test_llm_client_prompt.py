@@ -37,7 +37,8 @@ def _save_briefing(doc_id, target_lang="ko", **extra):
     briefing = {
         "schema_version": 3, "headline": "희소 어텐션으로 긴 문맥을 처리한다",
         "sections": [
-            {"id": "research_question", "title": "연구 문제", "kind": "prose", "content": "긴 입력의 비용", "items": []},
+            {"id": "research_question", "title": "연구 문제", "kind": "prose", "content": "긴 입력의 비용 [p.2]", "items": []},
+            {"id": "review", "title": "확인", "kind": "quiz", "content": "", "items": [{"question": "왜 희소한가?", "answer": "비용"}]},
             {"id": "related_papers", "title": "관련 논문", "kind": "citation_graph", "content": "", "items": ["Longformer"]},
         ],
         "glossary": [
@@ -96,6 +97,7 @@ async def test_profile_and_page_glossary_ride_on_the_prompt(capture_antigravity_
     prompt = capture_antigravity_prompt[0][0]
     assert "희소 어텐션으로 긴 문맥을 처리한다" in prompt and "연구 문제: 긴 입력의 비용" in prompt
     assert "Longformer" not in prompt  # 관련 논문 목록은 번역 배경으로 쓸모없다.
+    assert "왜 희소한가" not in prompt and "[p.2]" not in prompt  # 확인 질문과 근거 페이지도 마찬가지다.
     assert "attention → 어텐션" in prompt
     assert "注意機構 → 주의 메커니즘" in prompt  # CJK는 앞뒤 글자와 붙어 있어도 찾는다.
     assert "AI → 인공지능" not in prompt  # "said" 속 "ai"는 용어가 아니다.

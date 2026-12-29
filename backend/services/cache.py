@@ -123,6 +123,9 @@ def _document_parser_identity(doc_id: str, engine: str | None,
     return resolved_engine, version if version is not None else resolved_version
 
 
+_REARRANGE_FROM_SCHEMAS = {3, 4, 5}  # get_cached_pages arranges these model results by the current rules without the model
+
+
 def get_cached_pages(doc_id: str, pdf_path: str, engine: str | None = None,
                      version: str | None = None,
                      content_revision: int | None = None) -> Optional[list]:
@@ -138,8 +141,10 @@ def get_cached_pages(doc_id: str, pdf_path: str, engine: str | None = None,
         expected_engine, expected_version = _document_parser_identity(doc_id, engine, version)
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
+        schema = data.get("cache_schema_version")
+        rearrange = expected_engine in {"marker", "mineru"} and schema in _REARRANGE_FROM_SCHEMAS
         if (
-            data.get("cache_schema_version") != PAGES_CACHE_SCHEMA_VERSION
+            (schema != PAGES_CACHE_SCHEMA_VERSION and not rearrange)
             or int(data.get("content_revision") or 1) != revision
             or data.get("pdf_fingerprint") != pdf_fingerprint(pdf_path)
             or data.get("parser_engine") != expected_engine
@@ -155,6 +160,10 @@ def get_cached_pages(doc_id: str, pdf_path: str, engine: str | None = None,
                 pages = sanitize_mineru_pages(pages, pdf_path)
             except Exception:
                 pass
+        if rearrange:
+            from services.pdf_layout import arrange_again
+            pages = arrange_again(pages, pdf_path)
+            save_pages_cache(doc_id, pdf_path, pages, expected_engine, expected_version, revision)
         return pages
     except Exception:
         return None
@@ -210,7 +219,15 @@ def clear_all_pages_cache() -> "tuple[int, int]":
 _IMAGES_CACHE_SUFFIX = "_images_extract.json"
 _PROVISIONAL_IMAGES_SUFFIX = "_provisional_images.json"
 # Invalidate labels extracted before chapter-qualified figure numbers were supported.
-IMAGES_LABEL_VERSION = 5
+IMAGES_LABEL_VERSION = 6
+_RELABEL_FROM_VERSION = 5  # get_cached_images corrects these model results without the model
+_RULE_LABEL_VERSION = 26
+
+
+def images_label_version(engine: str | None) -> int:
+    """Marker and MinerU find equations with a model, so a change to our own
+    detection rules must not throw away their expensive results."""
+    return IMAGES_LABEL_VERSION if engine in {"marker", "mineru"} else _RULE_LABEL_VERSION
 
 
 def _images_cache_path(doc_id: str, content_revision: int = 1) -> str:
@@ -234,15 +251,23 @@ def get_cached_images(doc_id: str, pdf_path: str, engine: str | None = None,
         expected_engine, expected_version = _document_parser_identity(doc_id, engine, version)
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
+        label_version = data.get("images_label_version")
+        relabel = expected_engine in {"marker", "mineru"} and label_version == _RELABEL_FROM_VERSION
         if (
-            data.get("cache_schema_version") != PAGES_CACHE_SCHEMA_VERSION
-            or data.get("images_label_version") != IMAGES_LABEL_VERSION
+            data.get("cache_schema_version") not in {*_REARRANGE_FROM_SCHEMAS, PAGES_CACHE_SCHEMA_VERSION}
+            or (label_version != images_label_version(expected_engine) and not relabel)
             or int(data.get("content_revision") or 1) != revision
             or data.get("pdf_fingerprint") != pdf_fingerprint(pdf_path)
             or data.get("parser_engine") != expected_engine
             or data.get("parser_version") != expected_version
         ):
             return None
+        if relabel:
+            from services.pdf_parser import relabel_saved_regions
+            pages = get_cached_pages(doc_id, pdf_path, expected_engine, expected_version, revision)
+            data["images"] = relabel_saved_regions(pdf_path, data["images"], pages)
+            data["images_label_version"] = IMAGES_LABEL_VERSION
+            atomic_write_text(path, json.dumps(data, ensure_ascii=False))
         return data.get("images")
     except Exception:
         return None
@@ -262,7 +287,7 @@ def save_images_cache(doc_id: str, pdf_path: str, images: list, engine: str | No
             actual_version = version
         atomic_write_text(_images_cache_path(doc_id, revision), json.dumps({
             "cache_schema_version": PAGES_CACHE_SCHEMA_VERSION,
-            "images_label_version": IMAGES_LABEL_VERSION,
+            "images_label_version": images_label_version(actual_engine),
             "content_revision": revision,
             "pdf_fingerprint": pdf_fingerprint(pdf_path),
             "parser_engine": actual_engine,

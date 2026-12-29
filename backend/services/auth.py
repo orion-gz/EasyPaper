@@ -28,6 +28,17 @@ def verify_password(stored_password_hash: str, provided_password: str, *, allow_
         return False
 
 
+def default_admin_password_in_use(username: str) -> bool:
+    """The shipped admin/admin hash is public. A server reachable by others must
+    replace it before anything else; the desktop sidecar listens on loopback only."""
+    if os.getenv("EASYPAPER_DESKTOP") == "1":
+        return False
+    import config
+    from services.db import get_user
+    user = get_user(username)
+    return bool(user) and hmac.compare_digest(user["password_hash"], config.DEFAULT_PASSWORD_HASH)
+
+
 def hash_password(password: str) -> str:
     salt = os.urandom(16)
     key = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, 100000)
@@ -147,8 +158,9 @@ async def get_current_user(request: Request) -> str:
     identity.set(username)
     from services.lab_tasks import register_request
     register_request(username)
-    if user and user['must_change_password'] and getattr(request, 'url', None):
-        if request.url.path not in ('/api/auth/check', '/api/auth/me', '/api/auth/change-credentials', '/api/auth/logout'):
+    path = getattr(getattr(request, 'url', None), 'path', None)
+    if path and path not in ('/api/auth/check', '/api/auth/me', '/api/auth/change-credentials', '/api/auth/logout'):
+        if (user and user['must_change_password']) or default_admin_password_in_use(username):
             raise HTTPException(403, 'Change your temporary password first.')
     return username
 

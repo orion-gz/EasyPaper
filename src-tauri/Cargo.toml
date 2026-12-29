@@ -6,7 +6,7 @@
 # 이 파일과 tauri.conf.json/../package.json의 version을 항상 동일하게 유지할 것.
 [package]
 name = "app"
-version = "1.6.9"
+version = "1.7.3"
 description = "A Tauri App"
 authors = ["you"]
 license = ""
@@ -33,3 +33,4 @@ ctrlc = { version = "3.5.2", features = ["termination"] }
 tauri-plugin-updater = "2.10.1"
 tauri-plugin-process = "2.3.1"
 tauri-plugin-opener = "2.5.4"
+tauri-plugin-window-state = "2"

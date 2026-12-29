@@ -158,3 +158,20 @@ def test_patch_enforces_ownership_and_payload_limit(test_client, isolated_dirs):
         _mutation("large", "upsert", "x", item={"id": "x", "content": "x" * (5 * 1024 * 1024)})
     ], "large-doc")
     assert large.status_code == 422
+
+
+def test_undo_after_synced_delete_restores_the_same_item(test_client, isolated_dirs):
+    _doc(isolated_dirs)
+    memo = {"id": "a", "content": "keep me"}
+    created = _patch(test_client, "memos", "mac", [_mutation("m1", "upsert", "a", item=memo)]).json()
+    deleted = _patch(test_client, "memos", "mac", [
+        _mutation("m2", "delete", "a", base_version=created["item_versions"]["a"]),
+    ]).json()
+
+    restored = _patch(test_client, "memos", "mac", [
+        _mutation("m3", "upsert", "a", base_version=deleted["item_versions"]["a"], item=memo),
+    ]).json()
+
+    assert restored["data"]["page_1"] == [memo]
+    assert restored["tombstones"] == {}
+    assert restored["results"][0]["conflict_copy"] is False

@@ -28,12 +28,60 @@ from matplotlib import mathtext
 from matplotlib.font_manager import FontProperties
 from PIL import Image
 
+from services.languages import is_rtl_language, normalize_ui_locale
+
 _HIGHLIGHT_DEFAULT_COLOR = (1, 0.92, 0.23)  # 노랑
 _UNDERLINE_DEFAULT_COLOR = (0.93, 0.26, 0.26)  # 빨강
 
-# PyMuPDF 내장 CJK 폰트 - 기본 14종 폰트(helv 등)는 한글 글리프가 없어
-# "??"로만 표시되므로, 한글이 섞인 텍스트는 반드시 이 폰트를 써야 한다.
-_KOREAN_TEXTBOX_FONT = "korea"
+# Shared 4-locale export chrome table (ko / en / ja / zh-Hans, fallback en)
+_EXPORT_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "no_translation": "(No translation)",
+        "memos": "Memos",
+        "annotations": "Annotations",
+        "page_heading": "Page {n}",
+        "section_heading": "Section {n}",
+        "md_subtitle": "EasyPaper Translation",
+        "pdf_filename_suffix": "_translated_annotated.pdf",
+    },
+    "ko": {
+        "no_translation": "(번역 없음)",
+        "memos": "메모 (Memos)",
+        "annotations": "주석",
+        "page_heading": "{n}페이지",
+        "section_heading": "섹션 {n}",
+        "md_subtitle": "EasyPaper 번역본",
+        "pdf_filename_suffix": "_번역_주석.pdf",
+    },
+    "ja": {
+        "no_translation": "(翻訳なし)",
+        "memos": "メモ",
+        "annotations": "注釈",
+        "page_heading": "{n}ページ",
+        "section_heading": "セクション {n}",
+        "md_subtitle": "EasyPaper 翻訳版",
+        "pdf_filename_suffix": "_翻訳_注釈.pdf",
+    },
+    "zh-Hans": {
+        "no_translation": "(无翻译)",
+        "memos": "笔记",
+        "annotations": "批注",
+        "page_heading": "第 {n} 页",
+        "section_heading": "第 {n} 节",
+        "md_subtitle": "EasyPaper 译文",
+        "pdf_filename_suffix": "_翻译_批注.pdf",
+    },
+}
+
+
+def get_export_labels(ui_locale: str = "en") -> dict[str, str]:
+    """Return export chrome labels for ``ui_locale`` (ko/en/ja/zh-Hans, fallback en)."""
+    try:
+        normalized = normalize_ui_locale(ui_locale)
+    except ValueError:
+        normalized = "en"
+    return _EXPORT_LABELS.get(normalized, _EXPORT_LABELS["en"])
+
 
 # 원문과 번역을 나란히 배치할 때 번역 영역이 원문보다 넓어 보이지 않도록
 # 원문 폭의 90%만 사용한다. 번역 내용은 insert_htmlbox가 남은 영역에 맞춰
@@ -45,12 +93,18 @@ _TRANSLATION_WIDTH_RATIO = 0.9
 # 쪼개지지 않는다.
 _FORMULA_SPLIT_RE = re.compile(r"(\$\$.+?\$\$|\$[^$\n]+?\$)", re.DOTALL)
 _BOLD_RE = re.compile(r"\*\*(.+?)\*\*", re.DOTALL)
-# matplotlib mathtext에 내장된 수식용 폰트는 한글 글리프가 없어(뷰어의 KaTeX와
-# 달리 시스템 폰트로 대체되지 않음) 한글이 섞인 "수식"을 렌더링하면 네모 박스
-# (tofu)로 깨진다. 번역 모델이 `\text{여기서 ...}`처럼 수식 안에 한글 설명을
-# 끼워 넣는 경우가 실제로 있어, 이런 세그먼트는 이미지 렌더링을 시도하지 않고
-# 일반 텍스트로 안전하게 대체한다.
-_HANGUL_RE = re.compile(r"[가-힣]")
+# matplotlib mathtext에 내장된 수식용 폰트는 비-라틴/그리스 스크립트 글리프가
+# 없어(뷰어의 KaTeX와 달리 시스템 폰트로 대체되지 않음) 해당 스크립트가 섞인
+# 수식을 렌더링하면 네모 박스(tofu)로 깨진다. Hangul, CJK/Hiragana/Katakana,
+# Devanagari, Bengali, Arabic, Hebrew, Thai가 포함된 세그먼트는 이미지 렌더링을
+# 시도하지 않고 일반 HTML 텍스트로 안전하게 대체한다.
+_NON_MATHTEXT_SCRIPT_RE = re.compile(
+    r"[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF"
+    r"\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF"
+    r"\u0900-\u097F\u0980-\u09FF"
+    r"\u0600-\u06FF\u0750-\u077F"
+    r"\u0590-\u05FF\u0E00-\u0E7F]"
+)
 
 
 def _hex_to_rgb01(hex_color: Optional[str], fallback: tuple) -> tuple:
@@ -177,10 +231,9 @@ def _inline_content_to_html(text: str, fontsize: float) -> str:
         is_inline = not is_block and chunk.startswith("$") and chunk.endswith("$")
         if is_block or is_inline:
             formula = chunk.strip("$")
-            # 한글이 섞인 "수식"(예: \text{여기서 ...})은 mathtext 폰트에 한글
-            # 글리프가 없어 렌더링해도 네모 박스로 깨지므로 애초에 이미지로
-            # 만들지 않는다.
-            img_tag = None if _HANGUL_RE.search(formula) else _render_formula_img_tag(
+            # mathtext 폰트가 지원하지 않는 스크립트(Hangul/CJK/Indic/Arabic/Hebrew/Thai)가
+            # 섞인 수식은 네모 박스(tofu)로 깨지므로 이미지로 렌더링하지 않는다.
+            img_tag = None if _NON_MATHTEXT_SCRIPT_RE.search(formula) else _render_formula_img_tag(
                 formula, fontsize=fontsize * (1.25 if is_block else 1.0)
             )
             if img_tag:
@@ -197,43 +250,58 @@ def _inline_content_to_html(text: str, fontsize: float) -> str:
     return "".join(html_parts)
 
 
-def _build_page_translation_html(text: str) -> str:
+def _build_page_translation_html(text: str, *, target_lang: str = "en") -> str:
     """한 페이지 분량의 번역 전문을 문단 단위 HTML로 변환한다 (뷰어의 번역
     패널과 나란히 놓일 페이지이므로 문서 제목/페이지 번호 같은 반복 헤더는
     넣지 않는다 - 원본 페이지 쪽에 이미 그 정보가 그대로 보이기 때문)."""
     fontsize = 10.5
-    parts = ['<div style="font-family: sans-serif;">']
+    rtl = is_rtl_language(target_lang)
+    dir_attr = ' dir="rtl"' if rtl else ""
+    text_align = "right" if rtl else "justify"
+    parts = [f'<div{dir_attr} style="font-family: sans-serif;">']
     for para in re.split(r"\n\s*\n", text):
         para = para.strip()
         if para:
             parts.append(
-                f'<p style="font-size: {fontsize}pt; line-height: 1.6; text-align: justify;">'
+                f'<p style="font-size: {fontsize}pt; line-height: 1.6; text-align: {text_align};">'
                 f'{_inline_content_to_html(para, fontsize)}</p>'
             )
     parts.append("</div>")
     return "".join(parts)
 
 
-def _build_memo_html(memos: dict) -> Optional[str]:
+def _memo_sort_key(key: str) -> tuple[int, str]:
+    stripped = re.sub(r"^(?:page|section)_", "", key)
+    return (int(stripped), key) if stripped.isdigit() else (0, key)
+
+
+def _build_memo_html(memos: dict, *, ui_locale: str = "en") -> Optional[str]:
+    labels = get_export_labels(ui_locale)
     entries = []
-    for page_key in sorted(memos.keys(), key=lambda k: int(k.replace("page_", "")) if k.replace("page_", "").isdigit() else 0):
-        page_num = page_key.replace("page_", "")
+    for page_key in sorted(memos.keys(), key=_memo_sort_key):
+        if page_key.startswith("section_"):
+            heading = labels["section_heading"].format(n=page_key.removeprefix("section_"))
+        else:
+            heading = labels["page_heading"].format(n=page_key.removeprefix("page_"))
         for memo in memos.get(page_key, []):
             content = (memo.get("content") or "").strip()
             if not content:
                 continue
             anchor = (memo.get("sentenceText") or "").strip()
-            entries.append((page_num, anchor, content))
+            entries.append((heading, anchor, content))
 
     if not entries:
         return None
 
     parts = [
         '<div style="font-family: sans-serif;">',
-        '<h2 style="font-size: 16pt;">메모 (Memos)</h2>',
+        f'<h2 style="font-size: 16pt;">{html_escape(labels["memos"])}</h2>',
     ]
-    for page_num, anchor, content in entries:
-        parts.append(f'<h4 style="font-size: 11pt; margin-top: 14pt; margin-bottom: 2pt; color: #333;">{page_num}페이지</h4>')
+    for heading, anchor, content in entries:
+        parts.append(
+            f'<h4 style="font-size: 11pt; margin-top: 14pt; margin-bottom: 2pt; color: #333;">'
+            f'{html_escape(heading)}</h4>'
+        )
         if anchor:
             snippet = anchor[:150] + ("…" if len(anchor) > 150 else "")
             parts.append(f'<p style="font-size: 9.5pt; color: #888; margin: 0 0 3pt; font-style: italic;">"{html_escape(snippet)}"</p>')
@@ -242,7 +310,21 @@ def _build_memo_html(memos: dict) -> Optional[str]:
     return "".join(parts)
 
 
-def _add_translation_pair_pages(out_doc: fitz.Document, src_doc: fitz.Document, translations: dict) -> None:
+def _build_placeholder_html(text: str) -> str:
+    return (
+        '<div style="font-family: sans-serif; font-size: 10.5pt; color: #999999;">'
+        f"{html_escape(text)}</div>"
+    )
+
+
+def _add_translation_pair_pages(
+    out_doc: fitz.Document,
+    src_doc: fitz.Document,
+    translations: dict,
+    *,
+    target_lang: str = "en",
+    ui_locale: str = "en",
+) -> None:
     """뷰어 화면(원문 | 번역 나란히 배치)과 동일한 모양으로, 원본 페이지마다
     원문보다 조금 좁은 번역 영역을 두고 왼쪽엔 원본 페이지를(show_pdf_page로
     벡터 그대로 삽입 - 래스터화하지 않으므로 텍스트 선택/검색 그대로 유지),
@@ -253,6 +335,7 @@ def _add_translation_pair_pages(out_doc: fitz.Document, src_doc: fitz.Document, 
     않는다. 대신 insert_htmlbox(scale_low=0)로 필요한 만큼 글자 크기를
     무제한 축소해서라도 반드시 한 페이지 오른쪽 절반 안에 다 들어가게 한다.
     """
+    labels = get_export_labels(ui_locale)
     for page_idx in range(src_doc.page_count):
         src_page = src_doc[page_idx]
         sr = src_page.rect
@@ -265,14 +348,18 @@ def _add_translation_pair_pages(out_doc: fitz.Document, src_doc: fitz.Document, 
 
         right_rect = fitz.Rect(sr.width, 0, sr.width + translation_width, sr.height) + (16, 16, -16, -16)
         if not translation_text:
-            pair_page.insert_textbox(
+            pair_page.insert_htmlbox(
                 right_rect,
-                "(번역 없음)",
-                fontsize=10.5, color=(0.6, 0.6, 0.6), fontname=_KOREAN_TEXTBOX_FONT,
+                _build_placeholder_html(labels["no_translation"]),
+                scale_low=0,
             )
             continue
 
-        pair_page.insert_htmlbox(right_rect, _build_page_translation_html(translation_text), scale_low=0)
+        pair_page.insert_htmlbox(
+            right_rect,
+            _build_page_translation_html(translation_text, target_lang=target_lang),
+            scale_low=0,
+        )
 
 
 def generate_annotated_pdf(
@@ -280,6 +367,9 @@ def generate_annotated_pdf(
     annotations: dict,
     translations: dict,
     memos: dict,
+    *,
+    target_lang: str = "en",
+    ui_locale: str = "en",
 ) -> bytes:
     """원본 PDF에 하이라이트/밑줄을 구워 넣고, 뷰어 화면처럼 원문과 번역을
     페이지마다 나란히(pair) 배치한 뒤, 메모 섹션을 이어붙인 최종 PDF를
@@ -302,12 +392,14 @@ def generate_annotated_pdf(
     out_doc = fitz.open()
 
     if translations:
-        _add_translation_pair_pages(out_doc, src_doc, translations)
+        _add_translation_pair_pages(
+            out_doc, src_doc, translations, target_lang=target_lang, ui_locale=ui_locale
+        )
     else:
         # 번역이 없으면 페어링할 대상이 없으므로 원본 페이지만 그대로 담는다.
         out_doc.insert_pdf(src_doc)
 
-    memo_html = _build_memo_html(memos or {})
+    memo_html = _build_memo_html(memos or {}, ui_locale=ui_locale)
     if memo_html:
         memo_doc = _run_story_pages(memo_html)
         out_doc.insert_pdf(memo_doc)
@@ -334,7 +426,8 @@ def _embed_article_assets(html: str, article_dir: Path) -> str:
     return re.sub(r'src=["\'](assets/[A-Za-z0-9._-]+)["\']', replace, html)
 
 
-def _build_article_annotation_html(annotations: dict) -> Optional[str]:
+def _build_article_annotation_html(annotations: dict, *, ui_locale: str = "en") -> Optional[str]:
+    labels = get_export_labels(ui_locale)
     entries = []
     for key, items in annotations.items():
         if not key.startswith("section_"):
@@ -345,29 +438,54 @@ def _build_article_annotation_html(annotations: dict) -> Optional[str]:
                 entries.append((key.replace("section_", ""), item.get("type", "highlight"), text, item.get("color") or "#eab308"))
     if not entries:
         return None
-    parts = ['<div style="font-family:sans-serif"><h2>Annotations</h2>']
+    parts = [f'<div style="font-family:sans-serif"><h2>{html_escape(labels["annotations"])}</h2>']
     for section, kind, text, color in entries:
         decoration = f'background:{color}55' if kind == "highlight" else f'text-decoration:underline 2px {color}'
-        parts.append(f'<p><b>Section {html_escape(section)}</b> · {html_escape(kind)}<br><span style="{decoration}">{html_escape(text)}</span></p>')
+        heading = labels["section_heading"].format(n=section)
+        parts.append(f'<p><b>{html_escape(heading)}</b> · {html_escape(kind)}<br><span style="{decoration}">{html_escape(text)}</span></p>')
     parts.append('</div>')
     return ''.join(parts)
 
 
-def generate_article_pdf(manifest: dict, translations: dict, memos: dict, annotations: Optional[dict] = None, article_dir: Optional[str] = None) -> bytes:
+def generate_article_pdf(
+    manifest: dict,
+    translations: dict,
+    memos: dict,
+    annotations: Optional[dict] = None,
+    article_dir: Optional[str] = None,
+    *,
+    target_lang: str = "en",
+    ui_locale: str = "en",
+) -> bytes:
     """Render article source/translation pairs with cached assets and append resources."""
-    out = fitz.open(); blocks = {block.get("id"): block for block in manifest.get("blocks", [])}
+    labels = get_export_labels(ui_locale)
+    out = fitz.open()
+    blocks = {block.get("id"): block for block in manifest.get("blocks", [])}
     base = Path(article_dir) if article_dir else Path(".")
     for unit in manifest.get("units", []):
         page = out.new_page(width=842, height=595)
         title = html_escape(str(unit.get("title") or ""))
-        page.insert_text((36, 28), title, fontsize=9, color=(0.35, 0.35, 0.35), fontname=_KOREAN_TEXTBOX_FONT)
+        if title:
+            title_html = f'<div style="font-family:sans-serif;font-size:9pt;color:#595959;">{title}</div>'
+            page.insert_htmlbox(fitz.Rect(36, 16, 806, 44), title_html, scale_low=0)
         source_html = ''.join(str(blocks.get(block_id, {}).get("html") or "") for block_id in unit.get("block_ids", []))
         source_html = _embed_article_assets(source_html, base)
-        translated = translations.get(str(unit.get("index"))) or "(번역 없음)"
+        translated = (translations.get(str(unit.get("index"))) or "").strip()
         left = f'<div style="font-family:sans-serif;font-size:9pt;line-height:1.35">{source_html}</div>'
         page.insert_htmlbox(fitz.Rect(36, 48, 405, 555), left, scale_low=0)
-        page.insert_htmlbox(fitz.Rect(437, 48, 806, 555), _build_page_translation_html(translated), scale_low=0)
-    for appendix_html in (_build_article_annotation_html(annotations or {}), _build_memo_html(memos or {})):
+        if translated:
+            right_html = _build_page_translation_html(translated, target_lang=target_lang)
+        else:
+            right_html = _build_placeholder_html(labels["no_translation"])
+        page.insert_htmlbox(fitz.Rect(437, 48, 806, 555), right_html, scale_low=0)
+    for appendix_html in (
+        _build_article_annotation_html(annotations or {}, ui_locale=ui_locale),
+        _build_memo_html(memos or {}, ui_locale=ui_locale),
+    ):
         if appendix_html:
-            appendix = _run_story_pages(appendix_html); out.insert_pdf(appendix); appendix.close()
-    result = out.tobytes(garbage=4, deflate=True); out.close(); return result
+            appendix = _run_story_pages(appendix_html)
+            out.insert_pdf(appendix)
+            appendix.close()
+    result = out.tobytes(garbage=4, deflate=True)
+    out.close()
+    return result

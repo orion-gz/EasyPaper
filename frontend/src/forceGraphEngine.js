@@ -9,6 +9,7 @@ import {
   placeLabelsWithoutOverlap,
   truncateNodeLabel,
   normalizeCytoscapeColor,
+  paperEdgeStrength,
 } from './researchGraphModel.js'
 
 const MIN_ZOOM = 0.18
@@ -122,6 +123,14 @@ function getUserLinkColor(relation, palette) {
   if (relation === 'contrasts') return palette.error
   if (relation === 'baseline') return palette.warning
   return palette.accent
+}
+
+/**
+ * Links between papers are drawn thicker the stronger they are, from 1px to 5px. Most scores lie
+ * between 80 and 93, so the width grows with the fourth power to keep them apart.
+ */
+export function edgeWidthForStrength(strength, unrated) {
+  return strength === null ? unrated : 1 + 4 * (strength / 100) ** 4
 }
 
 // ── Barnes-Hut Quadtree for fast O(N log N) pairwise repulsion ───────────────
@@ -940,6 +949,10 @@ export function createForceGraphEngine(
       for (const id of customFocusNodeIds) {
         if (nodeMap.has(id)) scoped.add(id)
       }
+      // Related work of a paper in this view belongs to the view.
+      for (const e of allEdges) {
+        if (e.data.isGhost && e.data.type === 'citation' && scoped.has(e.sourceNode.id)) scoped.add(e.targetNode.id)
+      }
       if (scoped.size > 0) {
         finalNodeIds = scoped
         finalEdges = allEdges.filter(e => {
@@ -1020,7 +1033,8 @@ export function createForceGraphEngine(
     }
   }
 
-  function fitNodesToView(targetNodes, { animate = true, padding = 74 } = {}) {
+  // `covered`: the share of the width that a panel hides on the right.
+  function fitNodesToView(targetNodes, { animate = true, padding = 74, covered = 0 } = {}) {
     const list = targetNodes && targetNodes.length > 0 ? targetNodes : visibleNodes
     if (list.length === 0) {
       targetCamX = 0
@@ -1045,15 +1059,15 @@ export function createForceGraphEngine(
     const cy = (minY + maxY) / 2
     const bw = Math.max(120, maxX - minX)
     const bh = Math.max(100, maxY - minY)
-    const availW = Math.max(140, width - padding * 2)
+    const availW = Math.max(140, width * (1 - covered) - padding * 2)
     const availH = Math.max(120, height - padding * 2)
     const zoom = clamp(Math.min(availW / bw, availH / bh), MIN_ZOOM, 1.45)
 
-    targetCamX = cx
+    targetCamX = cx + width * covered / 2 / zoom
     targetCamY = cy
     targetCamZoom = zoom
     if (!animate) {
-      camX = cx
+      camX = targetCamX
       camY = cy
       camZoom = zoom
     }
@@ -1328,6 +1342,7 @@ export function createForceGraphEngine(
     })
 
     // 1. Draw Edges
+    const pills = []
     for (let i = 0; i < visibleEdges.length; i++) {
       const e = visibleEdges[i]
       const etype = e.data.type
@@ -1362,6 +1377,7 @@ export function createForceGraphEngine(
           : palette.edgeCitation
         baseWidth = 1.35
         baseAlpha = palette.isLight ? 0.58 : 0.52
+        if (e.data.isGhost) dash = [4, 4]
       } else if (etype === 'bib_coupling') {
         baseColor = palette.edgeBibCoupling
         baseWidth = 1.4
@@ -1409,6 +1425,9 @@ export function createForceGraphEngine(
         dash = [4, 4]
       }
 
+      const strength = paperEdgeStrength(e.data)
+      baseWidth = edgeWidthForStrength(strength, baseWidth)
+
       const hasSemanticEdgeColor =
         etype === 'user_link' ||
         etype === 'bib_coupling' ||
@@ -1419,7 +1438,7 @@ export function createForceGraphEngine(
 
       if (isSelected || isPath) {
         baseColor = (!isPath && hasSemanticEdgeColor) ? baseColor : palette.accent
-        baseWidth = 2.8
+        baseWidth = Math.max(baseWidth + 0.6, 2.8)
         baseAlpha = 1
       } else if (isHovered || isFocused) {
         if (!hasSemanticEdgeColor) baseColor = palette.accent
@@ -1442,14 +1461,9 @@ export function createForceGraphEngine(
           )
         : null
 
-      targetCtx.beginPath()
-      targetCtx.moveTo(pA.x, pA.y)
-      if (ctrl) targetCtx.quadraticCurveTo(ctrl.x, ctrl.y, pB.x, pB.y)
-      else targetCtx.lineTo(pB.x, pB.y)
-      targetCtx.stroke()
-      targetCtx.setLineDash([])
-
-      // Directional arrow for citation and user_link
+      // Directional arrow for citation and user_link. The line ends at its base, so that a thick line does not hide it.
+      let arrow = null
+      let lineEnd = pB
       if (physicsConfig.showArrows && (etype === 'citation' || etype === 'user_link')) {
         const targetScreenR = clamp(e.targetNode.baseRadius * physicsConfig.nodeScale * camZoom, 3.2, 34) + 4.5
         const fromX = ctrl ? ctrl.x : pA.x
@@ -1461,17 +1475,29 @@ export function createForceGraphEngine(
           const angle = Math.atan2(dy, dx)
           const tipX = pB.x - Math.cos(angle) * targetScreenR
           const tipY = pB.y - Math.sin(angle) * targetScreenR
-          const arrowSize = clamp(6.5 + (isSelected || isHovered ? 2 : 0), 5.5, 9.5)
-          drawArrowhead(targetCtx, tipX, tipY, angle, arrowSize, hexToRgba(baseColor, Math.min(1, finalAlpha + 0.12)))
+          const size = Math.max(isSelected || isHovered ? 8.5 : 6.5, baseWidth * 2.6)
+          arrow = { tipX, tipY, angle, size }
+          lineEnd = { x: tipX - Math.cos(angle) * size * 0.78, y: tipY - Math.sin(angle) * size * 0.78 }
         }
       }
+
+      targetCtx.beginPath()
+      targetCtx.moveTo(pA.x, pA.y)
+      if (ctrl) targetCtx.quadraticCurveTo(ctrl.x, ctrl.y, lineEnd.x, lineEnd.y)
+      else targetCtx.lineTo(lineEnd.x, lineEnd.y)
+      targetCtx.stroke()
+      targetCtx.setLineDash([])
+      if (arrow) drawArrowhead(targetCtx, arrow.tipX, arrow.tipY, arrow.angle, arrow.size, hexToRgba(baseColor, Math.min(1, finalAlpha + 0.12)))
 
       // Inline relation pill on user_link (always when focused/zoomed), classified citation, or domain/method edges (on hover/select)
       const citRel = etype === 'citation' ? (e.data.relation || e.data.detail?.relation) : null
       const showUserRelPill = etype === 'user_link' && (isSelected || isHovered || isFocused || camZoom >= 0.92)
       const showCitationRelPill = etype === 'citation' && citRel && citRel !== 'background' && (isSelected || isHovered || isFocused)
       const showAxisPill = (etype === 'same_domain' || etype === 'same_method' || etype === 'bib_coupling') && (isSelected || isHovered)
-      if (showUserRelPill || showCitationRelPill || showAxisPill) {
+      // The strength shows on a link that is pointed at or selected, and on every link of a selected paper
+      const touchesSelectedNode = e.sourceNode.id === selectedNodeId || e.targetNode.id === selectedNodeId
+      const showStrength = strength !== null && (isSelected || isHovered || (isFocused && touchesSelectedNode))
+      if (showUserRelPill || showCitationRelPill || showAxisPill || showStrength) {
         const mid = ctrl
           ? quadBezierPoint(0.5, pA.x, pA.y, ctrl.x, ctrl.y, pB.x, pB.y)
           : { x: (pA.x + pB.x) / 2, y: (pA.y + pB.y) / 2 }
@@ -1480,36 +1506,44 @@ export function createForceGraphEngine(
           const relKey = e.data.relation || 'related'
           relLabel = relationLabels[relKey] || relKey
         } else if (showCitationRelPill) {
-          relLabel = relationLabels[citRel] || citRel
-        } else if (etype === 'same_domain') {
+          relLabel = relationLabels.citation?.[citRel] || citRel
+        } else if (showAxisPill && etype === 'same_domain') {
           relLabel = e.data.shared_domain || relationLabels.same_domain || 'Domain'
-        } else if (etype === 'same_method') {
+        } else if (showAxisPill && etype === 'same_method') {
           relLabel = e.data.shared_method || relationLabels.same_method || 'Method'
-        } else if (etype === 'bib_coupling') {
+        } else if (showAxisPill) {
           relLabel = relationLabels.bib_coupling || `Refs (${e.data.shared_ref_count || 2})`
         }
         if (relLabel.length > 26) relLabel = `${relLabel.slice(0, 25)}…`
-        targetCtx.font = '600 9.5px Inter, -apple-system, BlinkMacSystemFont, sans-serif'
-        const tw = targetCtx.measureText(relLabel).width
-        const pw = tw + 10
-        const ph = 16
-        targetCtx.fillStyle = hexToRgba(palette.bgPanel, 0.92 * e.visualOpacity)
-        targetCtx.strokeStyle = hexToRgba(baseColor, 0.75 * e.visualOpacity)
-        targetCtx.lineWidth = 1
-        targetCtx.beginPath()
-        drawRoundedRectPath(targetCtx, mid.x - pw / 2, mid.y - ph / 2, pw, ph, 8)
-        targetCtx.fill()
-        targetCtx.stroke()
-        targetCtx.fillStyle = palette.isLight
-          ? hexToRgba(baseColor, Math.min(1, e.visualOpacity + 0.1))
-          : hexToRgba(palette.textPrimary, Math.min(1, e.visualOpacity + 0.1))
-        targetCtx.textAlign = 'center'
-        targetCtx.textBaseline = 'middle'
-        targetCtx.fillText(relLabel, mid.x, mid.y + 0.5)
+        if (showStrength) relLabel = relLabel ? `${relLabel} · ${strength}%` : `${strength}%`
+        pills.push({ mid, relLabel, baseColor, opacity: e.visualOpacity })
       }
 
       targetCtx.restore()
     }
+
+    // Labels go on top of every line
+    targetCtx.save()
+    for (const { mid, relLabel, baseColor, opacity } of pills) {
+      targetCtx.font = '600 9.5px Inter, -apple-system, BlinkMacSystemFont, sans-serif'
+      const tw = targetCtx.measureText(relLabel).width
+      const pw = tw + 10
+      const ph = 16
+      targetCtx.fillStyle = hexToRgba(palette.bgPanel, 0.92 * opacity)
+      targetCtx.strokeStyle = hexToRgba(baseColor, 0.75 * opacity)
+      targetCtx.lineWidth = 1
+      targetCtx.beginPath()
+      drawRoundedRectPath(targetCtx, mid.x - pw / 2, mid.y - ph / 2, pw, ph, 8)
+      targetCtx.fill()
+      targetCtx.stroke()
+      targetCtx.fillStyle = palette.isLight
+        ? hexToRgba(baseColor, Math.min(1, opacity + 0.1))
+        : hexToRgba(palette.textPrimary, Math.min(1, opacity + 0.1))
+      targetCtx.textAlign = 'center'
+      targetCtx.textBaseline = 'middle'
+      targetCtx.fillText(relLabel, mid.x, mid.y + 0.5)
+    }
+    targetCtx.restore()
 
     // 2. Draw interactive link creation tether
     if (linkingSourceNode && linkPointerWorld) {
@@ -2440,8 +2474,9 @@ export function createForceGraphEngine(
       }
     },
 
-    setGhostRecommendations(ghostData, { onSelectedRemoved = null } = {}) {
-      const removedSelected = Boolean(selectedNodeId && nodeMap.get(selectedNodeId)?.data?.isGhost)
+    // Nodes that stay keep their place, and only new ones move the view: to `fitIds`, or else to the whole graph.
+    setGhostRecommendations(ghostData, { onSelectedRemoved = null, fitIds = null, covered = 0 } = {}) {
+      const previous = new Map(allNodes.filter(n => n.data.isGhost).map(n => [n.id, n]))
       // Remove existing ghosts
       for (let i = allNodes.length - 1; i >= 0; i--) {
         if (allNodes[i].data.isGhost) {
@@ -2454,13 +2489,19 @@ export function createForceGraphEngine(
       const gNodes = Array.isArray(ghostData?.nodes) ? ghostData.nodes : []
       const gEdges = Array.isArray(ghostData?.edges) ? ghostData.edges : []
       gNodes.forEach((gn, idx) => {
-        const anchorEdge = gEdges.find(e => e.source === gn.id)
-        const anchor = anchorEdge ? nodeMap.get(anchorEdge.target) : null
+        const anchorEdge = gEdges.find(e => e.source === gn.id || e.target === gn.id)
+        const anchor = previous.has(gn.id) || !anchorEdge ? null
+          : nodeMap.get(anchorEdge.source === gn.id ? anchorEdge.target : anchorEdge.source)
         const simNode = makeSimNode(gn, idx, gNodes.length)
         if (anchor) {
           const a = (idx * 1.3) + 0.5
-          simNode.x = anchor.x + Math.cos(a) * 110
-          simNode.y = anchor.y + Math.sin(a) * 110
+          // Where the nodes come to rest, so that the fitted view still holds them.
+          const distance = anchorEdge.type === 'citation' ? 170 : 110
+          simNode.x = anchor.x + Math.cos(a) * distance
+          simNode.y = anchor.y + Math.sin(a) * distance
+        } else if (previous.has(gn.id)) {
+          const { x, y } = previous.get(gn.id)
+          Object.assign(simNode, { x, y })
         }
         nodeMap.set(gn.id, simNode)
         allNodes.push(simNode)
@@ -2470,11 +2511,13 @@ export function createForceGraphEngine(
         if (se) allEdges.push(se)
       }
 
-      if (removedSelected) {
+      if (previous.has(selectedNodeId) && !nodeMap.has(selectedNodeId)) {
         selectedNodeId = null
         if (typeof onSelectedRemoved === 'function') onSelectedRemoved()
       }
-      recomputeVisibility({ reheat: gNodes.length > 0 ? 0.35 : 0.12, fit: gNodes.length > 0 })
+      const added = gNodes.some(n => !previous.has(n.id))
+      recomputeVisibility({ reheat: added ? 0.35 : 0.12, fit: added && !fitIds })
+      if (added && fitIds) fitNodesToView(visibleNodes.filter(n => fitIds.includes(n.id)), { animate: true, padding: 84, covered })
     },
 
     findAndHighlightPath(startId, endId) {
@@ -2556,7 +2599,7 @@ export function createForceGraphEngine(
       return {
         visibleNodes: visibleNodes.length,
         visiblePapers: papers,
-        visibleEdges: visibleEdges.length,
+        visibleEdges: visibleEdges.filter(e => !e.data.isGhost).length,
         totalNodes: allNodes.filter(n => !n.data.isGhost).length,
       }
     },

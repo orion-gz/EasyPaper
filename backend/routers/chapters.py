@@ -13,6 +13,7 @@ from services.chapter_summaries import (
     get_cached_full_summary, invalidate_chapter_summary, invalidate_full_summary, latest_full_summary_task,
     start_chapter_summary, start_full_summary,
 )
+from services.languages import resolve_output_language
 from services.ownership import require_owned_document
 
 router = APIRouter()
@@ -30,8 +31,8 @@ async def _context(doc_id: str, current_user: str) -> tuple[dict, dict, dict]:
     return document, session, detected
 
 
-def _language(document: dict, requested: str | None = None) -> str:
-    return (requested or document.get("preferred_target_language") or "ko").strip()[:20]
+def _language(document: dict, requested: str | None = None, username: str | None = None) -> str:
+    return resolve_output_language(scope="document", requested=requested, doc=document, username=username)
 
 
 def _require_chapters(detected: dict) -> list[dict]:
@@ -46,7 +47,7 @@ def _require_chapters(detected: dict) -> list[dict]:
 @router.get("/library/{doc_id}/chapters")
 async def list_document_chapters(doc_id: str, current_user: str = Depends(get_current_user)):
     document, _, detected = await _context(doc_id, current_user)
-    target_lang = _language(document)
+    target_lang = _language(document, username=current_user)
     chapters = []
     for chapter in detected["chapters"]:
         item = dict(chapter)
@@ -65,7 +66,7 @@ async def get_chapter_summary(doc_id: str, chapter_id: str, current_user: str = 
     chapter = find_chapter(_require_chapters(detected), chapter_id)
     if not chapter:
         raise HTTPException(status_code=404, detail="장을 찾을 수 없습니다.")
-    target_lang = _language(document)
+    target_lang = _language(document, username=current_user)
     cached = get_cached_chapter_summary(document, chapter, target_lang)
     if cached:
         return {"status": "completed", "summary": cached}
@@ -79,7 +80,7 @@ async def regenerate_chapter_summary(doc_id: str, chapter_id: str, current_user:
     chapter = find_chapter(_require_chapters(detected), chapter_id)
     if not chapter:
         raise HTTPException(status_code=404, detail="장을 찾을 수 없습니다.")
-    target_lang = _language(document)
+    target_lang = _language(document, username=current_user)
     invalidate_chapter_summary(document, chapter, target_lang)
     invalidate_full_summary(document, target_lang)
     task = start_chapter_summary(document, session["pages"], chapter, target_lang)
@@ -90,7 +91,7 @@ async def regenerate_chapter_summary(doc_id: str, chapter_id: str, current_user:
 async def full_summary_estimate(doc_id: str, current_user: str = Depends(get_current_user)):
     document, session, detected = await _context(doc_id, current_user)
     chapters = _require_chapters(detected)
-    return estimate_full_summary(document, session["pages"], chapters, _language(document))
+    return estimate_full_summary(document, session["pages"], chapters, _language(document, username=current_user))
 
 
 @router.post("/library/{doc_id}/full-summary/start")
@@ -98,7 +99,7 @@ async def start_document_full_summary(doc_id: str, body: FullSummaryStartRequest
     if not body.confirmed:
         raise HTTPException(status_code=400, detail="정밀 전체 요약은 confirmed: true 확인이 필요합니다.")
     document, session, detected = await _context(doc_id, current_user)
-    target_lang = _language(document, body.target_lang)
+    target_lang = _language(document, body.target_lang, username=current_user)
     cached = get_cached_full_summary(document, target_lang)
     if cached:
         return {"status": "completed", "summary": cached}
@@ -110,7 +111,7 @@ async def start_document_full_summary(doc_id: str, body: FullSummaryStartRequest
 async def full_summary_status(doc_id: str, current_user: str = Depends(get_current_user)):
     document = require_owned_document(doc_id, current_user)
     task = latest_full_summary_task(doc_id)
-    target_lang = _language(document, task["options"].get("target_lang") if task else None)
+    target_lang = _language(document, task["options"].get("target_lang") if task else None, username=current_user)
     cached = get_cached_full_summary(document, target_lang)
     if cached:
         return {"status": "completed", "summary": cached, "target_lang": target_lang}

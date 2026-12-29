@@ -27,7 +27,6 @@ body.has-tab-workspace, body.document-workspace-runtime { --topbar-h: 48px; }
 .workspace-tab.active { background: var(--bg-surface); border-color: var(--border-strong); box-shadow: var(--surface-hairline), var(--shadow-minimal); }
 body[data-ui-style="editorial"] .workspace-tab { border-radius: var(--radius-md) var(--radius-md) 0 0; align-self: flex-end; height: 38px; }
 body[data-ui-style="editorial"] .workspace-tab.active { border-bottom-color: transparent; box-shadow: none; }
-body[data-ui-style="editorial"] .workspace-tab.active::before { content: ''; position: absolute; top: 0; left: 10px; right: 10px; height: 2px; border-radius: 0 0 2px 2px; background: var(--control-accent); }
 .workspace-tab [role=tab] { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; height: 100%; border: 0; background: none; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 12px; font-weight: 500; }
 .workspace-tab.active [role=tab] { color: var(--text-primary); font-weight: 600; }
 .workspace-tab [role=tab] svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--text-muted); transition: color 140ms ease; }
@@ -94,7 +93,10 @@ body.light-theme #tab-workspace .workspace-topnav { background: var(--topbar-bg,
 @media (max-width: 700px) { #tab-workspace .workspace-topnav { gap: 0; padding-right: 4px; } .document-workspace-runtime #viewer-topbar { gap: 4px; } .document-workspace-runtime #doc-title { max-width: 85px !important; } .document-workspace-runtime #viewer-primer-btn, .document-workspace-runtime #doc-title-edit-btn, .document-workspace-runtime .toolbar-divider { display: none; } }
 @media (prefers-reduced-motion: reduce) { .workspace-tab-status.busy { animation: none; } }
 
-.document-workspace-runtime .document-outline-tabs { flex: 1; gap: 4px; }
+.document-workspace-runtime .document-outline-tabs { flex: 1; gap: 2px; }
+/* Three tabs have to fit: a wider sidebar switches a 1440px window to one reading column. */
+.document-workspace-runtime #outline-sidebar .outline-header { padding: 10px 8px; }
+.document-workspace-runtime .document-outline-tabs button { padding: 6px 5px; }
 .document-workspace-runtime #floating-scroll-nav .page-display { color: var(--text-primary); font-size: 12px; }
 .document-workspace-runtime #floating-scroll-nav #page-input { color: var(--text-primary); background: var(--bg-elevated); width: 38px; }
 .document-workspace-runtime.document-narrow #outline-sidebar:not(.hidden) ~ .panels { left: 10px; }
@@ -204,6 +206,8 @@ body[data-theme-id] #tab-workspace .workspace-split-resizer { background: var(--
   --split-divider-size: 6px;
   --split-left-end: calc(var(--split-ratio, 0.5) * 100% - var(--split-divider-size) / 2);
   --split-right-start: calc(var(--split-ratio, 0.5) * 100% + var(--split-divider-size) / 2);
+  /* Back/forward buttons (2 x 28px) sit before the tab groups, so the left group is that much narrower to keep the divider over the pane resizer. */
+  --history-nav-offset: 56px;
 }
 body:not(.desktop-window) .tab-workspace-main { container-type: inline-size; }
 body:not(.desktop-window) #tab-workspace.is-split .workspace-topnav {
@@ -214,11 +218,13 @@ body:not(.desktop-window) #tab-workspace.is-split .workspace-topnav {
 body:not(.desktop-window).sidebar-collapsed #tab-workspace.is-split .workspace-topnav {
   padding-right: 12px;
   gap: 8px;
+  --history-nav-offset: 64px;
 }
 @media (max-width: 1100px) {
   body:not(.desktop-window) #tab-workspace.is-split .workspace-topnav {
     padding-right: 12px;
     gap: 8px;
+    --history-nav-offset: 64px;
   }
 }
 
@@ -245,7 +251,7 @@ body:not(.desktop-window).sidebar-collapsed #tab-workspace.is-split .workspace-t
 }
 body:not(.desktop-window) #tab-workspace.is-split .workspace-tab-groups.is-split {
   grid-template-columns:
-    clamp(140px, calc(var(--split-ratio, 0.5) * 100cqi - var(--split-divider-size, 6px) / 2), calc(100% - var(--split-divider-size, 6px) - 140px))
+    clamp(140px, calc(var(--split-ratio, 0.5) * 100cqi - var(--split-divider-size, 6px) / 2 - var(--history-nav-offset, 0px)), calc(100% - var(--split-divider-size, 6px) - 140px))
     var(--split-divider-size, 6px)
     minmax(0, 1fr);
 }

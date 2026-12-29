@@ -9,9 +9,9 @@ case "$provider" in
   codex) package='@openai/codex@0.165.0' ;;
   *) echo 'Supported build profiles: claude_code, codex' >&2; exit 2 ;;
 esac
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 case "$runtime" in
   docker)
-    script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
     exec docker build --build-arg "CLI_PACKAGE=$package" -f "$script_dir/Dockerfile.cli" -t "$output" "$script_dir"
     ;;
   systemd)
@@ -19,10 +19,16 @@ case "$runtime" in
     case "$output" in /*) ;; *) echo 'Use an absolute rootfs path.' >&2; exit 2 ;; esac
     test ! -e "$output" && test ! -L "$output" || { echo 'Output must not already exist.' >&2; exit 2; }
     command -v debootstrap >/dev/null
-    debootstrap --variant=minbase --include=nodejs,npm,ca-certificates,python3 trixie "$output" https://deb.debian.org/debian
-    chroot "$output" npm install --global "$package"
+    debootstrap --variant=minbase --include=ca-certificates trixie "$output" https://deb.debian.org/debian
+    # apt, not debootstrap: only apt can work out what npm depends on.
+    chroot "$output" apt-get update
+    DEBIAN_FRONTEND=noninteractive chroot "$output" apt-get install -y --no-install-recommends nodejs npm python3
+    chroot "$output" apt-get clean
+    # npm needs /proc. Its mount namespace ends with it, so nothing stays mounted.
+    unshare --mount sh -c 'mount -t proc proc "$1/proc" && exec chroot "$1" npm install --global "$2"' sh "$output" "$package"
     chroot "$output" npm cache clean --force
-    mkdir -p "$output/home/user"
+    mkdir -p "$output/home/user" "$output/opt/easypaper"
+    cp "$script_dir/cli_stream_adapter.py" "$output/opt/easypaper/"
     echo "Prepared $output; set the provider rootfs in lab-runner.json."
     ;;
   *) echo 'Runtime must be docker or systemd.' >&2; exit 2 ;;

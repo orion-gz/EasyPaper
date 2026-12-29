@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { activeReader, evaluateReader, mockBaseRoutes, gotoApp, SAMPLE_PDF_A } from './helpers.js'
+import { activeReader, evaluateReader, mockBaseRoutes, gotoApp, SAMPLE_PDF_A, waitForReaderReady } from './helpers.js'
 
 test('전역 자간이 PDF 텍스트 레이어의 위치와 크기에 영향을 주지 않는다', async ({ page }) => {
   const document = {
@@ -20,9 +20,8 @@ test('전역 자간이 PDF 텍스트 레이어의 위치와 크기에 영향을 
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=text-layer-alignment' })
 
+  await waitForReaderReady(page)
   const textLayer = activeReader(page).locator('.pdf-page-wrapper[data-page="1"] .textLayer')
-  await expect(textLayer).toBeVisible()
-  await expect(textLayer).toHaveAttribute('data-segmented', 'true')
   // Compare settled geometry, not two frames of the viewer entrance transition.
   await evaluateReader(page, () => Promise.all(document.getAnimations()
     .filter(animation => animation.effect.getComputedTiming().iterations !== Infinity)

@@ -66,7 +66,7 @@ export function getApiEffortTiers(provider, model) {
   }
 
   if (p === 'gemini') {
-    if (m.startsWith('gemini-4-') || m.startsWith('gemini-3') || m.startsWith('gemini-2.5')) {
+    if (m.startsWith('gemini-4-') || m.startsWith('gemini-helium') || m.startsWith('gemini-3') || m.startsWith('gemini-2.5')) {
       return ['low', 'medium', 'high']
     }
     return []

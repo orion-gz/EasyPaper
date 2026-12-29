@@ -147,7 +147,7 @@ def test_heavy_engine_window_returns_provisional_and_preempts_older_job(
     monkeypatch.setattr(image_window, "CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(
         image_window, "_worker_command",
-        lambda engine, path, output: (["fake-worker", "--pdf", path, "--output", output], {}),
+        lambda engine, path, output, *_: (["fake-worker", "--pdf", path, "--output", output], {}),
     )
 
     first_started = threading.Event()
@@ -261,7 +261,7 @@ def test_heavy_engine_worker_failure_stops_provisional_polling(
     monkeypatch.setattr(image_window, "CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(
         image_window, "_worker_command",
-        lambda engine, path, output: (["fake-worker", "--pdf", path, "--output", output], {}),
+        lambda engine, path, output, *_: (["fake-worker", "--pdf", path, "--output", output], {}),
     )
     spawn_count = 0
 

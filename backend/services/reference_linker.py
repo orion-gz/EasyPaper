@@ -73,10 +73,20 @@ _QUOTED_TITLE_RE = re.compile(r'["“]([^"”]{8,300})["”]')
 _DOI_RE = re.compile(r'10\.\d{4,9}/[-._;()/:A-Za-z0-9]+', re.IGNORECASE)
 _YEAR_RE = re.compile(r'\b(?:19|20)\d{2}[a-z]?\b', re.IGNORECASE)
 _VENUE_RE = re.compile(
-    r'\b(?:proceedings|conference|journal|transactions|workshop|symposium|'
+    r'\b(?:proceedings|in advances|conference|journal|transactions|workshop|symposium|'
     r'arxiv|volume|vol\.?|issue|no\.?|pages?|pp\.?|publisher|press|doi)\b',
     re.IGNORECASE,
 )
+
+
+_PERSON_RE = re.compile(
+    r"(?:[^\W\d_a-z][\w.'’-]*\s+(?:(?:van|von|der|den|de|di|da|del|la|le|el|al|bin|dos|ter)\s+)*){1,4}[^\W\d_a-z][\w.'’-]*")
+
+
+def _is_author_list(part: str) -> bool:
+    """"Jonas Gehring, Michael Auli, and Yann N": 두 사람 이상의 이름(성과 이름)만 나열된 조각인지 본다."""
+    people = [person for person in re.split(r',\s*(?:and\s+)?|\s+(?:and|&)\s+', part) if person]
+    return len(people) >= 2 and all(_PERSON_RE.fullmatch(person) for person in people)
 
 
 def _clean_title_candidate(value: str) -> str:
@@ -103,13 +113,25 @@ def _extract_search_query(citation_text: str) -> str:
     text = re.sub(r'\s+', ' ', text).strip()
 
     # 흔한 "Authors et al. Title" 및 APA "Authors (2020). Title" 앞부분 제거.
+    before = text
     text = re.sub(r'^.*?\bet\s+al\.?(?:\s*[,;:])?\s*', '', text, flags=re.IGNORECASE)
-    apa_year = re.match(r'^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.+)$', text, re.IGNORECASE)
+    # 연도 뒤에 글자가 없으면 "Title. Nature 577, 706 (2020)."처럼 제목이 연도보다 앞에 있다.
+    apa_year = re.match(r'^.*?\((?:19|20)\d{2}[a-z]?\)\s*[.,;:]?\s*(.*[^\W\d_].*)$', text, re.IGNORECASE)
     if apa_year:
         text = apa_year.group(1)
+    # "arXiv preprint"는 소문자로 시작해도 제목의 일부가 아니다.
+    parts = re.split(r'\.\s+(?=[A-Z0-9“"]|arXiv\b)', text)
+    if text == before and _is_author_list(parts[0]):
+        # 이름만 나열된 조각 다음이 제목이다. "Yann N. Dauphin"처럼 이니셜에서 끊긴 성은 건너뛴다.
+        cut_name = None
+        while len(parts) > 1 and (cut_name or _is_author_list(parts[0])):
+            cut_name = re.search(r'\b[A-Z]$', parts.pop(0))
+        for part in parts:
+            if re.search(r'[^\W\d_]', _YEAR_RE.sub('', part)):
+                return _clean_title_candidate(re.sub(r'\s*\b(?:19|20)\d{2}[a-z]?\b.*$', '', part, flags=re.I))
 
     candidates = []
-    for part in re.split(r'\.\s+(?=[A-Z0-9“"])', text):
+    for part in parts:
         part = _clean_title_candidate(part)
         if not part:
             continue
@@ -123,7 +145,8 @@ def _extract_search_query(citation_text: str) -> str:
         if _VENUE_RE.search(part):
             score -= 8
         if part.count(',') >= 3:
-            score -= 6
+            # 쉼표가 이 정도로 많으면 제목이 아니라 이름을 모두 적은 긴 저자 목록이다.
+            score -= 18 if part.count(',') >= 7 else 6
         if re.match(r'^(?:[A-Z]\.?)\s+[A-Z][a-z]+', part):
             score -= 4
         candidates.append((score, part))
@@ -165,13 +188,62 @@ def _pick_url(work: dict) -> Optional[str]:
     return open_access.get("oa_url") or None
 
 
-_ARXIV_ID_RE = re.compile(r'arxiv\.org/abs/([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)', re.IGNORECASE)
+_ARXIV_MODERN_ID = r"[0-9]{4}\.[0-9]{4,5}(?:v\d+)?"
+_ARXIV_LEGACY_ID = r"[a-z-]+(?:\.[A-Za-z]{2})?/[0-9]{7}(?:v\d+)?"
+_ARXIV_ANY_ID = rf"(?:{_ARXIV_MODERN_ID}|{_ARXIV_LEGACY_ID})"
+_ARXIV_ID_RE = re.compile(rf"arxiv\.org/(?:abs|pdf|html)/({_ARXIV_ANY_ID})(?:\.pdf)?", re.IGNORECASE)
+_ARXIV_DOI_RE = re.compile(rf"10\.48550/arxiv\.({_ARXIV_ANY_ID})", re.IGNORECASE)
+_DOI_PREFIX_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", re.IGNORECASE)
+_ARXIV_VERSION_RE = re.compile(r"v\d+$", re.IGNORECASE)
+
+_OPENALEX_TYPE_MAP = {
+    "article": "article",
+    "proceedings-article": "inproceedings",
+    "conference-paper": "inproceedings",
+    "proceedings": "inproceedings",
+    "book-chapter": "incollection",
+    "book-section": "incollection",
+    "book-part": "incollection",
+    "book": "book",
+    "monograph": "book",
+    "edited-book": "book",
+    "reference-book": "book",
+    "dissertation": "phdthesis",
+    "report": "techreport",
+    "standard": "techreport",
+    "preprint": "misc",
+    "posted-content": "misc",
+    "dataset": "misc",
+    "other": "misc",
+}
+
+
+def _strip_doi_prefix(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    cleaned = _DOI_PREFIX_RE.sub("", str(raw).strip()).strip().rstrip(".,;")
+    return cleaned or None
+
+
+def _strip_arxiv_version(arxiv_id: str) -> str:
+    return _ARXIV_VERSION_RE.sub("", arxiv_id.strip()).lower()
 
 
 def _extract_arxiv_id(work: dict) -> Optional[str]:
     for location in work.get("locations") or []:
-        url = location.get("landing_page_url") or ""
-        m = _ARXIV_ID_RE.search(url)
+        for key in ("landing_page_url", "pdf_url"):
+            url = location.get(key) or ""
+            m = _ARXIV_ID_RE.search(url)
+            if m:
+                return m.group(1)
+    ids = work.get("ids") or {}
+    if isinstance(ids, dict) and ids.get("arxiv"):
+        m = _ARXIV_ID_RE.search(str(ids["arxiv"]))
+        if m:
+            return m.group(1)
+    doi = _strip_doi_prefix(work.get("doi"))
+    if doi:
+        m = _ARXIV_DOI_RE.fullmatch(doi)
         if m:
             return m.group(1)
     return None
@@ -196,72 +268,229 @@ def _extract_venue(work: dict) -> Optional[str]:
     return None
 
 
-async def resolve_paper_metadata(title: str) -> Optional[dict]:
-    """논문 자신의 제목으로 OpenAlex를 검색해 Venue/DOI/ArXiv ID/피인용수를
-    반환합니다(Library 상세 패널의 Quick Info용).
-    제목 정제 후 상위 후보(top 5)를 검증하여 유사도가 검증된 항목의 서지 정보를 반환합니다."""
+def _extract_authors(work: dict) -> list[str]:
+    authors: list[str] = []
+    for authorship in work.get("authorships") or []:
+        if not isinstance(authorship, dict):
+            continue
+        author_obj = authorship.get("author") or {}
+        name = (
+            (author_obj.get("display_name") if isinstance(author_obj, dict) else None)
+            or authorship.get("raw_author_name")
+            or ""
+        ).strip()
+        if name:
+            authors.append(name)
+    return authors
+
+
+def _extract_pages(biblio: dict) -> Optional[str]:
+    if not isinstance(biblio, dict):
+        return None
+    first = str(biblio.get("first_page") or "").strip()
+    last = str(biblio.get("last_page") or "").strip()
+    if first and last:
+        return first if first == last else f"{first}-{last}"
+    return first or last or None
+
+
+def _extract_publisher(work: dict) -> Optional[str]:
+    primary_location = work.get("primary_location") or {}
+    primary_source = primary_location.get("source") or {}
+    if primary_source.get("host_organization_name"):
+        return str(primary_source["host_organization_name"]).strip() or None
+    for location in work.get("locations") or []:
+        source = location.get("source") or {}
+        name = source.get("display_name") or ""
+        if "arxiv" in name.lower():
+            continue
+        host = source.get("host_organization_name")
+        if host:
+            return str(host).strip() or None
+    return None
+
+
+def _map_openalex_entry_type(work: dict) -> str:
+    work_type = str(work.get("type") or "").strip().lower()
+    crossref_type = str(work.get("type_crossref") or "").strip().lower()
+    primary_source = (work.get("primary_location") or {}).get("source") or {}
+    source_type = str(primary_source.get("type") or "").strip().lower()
+
+    if crossref_type == "proceedings-article" or (work_type == "article" and source_type == "conference"):
+        return "inproceedings"
+    if work_type in _OPENALEX_TYPE_MAP:
+        return _OPENALEX_TYPE_MAP[work_type]
+    if crossref_type in _OPENALEX_TYPE_MAP:
+        return _OPENALEX_TYPE_MAP[crossref_type]
+    return "misc"
+
+
+def _extract_oa_pdf_url(work: dict, arxiv_id: Optional[str]) -> Optional[str]:
+    primary_location = work.get("primary_location") or {}
+    if primary_location.get("pdf_url"):
+        return str(primary_location["pdf_url"]).strip() or None
+    best_oa = work.get("best_oa_location") or {}
+    if best_oa.get("pdf_url"):
+        return str(best_oa["pdf_url"]).strip() or None
+    for location in work.get("locations") or []:
+        if location.get("pdf_url"):
+            return str(location["pdf_url"]).strip() or None
+    if arxiv_id:
+        return f"https://arxiv.org/pdf/{arxiv_id}.pdf"
+    open_access = work.get("open_access") or {}
+    if open_access.get("oa_url"):
+        return str(open_access["oa_url"]).strip() or None
+    return None
+
+
+class PaperLookupUnavailable(Exception):
+    """OpenAlex did not answer, which says nothing about whether the paper exists."""
+
+
+async def resolve_paper_metadata(
+    title: str,
+    *,
+    doi: Optional[str] = None,
+    arxiv_id: Optional[str] = None,
+    raise_unavailable: bool = False,
+) -> Optional[dict]:
+    """논문 자신의 제목(또는 DOI/arXiv ID)으로 OpenAlex를 검색해 서지 정보를 반환합니다.
+
+    기존 키(`venue`, `doi`, `arxiv_id`, `citation_count`)를 그대로 유지하면서
+    `title`, `authors`, `year`, `volume`, `issue`, `pages`, `publisher`,
+    `entry_type`, `booktitle`, `journal`, `url`, `oa_pdf_url`, `source`를 함께 채웁니다.
+    """
     raw_query = _clean_paper_title(title)
-    if not raw_query:
+    clean_doi = _strip_doi_prefix(doi)
+    clean_arxiv = re.sub(r"^arxiv:\s*", "", (arxiv_id or "").strip(), flags=re.IGNORECASE).strip() or None
+
+    if not raw_query and not clean_doi and not clean_arxiv:
         return None
 
-    doi_match = re.search(r'10\.\d{4,9}/[-._;()/:A-Za-z0-9]+', raw_query)
-    arxiv_match = re.search(r'(?:arxiv:)?([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)', raw_query, re.IGNORECASE)
+    doi_match = re.search(r'10\.\d{4,9}/[-._;()/:A-Za-z0-9]+', raw_query) if raw_query else None
+    arxiv_match = re.search(rf'(?:arxiv:)?({_ARXIV_ANY_ID})', raw_query, re.IGNORECASE) if raw_query else None
 
-    params = {"search": raw_query[:300], "per_page": 5}
+    target_doi = clean_doi or (doi_match.group(0).rstrip(".,;") if doi_match else None)
+    target_arxiv = clean_arxiv or (arxiv_match.group(1) if arxiv_match else None)
+    if target_doi and not target_arxiv:
+        m_arxiv_doi = _ARXIV_DOI_RE.fullmatch(target_doi)
+        if m_arxiv_doi:
+            target_arxiv = m_arxiv_doi.group(1)
+
     mailto = get_openalex_mailto()
-    if mailto:
-        params["mailto"] = mailto
+
+    def _build_params(**kwargs) -> dict:
+        params = dict(kwargs)
+        if mailto:
+            params["mailto"] = mailto
+        return params
+
+    query_plan: list[dict] = []
+    if clean_doi:
+        query_plan.append(_build_params(filter=f"doi:https://doi.org/{clean_doi}", per_page=5))
+        if raw_query:
+            query_plan.append(_build_params(search=raw_query[:300], per_page=5))
+    elif clean_arxiv:
+        base_arxiv = _strip_arxiv_version(clean_arxiv)
+        query_plan.append(_build_params(filter=f"doi:https://doi.org/10.48550/arXiv.{base_arxiv}", per_page=5))
+        query_plan.append(_build_params(search=(raw_query or clean_arxiv)[:300], per_page=5))
+    else:
+        query_plan.append(_build_params(search=raw_query[:300], per_page=5))
 
     try:
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_SECONDS) as client:
-            resp = await client.get(_OPENALEX_WORKS_URL, params=params)
-            if resp.status_code != 200:
-                logger.warning(f"OpenAlex 논문 검색 실패: status={resp.status_code}")
-                return None
+            works: list[dict] = []
+            failed_status = None
+            for params in query_plan:
+                resp = await client.get(_OPENALEX_WORKS_URL, params=params)
+                if resp.status_code != 200:
+                    logger.warning(f"OpenAlex 논문 검색 실패: status={resp.status_code}")
+                    failed_status = resp.status_code
+                    continue
+                data = resp.json()
+                if isinstance(data, dict) and isinstance(data.get("results"), list):
+                    works = data["results"]
+                elif isinstance(data, dict) and (data.get("title") or data.get("display_name") or data.get("doi")):
+                    works = [data]
+                else:
+                    works = []
+                if works:
+                    break
 
-            data = resp.json()
-            works = data.get("results") or []
             if not works:
+                if failed_status is not None:
+                    raise PaperLookupUnavailable(f"OpenAlex status {failed_status}")
                 return None
 
             best_work = None
             best_score = 0.0
 
+            target_doi_lower = target_doi.lower() if target_doi else None
+            target_arxiv_base = _strip_arxiv_version(target_arxiv) if target_arxiv else None
+
             for work in works:
                 cand_title = work.get("title") or work.get("display_name") or ""
-                cand_doi = work.get("doi") or ""
+                cand_doi = _strip_doi_prefix(work.get("doi")) or ""
                 cand_arxiv = _extract_arxiv_id(work) or ""
 
-                if doi_match and doi_match.group(0).lower() in cand_doi.lower():
+                if target_doi_lower and cand_doi and target_doi_lower == cand_doi.lower():
                     best_work = work
                     best_score = 1.0
                     break
-                if arxiv_match and arxiv_match.group(1).lower() == cand_arxiv.lower():
+                if target_arxiv_base and cand_arxiv and target_arxiv_base == _strip_arxiv_version(cand_arxiv):
                     best_work = work
                     best_score = 1.0
                     break
 
-                score = _calculate_title_similarity(raw_query, cand_title)
-                if score > best_score:
-                    best_score = score
-                    best_work = work
+                if raw_query:
+                    score = _calculate_title_similarity(raw_query, cand_title)
+                    if score > best_score:
+                        best_score = score
+                        best_work = work
 
             if not best_work or best_score < 0.40:
                 logger.info(f"OpenAlex 논문 매칭 실패 (최고 유사도: {best_score:.2f}, query='{raw_query}')")
                 return None
 
-            doi = best_work.get("doi")
-            if doi and doi.startswith("https://doi.org/"):
-                doi = doi[len("https://doi.org/"):]
+            resolved_doi = _strip_doi_prefix(best_work.get("doi")) or clean_doi
+            resolved_arxiv = _extract_arxiv_id(best_work) or clean_arxiv
+            venue = _extract_venue(best_work)
+            entry_type = _map_openalex_entry_type(best_work)
+            biblio = best_work.get("biblio") or {}
+            volume = str(biblio.get("volume") or "").strip() or None
+            issue = str(biblio.get("issue") or "").strip() or None
+            year_val = best_work.get("publication_year")
+            year = int(year_val) if isinstance(year_val, int) and not isinstance(year_val, bool) else None
+            resolved_title = (best_work.get("title") or best_work.get("display_name") or "").strip() or None
+            resolved_url = (
+                _pick_url(best_work)
+                or (f"https://arxiv.org/abs/{resolved_arxiv}" if resolved_arxiv else None)
+                or (f"https://doi.org/{resolved_doi}" if resolved_doi else None)
+            )
 
             return {
-                "venue": _extract_venue(best_work),
-                "doi": doi,
-                "arxiv_id": _extract_arxiv_id(best_work),
+                "venue": venue,
+                "doi": resolved_doi,
+                "arxiv_id": resolved_arxiv,
                 "citation_count": best_work.get("cited_by_count"),
+                "title": resolved_title,
+                "authors": _extract_authors(best_work),
+                "year": year,
+                "volume": volume,
+                "issue": issue,
+                "pages": _extract_pages(biblio),
+                "publisher": _extract_publisher(best_work),
+                "entry_type": entry_type,
+                "booktitle": venue if entry_type in ("inproceedings", "incollection") else None,
+                "journal": venue if entry_type == "article" else None,
+                "url": resolved_url,
+                "oa_pdf_url": _extract_oa_pdf_url(best_work, resolved_arxiv),
+                "source": "openalex",
             }
     except Exception as e:
         logger.warning(f"논문 메타데이터 검색 중 오류: {e}")
+        if raise_unavailable:
+            raise PaperLookupUnavailable(str(e)) from e
         return None
 
 

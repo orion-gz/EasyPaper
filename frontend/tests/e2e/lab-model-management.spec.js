@@ -99,6 +99,8 @@ test('member selects CLI models from provider dropdowns', async ({ page }) => {
   const form = page.locator('#lab-personal-form')
   await expect(form).toBeVisible()
   for (const provider of ['claude_code', 'codex', 'antigravity']) {
+    // The form is inert until its saved values are loaded; a forced selectOption ignores that and would be overwritten.
+    await expect(form).toHaveJSProperty('inert', false)
     await page.locator('#lab-personal-provider').selectOption(provider, { force: true })
     const models = page.locator('select#lab-personal-model')
     const picker = models.locator('..').locator('.provider-picker-btn')

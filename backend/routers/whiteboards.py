@@ -10,6 +10,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from services.auth import get_current_user
+from services.languages import resolve_output_language
+from services.llm_client import AnswerRestart, live_tokens
 from services.whiteboards import (
     create_whiteboard,
     delete_whiteboard,
@@ -65,7 +67,7 @@ class WhiteboardSynthesizeRequest(BaseModel):
     prompt: str = Field(default="", max_length=4000)
     docs: List[SynthesisDocSelection] = Field(default_factory=list, max_length=12)
     notes: List[SynthesisNoteItem] = Field(default_factory=list, max_length=24)
-    language: str = Field(default="ko", max_length=16)
+    language: Optional[str] = Field(default=None, max_length=16)
 
 
 class WhiteboardAutoBuildCandidatesRequest(BaseModel):
@@ -73,7 +75,7 @@ class WhiteboardAutoBuildCandidatesRequest(BaseModel):
     existing_doc_ids: List[str] = Field(default_factory=list, max_length=100)
     seed_doc_id: Optional[str] = Field(default=None, max_length=128)
     max_papers: int = Field(default=DEFAULT_AUTO_BUILD_PAPERS, ge=1, le=MAX_AUTO_BUILD_PAPERS)
-    language: str = Field(default="ko", max_length=16)
+    language: Optional[str] = Field(default=None, max_length=16)
     relation_mode: str = Field(default="all", max_length=24)
 
 
@@ -97,7 +99,7 @@ class WhiteboardAutoBuildRequest(BaseModel):
     include_matrix: bool = True
     include_synthesis: bool = True
     include_external_recommendations: bool = False
-    language: str = Field(default="ko", max_length=16)
+    language: Optional[str] = Field(default=None, max_length=16)
     relation_mode: str = Field(default="all", max_length=24)
     skeleton: bool = False
     board_links: List[WhiteboardBoardLink] = Field(default_factory=list, max_length=60)
@@ -136,13 +138,16 @@ async def api_whiteboard_ai_synthesize(
 ):
     doc_selections = [item.model_dump() for item in body.docs]
     notes = [item.model_dump() for item in body.notes]
-    stream = stream_whiteboard_synthesis(
+    resolved_lang = resolve_output_language(scope="workspace", requested=body.language, username=current_user)
+    ui_locale = resolve_output_language(scope="ui", username=current_user)
+    stream = live_tokens(stream_whiteboard_synthesis(
         current_user,
         prompt=body.prompt,
         doc_selections=doc_selections,
         notes=notes,
-        language=body.language,
-    )
+        language=resolved_lang,
+        ui_locale=ui_locale,
+    ))
     # Prime generator so validation / ownership / rate-limit errors return proper HTTP status before streaming
     try:
         first_chunk = await anext(stream)
@@ -156,7 +161,9 @@ async def api_whiteboard_ai_synthesize(
             if first_chunk is not None:
                 yield f"data: {json.dumps({'token': first_chunk}, ensure_ascii=False)}\n\n"
             async for chunk in stream:
-                yield f"data: {json.dumps({'token': chunk}, ensure_ascii=False)}\n\n"
+                # `restart`: this token replaces the text sent before it
+                event = {'token': chunk, **({'restart': True} if isinstance(chunk, AnswerRestart) else {})}
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
             yield f"data: {json.dumps({'done': True})}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
@@ -173,13 +180,16 @@ async def api_whiteboard_ai_auto_build_candidates(
     body: WhiteboardAutoBuildCandidatesRequest = WhiteboardAutoBuildCandidatesRequest(),
     current_user: str = Depends(get_current_user),
 ):
+    resolved_lang = resolve_output_language(scope="workspace", requested=body.language, username=current_user)
+    ui_locale = resolve_output_language(scope="ui", username=current_user)
     return get_auto_build_candidates(
         current_user,
         folder_id=body.folder_id,
         existing_doc_ids=body.existing_doc_ids,
         seed_doc_id=body.seed_doc_id,
         max_papers=body.max_papers,
-        language=body.language,
+        language=resolved_lang,
+        ui_locale=ui_locale,
         relation_mode=body.relation_mode,
     )
 
@@ -190,6 +200,8 @@ async def api_whiteboard_ai_auto_build(
     body: WhiteboardAutoBuildRequest = WhiteboardAutoBuildRequest(),
     current_user: str = Depends(get_current_user),
 ):
+    resolved_lang = resolve_output_language(scope="workspace", requested=body.language, username=current_user)
+    ui_locale = resolve_output_language(scope="ui", username=current_user)
     stream = stream_whiteboard_auto_build(
         current_user,
         prompt=body.prompt,
@@ -205,7 +217,8 @@ async def api_whiteboard_ai_auto_build(
         include_matrix=body.include_matrix,
         include_synthesis=body.include_synthesis,
         include_external_recommendations=body.include_external_recommendations,
-        language=body.language,
+        language=resolved_lang,
+        ui_locale=ui_locale,
         relation_mode=body.relation_mode,
         skeleton=body.skeleton,
         board_links=[link.model_dump() for link in body.board_links],

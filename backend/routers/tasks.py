@@ -37,13 +37,15 @@ async def cancel_document_task(task_id: str, current_user: str = Depends(get_cur
     task = _owned_task(task_id, current_user)
     if task["status"] not in {"queued", "running", "retry_wait"}:
         return task
-    from services import translation_job, insight_job, chapter_summaries, document_classification
+    from services import translation_job, insight_job, chapter_summaries, document_classification, figure_explanation
     from routers import primer
     workers = []
     if task["kind"] == "translate":
         workers = [translation_job._running_tasks.get(task["doc_id"])]
     elif task["kind"] in {"keywords", "summary"}:
         workers = [insight_job._running_tasks.get((task["doc_id"], task["kind"]))]
+    elif task["kind"] == "figure_explanations":
+        workers = [figure_explanation._batch_tasks.get(task["doc_id"])]
     elif task["kind"] in {"chapter_summary", "full_summary"}:
         workers = [chapter_summaries._running.get(task_id)]
     elif task["kind"] == "classification":
@@ -67,7 +69,7 @@ async def cancel_document_task(task_id: str, current_user: str = Depends(get_cur
 @router.post("/tasks/{task_id}/retry")
 async def retry_document_task(task_id: str, current_user: str = Depends(get_current_user)):
     previous = _owned_task(task_id, current_user)
-    if previous["kind"] not in {"translate", "keywords", "summary", "primer", "chapter_summary", "full_summary", "classification"}:
+    if previous["kind"] not in {"translate", "keywords", "summary", "primer", "chapter_summary", "full_summary", "classification", "figure_explanations"}:
         raise HTTPException(status_code=409, detail="이 작업 종류는 수동 재시도를 지원하지 않습니다.")
     failed_pages = previous["failed_pages"] or [
         page["page_num"] for page in previous["pages"] if page["status"] == "cancelled"
@@ -76,7 +78,12 @@ async def retry_document_task(task_id: str, current_user: str = Depends(get_curr
         raise HTTPException(status_code=409, detail="실패하거나 취소된 작업만 재시도할 수 있습니다.")
     session = await asyncio.to_thread(require_session_owner, previous["doc_id"], current_user)
     from services.processing_policy import ensure_processing_allowed
-    operation = {"translate": "translate", "classification": "classification", "primer": "primer"}.get(previous["kind"], "insight")
+    operation = {
+        "translate": "translate",
+        "classification": "classification",
+        "primer": "primer",
+        "figure_explanations": "figure_explanation",
+    }.get(previous["kind"], "insight")
     ensure_processing_allowed(session, operation)
     try:
         task = reset_failed(task_id)
@@ -121,4 +128,11 @@ async def retry_document_task(task_id: str, current_user: str = Depends(get_curr
         if not document:
             raise HTTPException(status_code=404, detail="문서를 찾을 수 없습니다.")
         recover_summary_task(task, document, session["pages"], session.get("pdf_path", ""))
+    elif task["kind"] == "figure_explanations":
+        from services.figure_explanation import start_figure_explanation_job
+        start_figure_explanation_job(
+            task["doc_id"],
+            options.get("target_lang", "ko"),
+            durable_task_id=task_id,
+        )
     return get_task(task_id)

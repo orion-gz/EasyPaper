@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mockBaseRoutes, gotoApp, SAMPLE_PDF_A, SAMPLE_PDF_B } from './helpers.js'
+import { controlChatStream, mockBaseRoutes, gotoApp, SAMPLE_PDF_A, SAMPLE_PDF_B } from './helpers.js'
 
 const docA = { id: 'doc-A', filename: 'DocA.pdf', total_pages: 1, metadata: { title: 'Document A', primer_shown: true }, translated_pages: [] }
 const docB = { id: 'doc-B', filename: 'DocB.pdf', total_pages: 1, metadata: { title: 'Document B', primer_shown: true }, translated_pages: [] }
@@ -92,6 +92,19 @@ test('narrow screens overlay the panel', async ({ page }) => {
   await expect(panel(page)).toBeVisible()
   const after = await page.locator('iframe[data-document-id="doc-A"]').boundingBox()
   expect(after.width).toBe(before.width)
+})
+
+test('the send button stays inside the composer at the narrowest panel width', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('easypaper_ai_panel_width', '320'))
+  await setupPanel(page)
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel-skill-a2ui')).toBeVisible()
+  await expect(page.locator('#ai-panel-provider .picker-label')).not.toBeEmpty()
+  const composer = await page.locator('#ai-panel .chat-input-box').boundingBox()
+  const send = await page.locator('#ai-panel-send').boundingBox()
+  expect(send.x + send.width).toBeLessThanOrEqual(composer.x + composer.width)
 })
 
 test('panel follows the focused split pane', async ({ page }) => {
@@ -360,9 +373,10 @@ test('PDF selection Ask AI quotes into the panel even when it shows another docu
   await expect(page.locator('.ai-panel-target')).toHaveText('Document B')
 
   const frame = await (await page.locator('iframe[data-document-id="doc-A"]').elementHandle()).contentFrame()
-  await frame.locator('.textLayer[data-segmented="true"]').first().waitFor()
-  const rect = await frame.evaluate(() => {
-    const span = [...document.querySelectorAll('.textLayer span')].find(node => node.textContent.includes('Sample'))
+  // The split resizes the page, which rebuilds the text layer: select in the same step that finds the text.
+  const selection = await frame.waitForFunction(() => {
+    const span = [...document.querySelectorAll('.textLayer[data-segmented="true"] span')].find(node => node.textContent.includes('Sample'))
+    if (!span) return null
     const text = span.firstChild
     const range = document.createRange()
     range.setStart(text, text.textContent.indexOf('Sample'))
@@ -373,6 +387,7 @@ test('PDF selection Ask AI quotes into the panel even when it shows another docu
     const box = range.getBoundingClientRect()
     return { x: box.left + 3, y: box.top + 3 }
   })
+  const rect = await selection.jsonValue()
   const frameBox = await page.locator('iframe[data-document-id="doc-A"]').boundingBox()
   const width = await frame.evaluate(() => window.innerWidth)
   const scale = frameBox.width / width
@@ -430,6 +445,43 @@ test('sending into a conversation whose paper was deleted shows the error and ke
   await expect(page.locator('.ai-panel-conv-title')).toHaveText('새 대화')
 })
 
+test('a failed answer explains the cause, links to the model settings and can be retried', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  const failures = [
+    { code: 'quota_exceeded', params: { provider: 'Claude Code', reset_text: '3pm (UTC)' }, message: "Claude Code CLI 실행 실패 (code=1): You've hit your limit" },
+    { code: 'generation_failed', params: {}, message: 'something odd' },
+  ]
+  let sent = 0
+  await page.route('**/api/chat/stream', route => {
+    const failure = failures[sent++]
+    return route.fulfill({ contentType: 'text/event-stream', body: failure
+      ? sse([['error', failure], ['done', { failed: true }]]) : sse(answerFrames('Recovered')) })
+  })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'Why?')
+  const card = page.locator('#ai-panel-messages .chat-error-card')
+  await expect(card.locator('.chat-error-title')).toHaveText('사용 한도에 도달했습니다')
+  await expect(card.locator('.chat-error-provider')).toHaveText('Claude Code')
+  await expect(card.locator('.chat-error-reset')).toContainText('3pm (UTC)')
+  await expect(card.locator('.chat-error-detail')).toBeHidden()  // known cause: raw text on demand
+  await card.locator('.chat-error-detail-toggle').click()
+  await expect(card.locator('.chat-error-detail')).toContainText("You've hit your limit")
+  await card.locator('.chat-error-settings').click()
+  await expect(page.locator('#tab-model')).toBeVisible()
+  await page.locator('#close-settings-btn').click()
+
+  await card.locator('.chat-retry-message-btn').click()
+  await expect(card.locator('.chat-error-title')).toHaveText('알 수 없는 오류')
+  await expect(card.locator('.chat-error-detail')).toHaveText('something odd')
+  await expect(card.locator('.chat-error-detail')).toBeVisible()
+  await expect(card.locator('.chat-error-settings')).toHaveCount(0)
+  await card.locator('.chat-retry-message-btn').click()
+  await expect(assistant(page)).toHaveText(/Recovered/)
+  await expect(card).toHaveCount(0)
+})
+
 test('queued event shows the waiting label until the answer starts', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setupPanel(page)
@@ -437,24 +489,117 @@ test('queued event shows the waiting label until the answer starts', async ({ pa
   await page.route('**/api/chat/stream', route => { pending = route })
   await openDoc(page, 'doc-A')
   await page.locator('#ai-panel-toggle').click()
-  await page.evaluate(() => {
-    const original = window.fetch
-    window.fetch = async (url, init) => {
-      if (!String(url).includes('/api/chat/stream')) return original(url, init)
-      const encoder = new TextEncoder()
-      let push
-      const body = new ReadableStream({ start(controller) { push = controller } })
-      window.__pushChat = text => push.enqueue(encoder.encode(text))
-      window.__endChat = () => push.close()
-      return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
-    }
-  })
+  await controlChatStream(page)
   await ask(page, 'Busy?')
   await page.evaluate(() => window.__pushChat('event: context\ndata: {"mode":"viewer"}\n\nevent: queued\ndata: {"reason":"provider_busy"}\n\n'))
   await expect(page.locator('#ai-panel-messages .temp-typing')).toContainText('대기')
   await page.evaluate(() => { window.__pushChat('event: answer\ndata: {"delta":"Done now"}\n\nevent: done\ndata: {}\n\n'); window.__endChat() })
   await expect(assistant(page)).toHaveText(/Done now/)
   expect(pending).toBeNull()
+})
+
+test('the pages the AI reads before it answers are shown', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await controlChatStream(page)
+  await ask(page, 'How do 2.2 and 3.1 differ?')
+  const typing = page.locator('#ai-panel-messages .temp-typing')
+  await page.evaluate(() => window.__pushChat('event: reading\ndata: {"pages":[6,8,9]}\n\n'))
+  await expect(typing).toHaveText('p.6, 8–9 읽는 중…')
+  await page.evaluate(() => window.__pushChat('event: reading\ndata: {"pages":[11]}\n\n'))
+  await expect(typing).toHaveText('p.11 읽는 중…')
+  await page.evaluate(() => { window.__pushChat('event: answer\ndata: {"delta":"They differ"}\n\nevent: done\ndata: {}\n\n'); window.__endChat() })
+  await expect(assistant(page)).toHaveText(/They differ/)
+  await expect(typing).toHaveCount(0)
+})
+
+test('an answer that fails midway can be asked again and leaves no half answer behind', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  const asked = []
+  await page.route('**/api/chat/stream', route => {
+    asked.push(route.request().postDataJSON())
+    return route.fulfill({ contentType: 'text/event-stream', body: asked.length === 1
+      ? sse([['question', { message_id: 5 }], ['answer', { delta: 'Half of the ans' }], ['error', { message: 'something odd' }], ['done', { failed: true }]])
+      : sse([['question', { message_id: 5 }], ['answer', { delta: 'The whole answer' }], ['done', { answer_message_id: 6 }]]) })
+  })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await ask(page, 'Why?')
+  const card = page.locator('#ai-panel-messages .chat-error-card')
+  await expect(card).toBeVisible()
+  await expect(assistant(page).first()).toContainText('Half of the ans')
+  await card.locator('.chat-retry-message-btn').click()
+  await expect(assistant(page)).toHaveCount(1)
+  await expect(assistant(page)).toContainText('The whole answer')
+  await expect(card).toHaveCount(0)
+  expect(asked[1].regenerate_message_id).toBe(5)
+  expect(asked[1].messages.map(message => message.role)).toEqual(['user'])
+})
+
+test('a live answer is replaced when the final checks change it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await controlChatStream(page)
+  await ask(page, 'Why?')
+  const push = frames => page.evaluate(text => window.__pushChat(text), sse(frames))
+  const thread = page.locator('#ai-panel-messages')
+  await push([['answer', { delta: 'Old claim [p.1]' }]])
+  await expect(thread).toContainText('Old claim')
+  await push([['answer', { delta: ' and more.' }]])
+  await expect(thread).toContainText('and more.')
+  await push([['answer_replace', { text: 'Old claim [unverified citation removed] and more.' }]])
+  await expect(thread).toContainText('Old claim [unverified citation removed] and more.')
+  await push([['done', { answer_message_id: 7 }]])
+  await page.evaluate(() => window.__endChat())
+  await expect(assistant(page)).toContainText('Old claim [unverified citation removed] and more.')
+  await expect(assistant(page)).toHaveCount(1)
+})
+
+test('an answer grows in place: nothing on screen is drawn anew or fades in again', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page, { conversations: [{ ...convA, messages: [{ id: 1, role: 'user', content: 'Old question' }, { id: 2, role: 'assistant', content: 'Old answer' }] }] })
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  const thread = page.locator('#ai-panel-messages')
+  await expect(thread).toContainText('Old answer')
+  await controlChatStream(page)
+  // Every element that leaves the thread, and every entrance that runs on something other than the new turn.
+  await thread.evaluate(list => {
+    window.__removed = []
+    new MutationObserver(records => records.forEach(record => window.__removed.push(...[...record.removedNodes].map(node => node.textContent.trim()))))
+      .observe(list, { childList: true, subtree: true })
+  })
+  const removed = () => page.evaluate(() => window.__removed.splice(0).filter(Boolean))
+  const fading = () => thread.evaluate(list => [...list.children].filter(node => node.getAnimations().length).map(node => node.textContent.trim()))
+  const push = frames => page.evaluate(text => window.__pushChat(text), sse(frames))
+
+  await ask(page, 'New question')
+  await expect(thread.locator('[data-pending]')).toBeVisible()
+  expect((await fading()).filter(text => text.includes('Old'))).toEqual([])
+  expect(await removed()).toEqual([])
+  await push([['answer', { delta: 'First **part** with $x^2$.\n\nSecond' }]])
+  await expect(thread).toContainText('Second')
+  await expect.poll(fading).toEqual([])
+  await removed()
+
+  for (const word of ['paragraph', 'keeps', 'growing']) {
+    await push([['answer', { delta: ` ${word}` }]])
+    await expect(thread).toContainText(word)
+    expect(await fading()).toEqual([])
+  }
+  // Only the paragraph being written is replaced.
+  expect(await removed()).toEqual(['Second', 'Second paragraph', 'Second paragraph keeps'])
+
+  await push([['done', { answer_message_id: 7 }]])
+  await expect(thread.locator('[data-pending]')).toHaveCount(0)
+  expect(await fading()).toEqual([])
+  expect((await removed()).filter(text => text.includes('Old'))).toEqual([])
+  await expect(assistant(page)).toHaveCount(2)
 })
 
 test('opening a paper enters its most recent conversation', async ({ page }) => {

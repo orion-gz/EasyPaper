@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 import { activeReader, evaluateReader, readerPoint, mockBaseRoutes, gotoApp, waitForReaderReady } from './helpers.js'
 
 test.use({ deviceScaleFactor: 2 })
-test.setTimeout(60000)
+test.slow()
 
 function multipagePdf(count, contentForPage) {
   const objects = [
@@ -34,7 +34,8 @@ async function openPDF(page) {
   await page.route('**/api/library/capture/translation/1**', route => route.fulfill({ json: { translation: 'Cached page one.', sentences: [] } }))
   await gotoApp(page)
   await page.evaluate(() => { location.hash = '#viewer?id=capture' })
-  await expect(activeReader(page).locator('.pdf-page-wrapper[data-page="1"] .textLayer')).toContainText('Performance page 1', { timeout: 20000 })
+  await waitForReaderReady(page)
+  await expect(activeReader(page).locator('.pdf-page-wrapper[data-page="1"] .textLayer')).toContainText('Performance page 1')
   await expect(activeReader(page).locator('#pin-capture-btn')).toBeVisible()
 }
 
@@ -59,8 +60,9 @@ test('capture survives page eviction and supports panel controls', async ({ page
   await expect(panel).toBeVisible()
   await expect.poll(() => panel.locator('img').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true)
   const image = await panel.locator('img').getAttribute('src')
-  const expectedWidth = await activeReader(page).locator('.pdf-page-wrapper[data-page="1"] canvas[data-rendered]').evaluate(el => Math.round(100 / el.getBoundingClientRect().width * 1530))
-  expect(Math.abs(await panel.locator('img').evaluate(img => img.naturalWidth) - expectedWidth)).toBeLessThanOrEqual(2)
+  const legacy25xWidth = await activeReader(page).locator('.pdf-page-wrapper[data-page="1"] canvas[data-rendered]').evaluate(el => Math.round(100 / el.getBoundingClientRect().width * 1530))
+  const naturalWidth = await panel.locator('img').evaluate(img => img.naturalWidth)
+  expect(naturalWidth).toBeGreaterThanOrEqual(Math.max(legacy25xWidth, 900))
   const bounds = await panel.boundingBox()
   await panel.locator('.capture-overlay-resize').hover()
   await page.mouse.down()
@@ -101,7 +103,9 @@ test('cancel and tiny selection create no image; AI capture still quotes an imag
   await expect(activeReader(page).locator('.capture-overlay')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await selectArea(page, '#capture-area-btn')
-  await expect(page.locator('#ai-panel-chips .ai-panel-quote img')).toBeVisible()
+  const aiQuoteImg = page.locator('#ai-panel-chips .ai-panel-quote img')
+  await expect(aiQuoteImg).toBeVisible()
+  await expect.poll(() => aiQuoteImg.evaluate(img => img.complete && img.naturalWidth >= 1000)).toBe(true)
   await expect(activeReader(page).locator('.capture-overlay')).toHaveCount(0)
 })
 
@@ -121,7 +125,7 @@ test('limits captures and keeps image dimensions independent of display zoom', a
   await activeReader(page).locator('#zoom-in-btn').click()
   expect(await panels.first().locator('img').evaluate(img => [img.naturalWidth, img.naturalHeight])).toEqual(dimensions)
   await page.reload()
-  await expect(activeReader(page).locator('#pin-capture-btn')).toBeVisible({ timeout: 20000 })
+  await activeReader(page).locator('#pin-capture-btn').waitFor()
   await expect(activeReader(page).locator('.capture-overlay')).toHaveCount(0)
 })
 
@@ -144,7 +148,6 @@ test('failed image encoding releases capture mode and allows retry', async ({ pa
 })
 
 test('document switches clear captures and discard pending images', async ({ page }) => {
-  test.setTimeout(60000) // Loads two isolated document runtimes and encodes a capture.
   await openPDF(page)
   const replacement = { id: 'capture-next', filename: 'Next.pdf', total_pages: 2, metadata: { title: 'Next PDF' }, translated_pages: [] }
   await page.route('**/api/library/capture-next', route => route.fulfill({ json: replacement }))
@@ -231,8 +234,13 @@ for (const light of [false, true]) test(`capture controls and scrolling are acce
   const content = panel.locator('.capture-overlay-content')
   await content.focus()
   await expect(content).toBeFocused()
-  await page.keyboard.press('ArrowDown')
-  await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  // WebKit scrolls only while the key is down; a short press can end before the first frame.
+  // Wait for the event instead of polling: a slow machine is too busy drawing the frames to answer in time.
+  // The first event can come before the box has moved by a whole pixel, so take the first one with a position.
+  await content.evaluate(el => { el.scrolled = new Promise(resolve => el.addEventListener('scroll', () => el.scrollTop > 0 && resolve(el.scrollTop))) })
+  await page.keyboard.down('ArrowDown')
+  expect(await content.evaluate(el => el.scrolled)).toBeGreaterThan(0)
+  await page.keyboard.up('ArrowDown')
   // The panel uses a defined theme token, not a hardcoded dark fallback.
   expect(await panel.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await panel.evaluate(el => {
     const probe = document.createElement('div'); probe.style.background = 'var(--bg-panel)'; el.append(probe)

@@ -8,6 +8,28 @@ export const SAMPLE_PDF_A = fs.readFileSync(path.join(__dirname, 'fixtures/sampl
 export const SAMPLE_PDF_B = fs.readFileSync(path.join(__dirname, 'fixtures/sample-b.pdf'))
 export const SAMPLE_PDF_CITATION = fs.readFileSync(path.join(__dirname, 'fixtures/sample-citation.pdf'))
 
+// Generate a real multipage PDF without an additional fixture dependency.
+export function multipagePdf(count, contentForPage, pageHeight = 792) {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${count} /Kids [${Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(' ')}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]
+  for (let i = 0; i < count; i++) {
+    const content = contentForPage?.(i + 1) ?? `BT /F1 18 Tf 50 700 Td (Performance page ${i + 1}) Tj ET`
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 ${pageHeight}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
+    objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`)
+  }
+  let pdf = '%PDF-1.4\n'
+  const offsets = [0]
+  objects.forEach((object, i) => { offsets.push(pdf.length); pdf += `${i + 1} 0 obj\n${object}\nendobj\n` })
+  const xref = pdf.length
+  pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`
+  pdf += offsets.slice(1).map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')
+  pdf += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`
+  return Buffer.from(pdf)
+}
+
 /**
  * 로그인 이후의 기본 화면(라이브러리)까지 도달하는 데 필요한 최소한의
  * /api/** 목(mock) 응답을 등록한다. 개별 테스트는 이 기반 위에
@@ -25,6 +47,10 @@ export async function mockBaseRoutes(page, {
   // Tests start with the update onboarding (feature tour) already seen unless they seed a value first.
   await page.addInitScript(() => {
     if (localStorage.getItem('easypaper_update_onboarding_version') === null) localStorage.setItem('easypaper_update_onboarding_version', '999')
+    // The settings pane scrolls smoothly, and a click that lands while it is still moving is lost.
+    const instantScroll = new CSSStyleSheet()
+    instantScroll.replaceSync('.settings-content { scroll-behavior: auto !important }')
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, instantScroll]
   })
   // Desktop window tests use a native bridge stub; the connection bootstrap
   // still needs the local-only control endpoint before any API requests.
@@ -79,6 +105,9 @@ export async function mockBaseRoutes(page, {
           default_ai_provider: 'ollama', default_ai_model: '',
           trans_provider: 'ollama', trans_model: '', chat_provider: 'ollama', chat_model: '',
           analysis_provider: 'ollama', analysis_model: '', library_provider: 'ollama', library_model: '',
+          whiteboard_provider: 'ollama', whiteboard_model: '',
+          paper2code_provider: 'ollama', paper2code_model: '',
+          figure_provider: 'ollama', figure_model: '',
           openai_api_key: '', gemini_api_key: '', claude_api_key: '', translation_prompt_template: '',
         }),
       })
@@ -90,17 +119,50 @@ export async function mockBaseRoutes(page, {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ interval: 'never', last_checked_at: null }) })
     }
     if (url.includes('/api/settings/post-update-notice')) {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ show: false, version: 'test0000', version_date: '2026-01-01', changelog: [], developer_comment: '' }) })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ show: false, version: 'test0000', version_date: '2026-01-01', changelog: [], developer_comment: '', developer_comments: [] }) })
     }
     if (url.includes('/api/settings/update-developer-comment')) {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ comment: '' }) })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ comment: '', comments: [] }) })
     }
     const emptyLibraryViews = {
       '/api/library/dashboard': { stats: {}, recent_papers: [] },
+      '/api/library/dashboard/insights': { insights: [] },
       '/api/library/graph': { nodes: [], edges: [] },
       '/api/library/timeline': { events: [] },
       '/api/library/reading-stats': { total_seconds: 0, total_seconds_by_day: {}, paper_stats: [] },
       '/api/library/reading-analytics-summary': { paper_stats: {} },
+      '/api/library/pending-imports': { pending_imports: [], total: 0 },
+      '/api/zotero/connection': {
+        configured: false,
+        user_id: '',
+        library_type: 'user',
+        group_ids: [],
+        allow_group_folder_push: false,
+        enabled: false,
+        auto_sync_interval_min: 15,
+        remote_delete_policy: 'trash',
+        local_delete_policy: 'unlink_only',
+        prefer_local_api: true,
+        sync_notes: true,
+        sync_tags: true,
+        sync_auto_tags: false,
+        push_ai_tags: false,
+        sync_collections: true,
+        sync_pdfs: true,
+        last_library_version: 0,
+        group_versions: {},
+        last_synced_at: null,
+        last_status: null,
+        last_error: null,
+        backoff_until: null,
+        updated_at: null,
+        has_api_key: false,
+        credential_storage: { available: true },
+        local_api_available: false,
+        delegated_to_remote: false,
+        open_conflicts_count: 0,
+      },
+      '/api/zotero/conflicts': { conflicts: [], count: 0 },
     }
     const emptyLibraryView = emptyLibraryViews[new URL(url).pathname]
     if (emptyLibraryView) {
@@ -111,6 +173,9 @@ export async function mockBaseRoutes(page, {
     }
     if (url.includes('/api/library/trash')) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ documents: [], total: 0 }) })
+    }
+    if (url.includes('/brief-visual')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'unavailable', visual: null }) })
     }
     if (url.includes('/api/library') && !url.includes('/pdf') && !url.includes('/images') && !url.includes('/history')) {
       const idMatch = url.match(/\/api\/library\/([^/?]+)$/)
@@ -213,3 +278,19 @@ export async function askAiPanel(page, text) {
 }
 
 export const aiPanelAnswer = page => page.locator('#ai-panel-messages .chat-message.assistant:not(.temp-typing) .message-bubble').last()
+
+// Answer the next document chat by hand: __pushChat(text) sends SSE text, __endChat() closes the stream.
+export async function controlChatStream(page) {
+  await page.evaluate(() => {
+    const original = window.fetch
+    window.fetch = async (url, init) => {
+      if (!String(url).includes('/api/chat/stream')) return original(url, init)
+      const encoder = new TextEncoder()
+      let push
+      const body = new ReadableStream({ start(controller) { push = controller } })
+      window.__pushChat = text => push.enqueue(encoder.encode(text))
+      window.__endChat = () => push.close()
+      return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+    }
+  })
+}

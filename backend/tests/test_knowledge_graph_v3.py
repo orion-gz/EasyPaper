@@ -328,7 +328,7 @@ async def test_reading_recommendations_filters_implausible_and_duplicate(isolate
     _create_doc_owned_by(isolated_dirs, "doc-rec-1", "testuser", {"title": "Vision Transformer", "categories": ["CV"]})
     _create_doc_owned_by(isolated_dirs, "doc-rec-2", "testuser", {"title": "Masked Autoencoders", "categories": ["CV"]})
 
-    async def fake_generate(titles, categories, session_id=None):
+    async def fake_generate(titles, categories, session_id=None, target_lang="en"):
         assert "Vision Transformer" in titles
         return [
             {"title": "DINO Self-Supervised Vision Transformers", "reason": "자기지도학습 확장"},
@@ -368,7 +368,7 @@ async def test_reading_recommendations_resolve_references_with_bounded_concurren
     _create_doc_owned_by(isolated_dirs, "doc-rec-concurrent-2", "testuser", {"title": "Read Two"})
     recommendation_count = knowledge_graph.OPENALEX_RECOMMENDATION_CONCURRENCY + 3
 
-    async def fake_generate(titles, categories, session_id=None):
+    async def fake_generate(titles, categories, session_id=None, target_lang="en"):
         return [
             {"title": f"Recommended Paper {index}", "reason": f"reason {index}"}
             for index in range(recommendation_count)
@@ -403,7 +403,7 @@ def test_reading_recommendations_endpoint(test_client, isolated_dirs, monkeypatc
     _create_doc_owned_by(isolated_dirs, "doc-rec-api-1", "testuser", {"title": "Vision Transformer"})
     _create_doc_owned_by(isolated_dirs, "doc-rec-api-2", "testuser", {"title": "Masked Autoencoders"})
 
-    async def fake_generate(titles, categories, session_id=None):
+    async def fake_generate(titles, categories, session_id=None, target_lang="en"):
         return [{"title": "DINO Self-Supervised Vision Transformers", "reason": "다음 단계"}]
 
     async def fake_resolve(query_text):
@@ -431,7 +431,7 @@ async def test_reading_recommendations_force_bypasses_cache(isolated_dirs, monke
 
     call_count = {"n": 0}
 
-    async def fake_generate(titles, categories, session_id=None):
+    async def fake_generate(titles, categories, session_id=None, target_lang="en"):
         call_count["n"] += 1
         return [{"title": f"Paper Round {call_count['n']}", "reason": "이유"}]
 
@@ -462,7 +462,7 @@ def test_reading_recommendations_endpoint_force_query_param(test_client, isolate
 
     call_count = {"n": 0}
 
-    async def fake_generate(titles, categories, session_id=None):
+    async def fake_generate(titles, categories, session_id=None, target_lang="en"):
         call_count["n"] += 1
         return [{"title": f"Paper Round {call_count['n']}", "reason": "이유"}]
 

@@ -106,6 +106,30 @@ test('English locale has no visible Korean UI in the PDF viewer', async ({ page 
   await expect.poll(() => visibleKoreanUi(page, true)).toEqual([])
 })
 
+// "초록" is both a paper's abstract and the name of a highlight colour in the screen texts.
+test('translated text and AI answers keep words that are also screen texts', async ({ page }) => {
+  const doc = { id: 'doc-abstract', filename: 'Abstract.pdf', total_pages: 1, document_mode: 'research', metadata: { title: 'Abstract', primer_shown: true }, translated_pages: [1] }
+  await mockBaseRoutes(page, { documents: [doc], languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'ko' } })
+  await page.route('**/api/library/doc-abstract/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_A }))
+  await page.route('**/api/library/doc-abstract/translation/1*', route => route.fulfill({ json: { page: 1, translation: '초록\n\n본문입니다.', sentences: [] } }))
+  await page.route('**/api/conversations**', route => route.fulfill({ json: { conversations: [] } }))
+  await page.route('**/api/chat/stream', route => route.fulfill({ contentType: 'text/event-stream', body: [
+    ['conversation', { id: 'c1', kind: 'document', target: 'doc-abstract', title: 'q' }], ['answer', { delta: '**초록**' }], ['done', {}],
+  ].map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join('') }))
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=doc-abstract' })
+  const reader = activeReader(page)
+  await expect(reader.locator('.cached-badge')).toHaveText('Cache', { timeout: 20000 })
+  await expect(reader.locator('.trans-text')).toContainText('본문입니다.')
+  await expect(reader.locator('.trans-text')).toContainText('초록')
+
+  await page.locator('#ai-panel-toggle').click()
+  await page.locator('#ai-panel-input').fill('q')
+  await page.locator('#ai-panel-input').press('Enter')
+  await expect(page.locator('#ai-panel-messages .chat-message.assistant .message-actions').last()).toBeVisible()
+  await expect(page.locator('#ai-panel-messages .chat-message.assistant .message-bubble').last()).toHaveText('초록')
+})
+
 test('viewer language pickers share the model picker grid and persist custom selections', async ({ page }) => {
   const doc = {
     id: 'doc-language-picker', filename: 'Languages.pdf', total_pages: 1,
@@ -168,7 +192,16 @@ test('viewer language pickers share the model picker grid and persist custom sel
   expect(Number(statusStyle.fontWeight)).toBeGreaterThanOrEqual(700)
   expect(statusStyle.color).not.toBe(statusStyle.bodyColor)
 
-  await buttons[0].click()
+  // The panels are position: fixed here, so a percentage width would follow the viewport.
+  const panelWidths = []
+  for (const button of [buttons[2], buttons[1], buttons[0]]) {
+    await button.click()
+    const panel = button.locator('xpath=following-sibling::*[contains(@class, "provider-picker-panel")]')
+    await expect(panel).toBeVisible()
+    panelWidths.push((await panel.boundingBox()).width)
+  }
+  expect(Math.max(...panelWidths) - Math.min(...panelWidths)).toBeLessThan(1)
+
   await expect(buttons[0]).toHaveAttribute('aria-expanded', 'true')
   await activeReader(page).locator('#document-source-lang-picker-panel [data-value="ja"]').click()
   await expect(buttons[0]).toContainText('Japanese')
@@ -194,4 +227,93 @@ test('Korean locale renders every workspace route in Korean', async ({ page }) =
   }
   await page.click('#sidebar-settings-btn')
   await expect(page.locator('#settings-modal')).toContainText('설정')
+})
+
+test('live locale switch updates persistent viewer memo toggle and cached export format menu', async ({ page }) => {
+  const doc = {
+    id: 'doc-i18n-live-switch', filename: 'LiveSwitch.pdf', total_pages: 1,
+    source_language: 'en', detected_source_language: 'en', preferred_target_language: 'fr',
+    metadata: { title: 'Live switch document' }, translated_pages: [],
+  }
+  await mockBaseRoutes(page, {
+    documents: [doc],
+    languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'fr' },
+  })
+  await page.route('**/api/library/doc-i18n-live-switch/pdf', route =>
+    route.fulfill({ status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A }))
+
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#viewer?id=doc-i18n-live-switch' })
+  const reader = activeReader(page)
+  await expect(reader.locator('#viewer-screen')).toHaveClass(/active/)
+
+  // Open kebab menu, verify English labels, toggle hide-all memos, and instantiate export format menu singleton.
+  await reader.locator('#toolbar-kebab-btn').click()
+  const hideBtn = reader.locator('#memos-hide-all-btn')
+  await expect(hideBtn.locator('span')).toHaveText('Hide memos')
+  await expect(hideBtn).toHaveAttribute('title', 'Hide all memos (keep highlights visible)')
+  await hideBtn.click()
+  await expect(hideBtn.locator('span')).toHaveText('Show all hidden memos')
+  await expect(hideBtn).toHaveAttribute('title', 'Show all hidden memos')
+
+  await reader.locator('#export-btn').click()
+  const exportMenu = reader.locator('#export-format-menu')
+  await expect(exportMenu).not.toHaveClass(/hidden/)
+  await expect(exportMenu.locator('[data-format="md"]')).toContainText('Markdown (.md)')
+  await expect(exportMenu.locator('[data-format="pdf"]')).toContainText('PDF (with translations & notes)')
+
+  // Switch UI locale live from English -> Korean without reloading.
+  await page.locator('#setting-ui-locale').evaluate(el => {
+    el.value = 'ko'
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await expect(hideBtn.locator('span')).toHaveText('숨긴 메모 모두 표시')
+  await expect(hideBtn).toHaveAttribute('title', '숨긴 메모 모두 표시')
+  await expect(exportMenu.locator('[data-format="md"]')).toContainText('마크다운 (.md)')
+  await expect(exportMenu.locator('[data-format="pdf"]')).toContainText('PDF (번역·주석 포함)')
+
+  // Switch back live from Korean -> English without reloading and toggle back.
+  await page.locator('#setting-ui-locale').evaluate(el => {
+    el.value = 'en'
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await expect(hideBtn.locator('span')).toHaveText('Show all hidden memos')
+  await expect(hideBtn).toHaveAttribute('title', 'Show all hidden memos')
+  await expect(exportMenu.locator('[data-format="md"]')).toContainText('Markdown (.md)')
+  await expect(exportMenu.locator('[data-format="pdf"]')).toContainText('PDF (with translations & notes)')
+})
+
+test('Japanese and Simplified Chinese locales switch live and render workspace without Korean UI', async ({ page }) => {
+  await mockBaseRoutes(page, { documents: [], languageSettings: { ui_locale: 'en', default_source_language: 'auto', target_language: 'en' } })
+  await page.goto('/index.html')
+  await expect(page.locator('#library-screen')).toHaveClass(/active/)
+
+  // Verify all 4 locales are present in the settings selector
+  await page.click('#sidebar-settings-btn')
+  await expect(page.locator('#settings-modal')).not.toHaveClass(/hidden/)
+  const options = await page.locator('#setting-ui-locale option').evaluateAll(els => els.map(el => el.value))
+  expect(options).toEqual(['en', 'ko', 'ja', 'zh-Hans'])
+
+  // Switch live to Japanese
+  await page.selectOption('#setting-ui-locale', 'ja')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+  await expect(page.locator('.sidebar-nav-item[data-page="library"] .sidebar-nav-label')).toHaveText('論文ライブラリ')
+  await expect.poll(() => visibleKoreanUi(page)).toEqual([])
+
+  // Switch live to Simplified Chinese
+  await page.selectOption('#setting-ui-locale', 'zh-Hans')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+  await expect(page.locator('.sidebar-nav-item[data-page="library"] .sidebar-nav-label')).toHaveText('论文库')
+  await expect.poll(() => visibleKoreanUi(page)).toEqual([])
+
+  // Close settings and verify workspace routes render cleanly in zh-Hans with zero Korean leakage
+  await page.click('#close-settings-btn')
+  await expect(page.locator('#settings-modal')).toHaveClass(/hidden/)
+  for (const pageId of ['library', 'dashboard', 'history', 'chats', 'notes', 'graph']) {
+    await page.click(`.sidebar-nav-item[data-page="${pageId}"]`)
+    await expect(page.locator(`#page-${pageId}`)).toHaveClass(/active/)
+    await expect.poll(() => visibleKoreanUi(page)).toEqual([])
+  }
 })

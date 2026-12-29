@@ -9,7 +9,9 @@
  */
 
 import { icon } from '../icons.js'
+import { skel, skeletonLabel } from '../statusState.js'
 import { t, getLocale, errorMessage } from '../i18n.js'
+import { formatTranslationHtml } from '../textFormat.js'
 import {
   fetchPaper2CodePapersAPI,
   fetchPaper2CodeEligibilityAPI,
@@ -34,6 +36,7 @@ import {
   commentsForTarget,
 } from '../paper2code/paper2codeModel.js'
 import { createPaper2CodeEditor } from '../paper2code/paper2codeEditor.js'
+import { fitsKeepalive } from '../keepalive.js'
 import { PAPER2CODE_DOC_HANDOFF_KEY, buildPaper2CodeRoute } from '../paper2code/paper2codeNav.js'
 
 const P2C_GEN_MODEL_KEY = 'easypaper_paper2code_gen_model'
@@ -50,6 +53,17 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
+}
+
+/**
+ * Render AI-written prose (summaries, verification notes) with LaTeX and inline code.
+ * Code spans are split off first so a `$` inside code is never read as math.
+ */
+export function renderProseHtml(text) {
+  return String(text ?? '')
+    .split(/`([^`\n]+)`/)
+    .map((part, i) => (i % 2 ? `<code>${escapeHtml(part)}</code>` : formatTranslationHtml(part)))
+    .join('')
 }
 
 /**
@@ -232,34 +246,29 @@ function safeStorageRemove(storage, key) {
 }
 
 /**
- * Load Paper2Code's independent generation model preference from localStorage,
- * falling back to the host's default analysis/chat model without modifying global settings.
+ * The generation model is the host's Paper2Code setting. localStorage keeps the last selection
+ * with its reasoning effort, which settings do not store: it is used whole when it names the
+ * same model as the setting (or there is no setting), else only the setting is used.
  */
 export function resolveGenerationModelInitial({ storage, getDefaultGenerationModel } = {}) {
-  const raw = safeStorageGet(storage, P2C_GEN_MODEL_KEY)
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw)
-      if (parsed && typeof parsed === 'object' && parsed.provider) {
-        return {
-          provider: String(parsed.provider),
-          model: parsed.model ? String(parsed.model) : '',
-          effort: parsed.effort != null && parsed.effort !== '' ? String(parsed.effort) : null,
-        }
+  let saved = null
+  try {
+    const parsed = JSON.parse(safeStorageGet(storage, P2C_GEN_MODEL_KEY) || 'null')
+    if (parsed && typeof parsed === 'object' && parsed.provider) {
+      saved = {
+        provider: String(parsed.provider),
+        model: parsed.model ? String(parsed.model) : '',
+        effort: parsed.effort != null && parsed.effort !== '' ? String(parsed.effort) : null,
       }
-    } catch {
-      // Ignore malformed storage entry and fall back to host default.
     }
+  } catch {
+    // Ignore a malformed storage entry.
   }
   const def = typeof getDefaultGenerationModel === 'function' ? getDefaultGenerationModel() : null
-  if (def && def.provider) {
-    return {
-      provider: String(def.provider),
-      model: def.model ? String(def.model) : '',
-      effort: def.effort != null && def.effort !== '' ? String(def.effort) : null,
-    }
-  }
-  return { provider: 'antigravity', model: '', effort: null }
+  if (!def?.provider) return saved || { provider: 'antigravity', model: '', effort: null }
+  const setting = { provider: String(def.provider), model: def.model ? String(def.model) : '' }
+  if (saved && saved.provider === setting.provider && saved.model === setting.model) return saved
+  return { ...setting, effort: def.effort != null && def.effort !== '' ? String(def.effort) : null }
 }
 
 /**
@@ -442,6 +451,11 @@ export async function flushPaper2CodePage() {
   await activeController?.flushSave?.()
 }
 
+/** Follow a change of the Paper2Code model setting made outside the page. */
+export function setPaper2CodeGenerationModel(selection) {
+  activeController?.setGenerationModel?.(selection)
+}
+
 /** The selected paper and the code on screen, for the AI panel; null with no paper. */
 export function getPaper2CodeAiContext() {
   return activeController?.getAiContext?.() || null
@@ -485,6 +499,9 @@ export async function renderPaper2CodePage(host = {}) {
   await activeController.init()
 }
 
+const SAVE_RETRY_MS = 5000
+const SSE_RECONNECT_MS = 2000
+
 const docOfRoute = (route) => new URLSearchParams(String(route || '').split('?')[1] || '').get('doc')
 
 function mountPaper2CodePage(root, initialHost) {
@@ -509,11 +526,10 @@ function mountPaper2CodePage(root, initialHost) {
   let navOpen = safeStorageGet(storage, P2C_NAV_OPEN_KEY) !== 'false'
   let saveState = 'saved' // saved | saving | error
   let pendingSavePromise = null
-  let resetEpoch = 0
   let dirtyLive = false
   let selectionSnapshot = { code: '', lineStart: 1, lineEnd: 1 }
 
-  // Independent generation model state (localStorage backed)
+  // Generation model: the Paper2Code setting, plus the effort kept in localStorage
   let generationModel = resolveGenerationModelInitial({
     storage,
     getDefaultGenerationModel: () => host.getDefaultGenerationModel?.(),
@@ -626,7 +642,14 @@ function mountPaper2CodePage(root, initialHost) {
         </div>
       </header>
       <div class="p2c-body">
-        <main class="p2c-stage-area" id="p2c-stage-area"></main>
+        <main class="p2c-stage-area" id="p2c-stage-area">
+          <div class="p2c-empty-state">
+            ${skeletonLabel(t('common:status.loading'))}
+            <div class="p2c-empty-card">${skel(54, 54)}${skel('36%', 22)}${skel('62%', 14)}
+              <div class="p2c-empty-paper-grid">${`<div class="skel-p2c-card skel-card">${skel('86%', 14)}${skel('40%', 12)}</div>`.repeat(4)}</div>
+            </div>
+          </div>
+        </main>
       </div>
     </div>
   `
@@ -663,6 +686,7 @@ function mountPaper2CodePage(root, initialHost) {
   }
 
   function handleModelChange(source, provider, model, effort) {
+    const previous = generationModel
     generationModel = {
       provider: provider || generationModel.provider,
       model: model || '',
@@ -670,6 +694,9 @@ function mountPaper2CodePage(root, initialHost) {
     }
     persistGenerationModel({ storage, selection: generationModel })
     syncGenerationModelPickers(source)
+    // A pick on the page saves the setting (effort stays here); a settings change (no source) only updates the page.
+    const modelChanged = generationModel.provider !== previous.provider || generationModel.model !== previous.model
+    if (source && modelChanged) host.onGenerationModelChange?.(generationModel.provider, generationModel.model)
     // Refresh full example target summary if currently showing empty full-example prompt
     const summaryEl = stageAreaEl.querySelector('#p2c-fullex-target-summary')
     if (summaryEl && projectState?.project) {
@@ -1053,6 +1080,19 @@ function mountPaper2CodePage(root, initialHost) {
     return host.navigate ? host.navigate(buildPaper2CodeRoute(docId)) : selectPaper(docId)
   }
 
+  // Shaped like the pre-generation card; the fetch result decides the real view.
+  function renderLoadingView() {
+    destroyEditor()
+    destroyPregenPicker()
+    stageAreaEl.innerHTML = `<div class="p2c-pregen-wrap">${skeletonLabel(t('common:status.loading'))}
+      <section class="p2c-pregen-card">
+        <div class="p2c-pregen-header">${skel(84, 18)}${skel('46%', 22)}${skel('86%', 13)}</div>
+        ${skel('100%', 40)}${`<div class="skel-stack">${skel('22%', 14)}${skel('64%', 12)}${skel('100%', 36)}</div>`.repeat(3)}
+        <div class="p2c-pregen-footer">${skel(110, 32)}</div>
+      </section>
+    </div>`
+  }
+
   // ── View Rendering: Pre-Generation Confirmation ─────────────────────────
   function renderPreGenView() {
     destroyEditor()
@@ -1179,7 +1219,7 @@ function mountPaper2CodePage(root, initialHost) {
 
       const reasonEl = doc.createElement('p')
       reasonEl.className = 'p2c-elig-reason'
-      reasonEl.textContent = elig.reason || t('paper2code:pregen.eligibilityIneligibleFallback')
+      reasonEl.innerHTML = renderProseHtml(elig.reason || t('paper2code:pregen.eligibilityIneligibleFallback'))
 
       const overrideWrap = doc.createElement('label')
       overrideWrap.className = 'p2c-checkbox-row p2c-override-row'
@@ -1205,7 +1245,7 @@ function mountPaper2CodePage(root, initialHost) {
       if (elig?.reason) {
         const reasonEl = doc.createElement('p')
         reasonEl.className = 'p2c-elig-reason'
-        reasonEl.textContent = elig.reason
+        reasonEl.innerHTML = renderProseHtml(elig.reason)
         eligBox.append(reasonEl)
       }
     }
@@ -1623,7 +1663,7 @@ function mountPaper2CodePage(root, initialHost) {
     if (project.overview_summary) {
       const ovSummary = doc.createElement('p')
       ovSummary.className = 'p2c-overview-summary'
-      ovSummary.textContent = project.overview_summary
+      ovSummary.innerHTML = renderProseHtml(project.overview_summary)
       overviewCard.append(ovSummary)
     }
 
@@ -1927,7 +1967,7 @@ function mountPaper2CodePage(root, initialHost) {
         cat.textContent = getVerificationCategoryLabel(note?.category)
         const msg = doc.createElement('span')
         msg.className = 'p2c-verify-note-msg'
-        msg.textContent = String(note?.message || '')
+        msg.innerHTML = renderProseHtml(note?.message)
         item.append(cat, msg)
         details.append(item)
       }
@@ -2342,12 +2382,12 @@ function mountPaper2CodePage(root, initialHost) {
     if (target.type === 'concept' && target.concept.summary) {
       const summaryEl = doc.createElement('p')
       summaryEl.className = 'p2c-concept-summary'
-      summaryEl.textContent = target.concept.summary
+      summaryEl.innerHTML = renderProseHtml(target.concept.summary)
       header.append(summaryEl)
     } else if (target.type === 'full_example' && project.full_example_verification?.summary) {
       const summaryEl = doc.createElement('p')
       summaryEl.className = 'p2c-concept-summary'
-      summaryEl.textContent = project.full_example_verification.summary
+      summaryEl.innerHTML = renderProseHtml(project.full_example_verification.summary)
       header.append(summaryEl)
     }
 
@@ -2443,11 +2483,12 @@ function mountPaper2CodePage(root, initialHost) {
     ) {
       return
     }
-    await flushActiveEditorSave()
-    if (destroyed) return
+    // No need to wait for the server: an unsaved edit stays in the loaded project.
+    editor?.flush?.()
     activeTarget = { type: nextTarget.type, conceptId: nextTarget.conceptId ?? null }
     commentsMenuOpen = false
-    saveState = 'saved'
+    const unsaved = unsavedEdits.get(editKey(activeTarget))
+    saveState = !unsaved ? 'saved' : (unsaved.failed ? 'error' : 'saving')
     host.onAiContextChange?.()
     const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
     const centerPane = stageAreaEl.querySelector('#p2c-center-pane')
@@ -2480,84 +2521,132 @@ function mountPaper2CodePage(root, initialHost) {
       : (state === 'error' ? t('paper2code:center.saveFailed') : t('paper2code:center.saved'))
   }
 
+  // Edits the server has not confirmed yet, only the latest per concept or full example. They are
+  // sent one request at a time, so an older save can never land on top of a newer one.
+  const unsavedEdits = new Map()
+  let saveRetryTimer = null
+  let saveFailing = false
+  const editKey = ({ docId = selectedDocId, type, conceptId }) => [docId, type, conceptId || ''].join('/')
+
+  /** Shows an unsaved edit in the loaded project, so leaving and reopening the concept keeps it. */
+  function applyUnsavedEdit(edit) {
+    if (!projectState?.project || selectedDocId !== edit.docId) return
+    const userCode = edit.isReset ? null : edit.code
+    if (edit.type === 'full_example') {
+      projectState.project = { ...projectState.project, full_example_user_code: userCode }
+    } else {
+      projectState.concepts = (projectState.concepts || []).map((c) => (
+        c.id === edit.conceptId ? { ...c, user_code: userCode } : c
+      ))
+    }
+  }
+
+  function setLoadedProject(data) {
+    projectState = data
+    for (const edit of unsavedEdits.values()) applyUnsavedEdit(edit)
+  }
+
+  function saveUnsavedEdits() {
+    clearTimeout(saveRetryTimer)
+    saveRetryTimer = null
+    const previous = pendingSavePromise
+    const run = (async () => {
+      if (previous) await previous
+      for (const [key, edit] of [...unsavedEdits]) {
+        if (unsavedEdits.get(key) === edit) await sendEdit(key, edit)
+      }
+    })()
+    pendingSavePromise = run
+    return run.finally(() => {
+      if (pendingSavePromise === run) pendingSavePromise = null
+    })
+  }
+
+  async function sendEdit(key, edit) {
+    const isActive = () => {
+      const target = destroyed || selectedDocId !== edit.docId ? null : getActiveTargetData()
+      return Boolean(target) && editKey(target) === key
+    }
+    edit.sent = true
+    if (isActive()) updateSaveBadge('saving')
+    const options = edit.isReset
+      ? { reset: true, commentAnchors: edit.anchors }
+      : { userCode: edit.code, commentAnchors: edit.anchors }
+    let res
+    try {
+      res = edit.type === 'full_example'
+        ? await saveFullExampleCodeAPI(edit.docId, options)
+        : await saveConceptCodeAPI(edit.docId, edit.conceptId, options)
+    } catch (err) {
+      if (err?.status === 404 && edit.anchors.length) {
+        // A comment was deleted meanwhile; the code itself can still be saved.
+        edit.anchors = []
+        return sendEdit(key, edit)
+      }
+      edit.failed = true
+      if (destroyed) return
+      // 404: the concept is gone, because the code was generated again.
+      if (err?.status === 404) unsavedEdits.delete(key)
+      else if (!err?.status || err.status >= 500 || err.status === 401 || err.status === 429) {
+        saveRetryTimer ||= setTimeout(() => void saveUnsavedEdits(), SAVE_RETRY_MS)
+      }
+      if (isActive()) updateSaveBadge('error')
+      if (!saveFailing) toast(resolveTaskErrorMessage(err, t('paper2code:center.saveFailed')), 'error')
+      saveFailing = true
+      return
+    }
+
+    saveFailing = false
+    if (unsavedEdits.get(key) !== edit) return
+    unsavedEdits.delete(key)
+    if (destroyed || selectedDocId !== edit.docId || !projectState) return
+
+    if (Array.isArray(res.comments)) {
+      const otherComments = (projectState.comments || []).filter((c) => (
+        edit.type === 'full_example'
+          ? c.target_type !== 'full_example'
+          : !(c.target_type === 'concept' && c.p2c_concept_id === edit.conceptId)
+      ))
+      projectState.comments = [...otherComments, ...res.comments]
+    }
+    if (isActive()) {
+      if (Array.isArray(res.comments)) populateCommentsJumpMenu(res.comments)
+      dirtyLive = !edit.isReset
+      updateSaveBadge('saved')
+      stageAreaEl.querySelector('#p2c-edited-badge')?.classList.toggle('hidden', edit.isReset)
+      stageAreaEl.querySelector('#p2c-reset-code-btn')?.classList.toggle('hidden', edit.isReset)
+    }
+    const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
+    if (leftPane) renderLeftPane(leftPane)
+  }
+
   async function handleEditorSave(nextCode, anchors) {
-    const targetDocId = selectedDocId
     const target = getActiveTargetData()
-    if (!targetDocId || !target || !projectState) return
-    const saveEpoch = resetEpoch
+    if (!selectedDocId || !target || !projectState) return
 
     const targetCommentIds = new Set(
       commentsForTarget(projectState.comments || [], target.type, target.conceptId).map((c) => c.id),
     )
-    const filteredAnchors = Array.isArray(anchors)
-      ? anchors
+    const edit = {
+      docId: selectedDocId,
+      type: target.type,
+      conceptId: target.conceptId,
+      code: nextCode,
+      isReset: nextCode === target.originalCode,
+      anchors: (Array.isArray(anchors) ? anchors : [])
         .filter((a) => a && a.id && targetCommentIds.has(a.id))
-        .map((a) => ({ id: a.id, line_start: a.line_start, line_end: a.line_end }))
-      : []
-
-    const isReset = nextCode === target.originalCode
-    const patchOpts = isReset
-      ? { reset: true, commentAnchors: filteredAnchors }
-      : { userCode: nextCode, commentAnchors: filteredAnchors }
-
-    updateSaveBadge('saving')
-
-    const runSave = (async () => {
-      try {
-        if (resetEpoch !== saveEpoch) return
-        const res = target.type === 'full_example'
-          ? await saveFullExampleCodeAPI(targetDocId, patchOpts)
-          : await saveConceptCodeAPI(targetDocId, target.conceptId, patchOpts)
-
-        if (destroyed || selectedDocId !== targetDocId || resetEpoch !== saveEpoch) return
-
-        // Update in-memory concept or project + comments
-        if (target.type === 'full_example') {
-          projectState.project = {
-            ...projectState.project,
-            full_example_user_code: res.full_example_user_code ?? (isReset ? null : nextCode),
-          }
-        } else {
-          projectState.concepts = (projectState.concepts || []).map((c) => (
-            c.id === target.conceptId
-              ? { ...c, user_code: res.user_code ?? (isReset ? null : nextCode) }
-              : c
-          ))
-        }
-
-        if (Array.isArray(res.comments)) {
-          const otherComments = (projectState.comments || []).filter((c) => (
-            target.type === 'full_example'
-              ? c.target_type !== 'full_example'
-              : !(c.target_type === 'concept' && c.p2c_concept_id === target.conceptId)
-          ))
-          projectState.comments = [...otherComments, ...res.comments]
-          populateCommentsJumpMenu(res.comments)
-        }
-
-        dirtyLive = !isReset
-        updateSaveBadge('saved')
-        const editedEl = stageAreaEl.querySelector('#p2c-edited-badge')
-        const resetEl = stageAreaEl.querySelector('#p2c-reset-code-btn')
-        if (editedEl) editedEl.classList.toggle('hidden', isReset)
-        if (resetEl) resetEl.classList.toggle('hidden', isReset)
-        const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
-        if (leftPane) renderLeftPane(leftPane)
-      } catch (err) {
-        if (destroyed) return
-        updateSaveBadge('error')
-        toast(resolveTaskErrorMessage(err, t('paper2code:center.saveFailed')), 'error')
-      }
-    })()
-
-    pendingSavePromise = runSave
-    try {
-      await runSave
-    } finally {
-      if (pendingSavePromise === runSave) {
-        pendingSavePromise = null
-      }
+        .map((a) => ({ id: a.id, line_start: a.line_start, line_end: a.line_end })),
     }
+    unsavedEdits.set(editKey(edit), edit)
+    applyUnsavedEdit(edit)
+    await saveUnsavedEdits()
+  }
+
+  // The debounced edit still has to leave the window; one that cannot holds the window open instead.
+  const onBeforeUnload = (event) => {
+    editor?.flush?.()
+    const stuck = [...unsavedEdits.values()].some((edit) => edit.failed || !edit.sent || !fitsKeepalive(edit.code))
+    if (stuck) event.preventDefault()
   }
 
   async function handleResetCode(target) {
@@ -2574,7 +2663,7 @@ function mountPaper2CodePage(root, initialHost) {
     const resetBtnEl = stageAreaEl.querySelector('#p2c-reset-code-btn')
     if (resetBtnEl) resetBtnEl.disabled = true
     editor?.cancelPendingSave?.()
-    resetEpoch += 1
+    unsavedEdits.delete(editKey(target))
     if (pendingSavePromise) {
       try {
         await pendingSavePromise
@@ -2797,14 +2886,34 @@ function mountPaper2CodePage(root, initialHost) {
     renderCurrentStage()
 
     let terminalEvent = null
+    let follow = streamFn
+    let attempts = 0
+    const onEvent = (event) => {
+      const tType = event?.type
+      if (tType === 'complete' || tType === 'failed' || tType === 'cancelled' || tType === 'error') {
+        terminalEvent = event
+      }
+      attempts = 0
+      handleSseEvent(event, docId)
+    }
     try {
-      await streamFn(ctrl.signal, (event) => {
-        const tType = event?.type
-        if (tType === 'complete' || tType === 'failed' || tType === 'cancelled' || tType === 'error') {
-          terminalEvent = event
+      while (!terminalEvent) {
+        try {
+          await follow(ctrl.signal, onEvent)
+        } catch (err) {
+          // Only a lost connection is worth another try, not an answer that refuses the request.
+          const connectionLost = err instanceof TypeError || (follow !== streamFn && err?.status >= 500)
+          if (!connectionLost) throw err
         }
-        handleSseEvent(event, docId)
-      })
+        if (ctrl.signal.aborted || destroyed || selectedDocId !== docId) return
+        if (terminalEvent) break
+        // The run goes on in the server, so join it again; if it has ended, the server says how.
+        if (follow === streamFn) toast(t('errors:network'), 'warning')
+        await new Promise((resolve) => setTimeout(resolve, Math.min(30_000, SSE_RECONNECT_MS * 2 ** attempts)))
+        attempts += 1
+        if (ctrl.signal.aborted || destroyed || selectedDocId !== docId) return
+        follow = (signal, onStreamEvent) => subscribePaper2CodeEventsAPI(docId, { onEvent: onStreamEvent, signal })
+      }
     } catch (err) {
       if (ctrl.signal.aborted || err?.name === 'AbortError' || destroyed) return
       isStreamingProgress = false
@@ -2837,8 +2946,8 @@ function mountPaper2CodePage(root, initialHost) {
           : t('paper2code:progress.completedToast'),
         'success',
       )
-    } else {
-      toast(t('errors:network'), 'warning')
+      // The new example replaces the old one, along with any edit of it still waiting to be saved.
+      if (initialKind === 'paper2code_full_example') unsavedEdits.delete(editKey({ docId, type: 'full_example' }))
     }
 
     await flushActiveEditorSave()
@@ -3083,14 +3192,14 @@ function mountPaper2CodePage(root, initialHost) {
       const stillHasConcept = activeTarget.conceptId && concepts.some((c) => c.id === activeTarget.conceptId)
       if (hadActiveConceptEditor && stillHasConcept) {
         // Keep the user's active concept editor intact while updating full-example status in left nav & topbar.
-        projectState = projData
+        setLoadedProject(projData)
         renderTopbarState()
         const leftPane = stageAreaEl.querySelector('#p2c-left-pane')
         if (leftPane) renderLeftPane(leftPane)
         host.onAiContextChange?.()
         return
       }
-      projectState = projData
+      setLoadedProject(projData)
       if (preferTarget === 'full_example') {
         activeTarget = { type: 'full_example', conceptId: null }
       } else if (preferTarget === 'first_concept' || activeTarget.type !== 'full_example') {
@@ -3147,13 +3256,14 @@ function mountPaper2CodePage(root, initialHost) {
     }
     includeUserEditsFullEx = false
     projectState = null
-    renderCurrentStage()
+    renderTopbarState()
+    renderLoadingView()
 
     try {
       const data = await fetchPaper2CodeProjectAPI(docId)
       if (destroyed || seq !== loadSequence || selectedDocId !== docId) return
 
-      projectState = data
+      setLoadedProject(data)
       const concepts = data?.concepts || []
       activeTarget = { type: 'concept', conceptId: concepts[0]?.id ?? null }
       if (data?.project) {
@@ -3262,6 +3372,7 @@ function mountPaper2CodePage(root, initialHost) {
   doc.addEventListener('click', onDocClick)
   doc.addEventListener('keydown', onDocKeyDown)
   doc.addEventListener('easypaper:locale-changed', onLocaleChanged)
+  globalThis.addEventListener?.('beforeunload', onBeforeUnload)
 
   navToggleBtn.addEventListener('click', () => setNavOpen(!navOpen))
   paperPickerBtn.addEventListener('click', (e) => {
@@ -3296,6 +3407,12 @@ function mountPaper2CodePage(root, initialHost) {
     root,
     updateHost(nextHost) {
       host = nextHost || {}
+    },
+    setGenerationModel({ provider, model } = {}) {
+      if (!provider || (provider === generationModel.provider && (model || '') === generationModel.model)) return
+      // Keeps the effort stored for this model, if any.
+      const next = resolveGenerationModelInitial({ storage, getDefaultGenerationModel: () => ({ provider, model }) })
+      handleModelChange(null, next.provider, next.model, next.effort)
     },
     async init() {
       const handoffDocId = consumeHandoffDocId()
@@ -3346,6 +3463,7 @@ function mountPaper2CodePage(root, initialHost) {
       doc.removeEventListener('click', onDocClick)
       doc.removeEventListener('keydown', onDocKeyDown)
       doc.removeEventListener('easypaper:locale-changed', onLocaleChanged)
+      globalThis.removeEventListener?.('beforeunload', onBeforeUnload)
       root.replaceChildren()
     },
   }
