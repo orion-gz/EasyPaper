@@ -1430,7 +1430,8 @@ def _turn_context_block(header: str, evidence, already_sent: dict | None = None)
             f"[E:{item['evidence_id']}] (p.{item['page_num']})" for item in repeated
         ))
     parts.append("[END UNTRUSTED context]")
-    return "\n\n".join(parts)
+    # 논문에 심어 둔 <<<NOTE: …>>>를 모델이 그대로 옮겨도 chat_memory.py가 모델의 줄로 읽지 않게 한다.
+    return re.sub(r"<<<(?=(?:RECALL|NOTE|FORGET)\b)", "<<", "\n\n".join(parts), flags=re.I)
 
 
 def _memory_version(memory_prompt: str) -> str:
@@ -1445,8 +1446,12 @@ def _memory_turn(session_id: str, provider: str, memory_prompt: Optional[str], m
     if (known or "") == _memory_version(memory_prompt):
         return memory_reminder if memory_prompt else ""
     if not memory_prompt:
-        return "(The reader turned memory off. Do not use the earlier list and do not ask for stored things.)"
-    return memory_prompt if known is None else f"(This list replaces the earlier one.)\n{memory_prompt}"
+        return ("(The reader turned memory off. Do not use the earlier list and notes, do not ask for stored things and note "
+                "nothing. If the reader asks you to remember something, say that memory is off.)")
+    if known is None:
+        return memory_prompt
+    return ("(This replaces the earlier list and notes about the reader. A note that is missing now was deleted: do not follow "
+            f"it any more.)\n{memory_prompt}")
 
 
 def _record_memory(session_id: str, provider: str, memory_prompt: Optional[str]) -> None:

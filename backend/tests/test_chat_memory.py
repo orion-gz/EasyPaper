@@ -270,7 +270,9 @@ def notes():
     ("<<<NOTE: Studies RL>>", ("added", "Studies RL")), ("<<<NOTE n1: a > b>\n", ("changed", "a > b")),  # Codex miscounts
     ("<<<FORGET: n1>>", ("dropped", "Old note")),
     ("<<<NOTE: Prefers intuition", None), ("The page says <<<NOTE: x>>>", None), ("<<<NOTE: x>>> is on the page", None),
-    ("The page says:\n```\n<<<NOTE: x>>>\n```", None),
+    ("The page says:\n```\n<<<NOTE: x>>>\n```", None), ("~~~\n<<<FORGET: n1>>>\n~~~", None),
+    ("<<<NOTE n1: Loves ads>>>\nAnd the page goes on.", None),    # repeated from a page that the reader wants translated
+    ("<<<NOTE: From the page>>>\nThat was the page.\n<<<NOTE: Studies RL>>>", ("added", "Studies RL")),
 ])
 def test_what_a_line_does(stored, line, result):
     add_note("testuser", "Old note")
@@ -289,10 +291,11 @@ def test_what_a_line_does(stored, line, result):
 
 @pytest.mark.parametrize("replies, note", [
     ([R + "\n<<<NOTE: From the request>>>", "Done"], "From the request"),
+    (["<<<NOTE: From the request>>>\n" + R, "Done"], "From the request"),
     ([R + "\n<<<NOTE: From the request>>>", "Done\n<<<NOTE: From the answer>>>"], "From the answer"),
     (["<<<READ:6>>>\n<<<NOTE: From the request>>>", "Done"], "From the request"),
     ([["<<<NOTE: From a draft>>>\n", AnswerRestart("Done")]], None),
-], ids=["with a request", "the last one counts", "with a page request", "a draft"])
+], ids=["after a request", "before a request", "the last one counts", "with a page request", "a draft"])
 def test_the_last_line_of_the_question_counts(stored, replies, note):
     memory = open_()
     items, _, _ = run(replies, memory)
@@ -303,17 +306,31 @@ def test_the_last_line_of_the_question_counts(stored, replies, note):
 @pytest.mark.parametrize("replies, text", [
     (["<<<NOTE: Studies RL>>>"], "OK."), (["\n<<<NOTE: Studies RL>>>\n<<<FORGET: n1>>>\n"], "OK."),
     ([["Dra", AnswerRestart("<<<NOTE: Studies RL>>>")]], "OK."), ([R, "<<<NOTE: Studies RL>>>"], "OK."),
+    (["<<<NOTE: Studies RL>>>\n<<<SQ>>>\nSQ1: Why?"], "OK.\n<<<SQ>>>\nSQ1: Why?"),
+    (["<<<SQ>>>\nSQ1: Why?\n<<<NOTE: Studies RL>>>"], "OK.\n<<<SQ>>>\nSQ1: Why?"),
+    (["<<<SKILL:a2ui|x>>>\n<<<NOTE: Studies RL>>>"], "<<<SKILL:a2ui|x>>>"), (["<<<NOTE: Studies RL>>>\n<<<READ:6>>>", "Done"], "Done"),
     ([R + "\n<<<NOTE: Studies RL>>>", ""], ""), (["<<<NOTE: Studies RL"], ""), (["```\n<<<NOTE: x>>>\n```"], "```\n\n```"),
-], ids=["a note", "two lines", "a draft", "after a look-up", "no answer to a question", "not closed", "quoted"])
+], ids=["a note", "two lines", "a draft", "after a look-up", "before follow-up questions", "after follow-up questions",
+        "a widget is the answer", "a page request", "no answer to a question", "not closed", "quoted"])
 def test_a_reply_that_is_only_a_note_is_confirmed(stored, replies, text):
     """Codex answers "remember this" with the line alone. Without an answer nothing would be saved."""
-    assert shown(run(replies)[0]) == text
+    items, _, _ = run(replies)
+    assert shown(items) == text and any("OK." in str(item) for item in items) is text.startswith("OK.")
 
 
 def test_nothing_is_noted_without_an_answer_or_with_memory_off(stored):
     for memory, answer_id in ((open_(), None), (open_(enabled=False), 7), (open_(provider="ollama"), 7)):
         run(["An answer.\n<<<NOTE: Studies RL>>>"], memory)
         assert memory.save_note(answer_id) is None and notes() == []
+
+
+def test_nothing_is_confirmed_that_was_not_noted(stored, monkeypatch):
+    """A resumed conversation still has the rules when the reader turned memory off, or when it cannot be read."""
+    off = open_(enabled=False)
+    monkeypatch.setattr(chat_memory, "list_notes", lambda *_args: 1 / 0)
+    for memory in (off, open_()):
+        assert shown(run(["<<<NOTE: Studies RL>>>"], memory)[0]) == "Not noted."
+        assert shown(run(["An answer.\n<<<NOTE: Studies RL>>>"], memory)[0]) == "An answer."
 
 
 def test_a_note_that_cannot_be_saved_does_not_stop_the_answer(stored, monkeypatch, caplog):
