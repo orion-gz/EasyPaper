@@ -11,7 +11,7 @@ import { copyActionIconHtml, copyTextWithFeedback } from '../citationCopy.js'
 import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from '../a2ui/a2uiRenderer.js'
 import { getModeSetting } from '../modeSettings.js'
 import { chatErrorCard } from './errorCard.js'
-import { createPanelState } from './panelState.js'
+import { createPanelState, createPanelVisibilityController } from './panelState.js'
 import {
   attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
   formatUserChatHtml, parseQuotedTextChatPayload, renderMemorySources, renderVerificationBadge,
@@ -158,6 +158,17 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     root.querySelector('.ai-panel-heading').append(root.querySelector('.ai-panel-target'))
     inline.append(root)
   } else document.body.append(root)
+  const visibility = createPanelVisibilityController({
+    root,
+    inline: Boolean(inline),
+    onOpenStateChange(isOpen) {
+      if (!inline) {
+        if (isOpen) placeBelowTopbar()
+        document.body.classList.toggle('ai-panel-open', isOpen)
+      }
+      toggleButton.setAttribute('aria-expanded', String(isOpen))
+    },
+  })
   const $ = selector => root.querySelector(selector)
   const listEl = $(`#${idp}-list`)
   const listToggle = $(`#${idp}-list-toggle`)
@@ -209,7 +220,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     commandList.setAttribute('aria-label', t('chat:composer.skillList'))
     labelExpand()
     renderHeader()
-    if (!root.hidden) renderThread()
+    if (visibility.isOpen()) renderThread()
     else renderChips()
   }
 
@@ -246,7 +257,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     applyWidth()
     try { localStorage.setItem(WIDTH_KEY, String(width)) } catch { /* convenience */ }
   })
-  window.addEventListener('resize', () => { if (!root.hidden) placeBelowTopbar() })
+  window.addEventListener('resize', () => { if (visibility.isOpen()) placeBelowTopbar() })
 
   // ── Header and list ──
   const currentRow = () => listRows.find(row => row.id === state.get().conversationId)
@@ -424,9 +435,9 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
 
   async function showCurrent() {
     renderHeader()
-    if (!state.get().target && !root.hidden) setListOpen(true)
+    if (!state.get().target && visibility.isOpen()) setListOpen(true)
     const view = state.current()
-    if (view.target && !view.conversationId && !root.hidden && !checked.has(view)) entering.set(view, enterRecent(view))
+    if (view.target && !view.conversationId && visibility.isOpen() && !checked.has(view)) entering.set(view, enterRecent(view))
     if (view.target) {
       const record = recordOf(view)
       if (!record.loaded && !record.loading) record.loading = loadRecord(view.conversationId, record)
@@ -1147,15 +1158,10 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   })
 
   // ── Open / close / focus ──
-  function setOpen(open) {
-    if (inline) open = true
-    else {
-      if (open) placeBelowTopbar()
-      document.body.classList.toggle('ai-panel-open', open)
-    }
-    root.hidden = !open
-    toggleButton.setAttribute('aria-expanded', String(open))
-    if (open) {
+  function setOpen(open, opts) {
+    const effectiveOpen = inline ? true : Boolean(open)
+    visibility.setOpen(effectiveOpen, opts)
+    if (effectiveOpen) {
       if (!state.get().target) setListOpen(true)
       else if (!listEl.hidden) void refreshList()
       void showCurrent()
@@ -1169,7 +1175,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (on === suspended) return
     suspended = on
     toggleButton.hidden = on
-    if (on) { reopen = !root.hidden; setOpen(false) } else if (reopen) setOpen(true)
+    if (on) { reopen = visibility.isOpen(); setOpen(false, { immediate: true }) } else if (reopen) setOpen(true)
   }
 
   const targetOfTab = tab => {
@@ -1186,7 +1192,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     focusedKey = keyOf(target)
     activeSkills.clear()
     state.focus(target)
-    if (!root.hidden) {
+    if (visibility.isOpen()) {
       if (!target) setListOpen(true)
       else if (!listEl.hidden) void refreshList()
       void showCurrent()
@@ -1231,12 +1237,12 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     draft: () => input.value,
     /** Pages call this when their selection or viewport changes the context the chips show. */
     contextChanged() {
-      if (root.hidden) return  // opening renders both
+      if (!visibility.isOpen()) return  // opening renders both
       renderHeader()
       renderChips()
     },
     close() { setOpen(false) },
-    toggle() { if (!suspended) setOpen(root.hidden) },
+    toggle() { if (!suspended) setOpen(!visibility.isOpen()) },
     /** Logout: stop answers and drop every cached thread so the next account sees nothing. */
     reset() {
       for (const record of records.values()) record.pending?.stop?.()
@@ -1247,7 +1253,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       input.value = ''
       autosize()
       // The inline panel is always open; reopening would fetch the list with the session gone.
-      if (!inline) setOpen(false)
+      if (!inline) setOpen(false, { immediate: true })
       reopen = false
       renderThread()
     },
@@ -1310,7 +1316,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const record = detail.from !== api && records.get(detail.id)
     if (!record || record.pending) return
     record.loaded = false
-    if (isShown(record) && !root.hidden) void showCurrent()
+    if (isShown(record) && visibility.isOpen()) void showCurrent()
   })
   applyLabels()
   void loadFeatureNamespaces('chat').then(applyLabels)

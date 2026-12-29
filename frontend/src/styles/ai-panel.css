@@ -18,6 +18,14 @@
   z-index: 60;
 }
 .ai-panel[hidden] { display: none; }
+.ai-panel:not([hidden]):not(.ai-panel--inline) {
+  animation: ui-slide-in-right var(--dur-smooth, 260ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.ai-panel.is-closing:not(.ai-panel--inline) {
+  animation: ui-slide-out-right 180ms var(--ease-in-quick, cubic-bezier(0.4, 0, 1, 1)) forwards;
+  pointer-events: none;
+  box-shadow: var(--shadow-floating);
+}
 /* Inside a page (AI Chats): fills its host instead of docking to the window. */
 .ai-panel.ai-panel--inline { position: static; width: auto; max-width: none; height: 100%; min-height: 0; border-left: 0; box-shadow: none; z-index: auto; }
 /* A whole page is too wide to read across: messages and composer share one centered column. */
@@ -67,6 +75,9 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 .ai-panel:not(.has-target) .chat-message-navigation,
 .ai-panel:not(.has-target) .ai-panel-composer { display: none; }
 .ai-panel-list[hidden] { display: none; }
+.ai-panel-list:not([hidden]) {
+  animation: ui-panel-reveal-subtle var(--dur-normal, 220ms) var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
 .ai-panel-list-scope { display: flex; gap: 4px; margin-bottom: 6px; }
 .ai-panel-list-scope button {
   border: 1px solid var(--border); background: transparent; color: var(--text-secondary);
@@ -188,6 +199,9 @@ body.ai-panel-resizing iframe { pointer-events: none; }
   border: 1px solid var(--menu-border); border-radius: var(--menu-radius); box-shadow: var(--menu-shadow);
 }
 .ai-panel-commands[hidden] { display: none; }
+.ai-panel-commands:not([hidden]) {
+  animation: ui-popover-in-up 190ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
 .ai-panel-command {
   display: flex; align-items: baseline; gap: 12px; padding: 7px var(--menu-item-pad-x); border-radius: var(--radius-sm);
   font-size: 12px; line-height: 1.45; color: var(--text-secondary); cursor: pointer;
@@ -207,3 +221,14 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 .ai-panel .msg-action-btn:disabled { cursor: default; opacity: 0.7; }
 .ai-panel-ask-selection { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 4px; }
 .ai-panel-ask-selection[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-panel:not([hidden]):not(.ai-panel--inline),
+  .ai-panel-list:not([hidden]),
+  .ai-panel-commands:not([hidden]) {
+    animation: ui-fade-reduced 110ms ease-out;
+  }
+  .ai-panel.is-closing:not(.ai-panel--inline) {
+    animation: none;
+  }
+}
