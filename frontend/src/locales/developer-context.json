@@ -3065,9 +3065,6 @@
   "common:legacy.ui.0838": {
     "description": "Legacy user-interface text localized by exact DOM text matching."
   },
-  "common:legacy.ui.0839": {
-    "description": "Legacy user-interface text localized by exact DOM text matching."
-  },
   "common:legacy.ui.0840": {
     "description": "Legacy user-interface text localized by exact DOM text matching."
   },
@@ -7881,6 +7878,27 @@
   "settings:shortcutLibraryUndo": {
     "description": "Action label for undoing the last library operation."
   },
+  "settings:shortcutLibraryParent": {
+    "description": "Shortcut reference: go to the parent folder in the library."
+  },
+  "settings:shortcutLibraryFocus": {
+    "description": "Shortcut reference: move the focus between library items with the arrow keys."
+  },
+  "settings:shortcutLibraryOpen": {
+    "description": "Shortcut reference: open the focused library folder or document."
+  },
+  "settings:shortcutLibraryInfo": {
+    "description": "Shortcut reference: show the info of the focused folder or document."
+  },
+  "settings:shortcutLibraryPreview": {
+    "description": "Shortcut reference: open the quick preview of the focused document."
+  },
+  "settings:shortcutLibraryNewFolder": {
+    "description": "Shortcut reference: create a folder in the library."
+  },
+  "settings:shortcutLibrarySelectAll": {
+    "description": "Shortcut reference: select every document on screen."
+  },
   "settings:shortcutMemoBlock": {
     "description": "Action label for strikethrough and code block memo formatting."
   },
@@ -11372,6 +11390,21 @@
   },
   "library:folder.subfolderCount_other": {
     "description": "Plural subfolder count badge on a library folder row."
+  },
+  "library:folder.infoLocation": {
+    "description": "Label of the parent folders in the folder info dialog."
+  },
+  "library:folder.infoContents": {
+    "description": "Label of the document and subfolder counts in the folder info dialog."
+  },
+  "library:folder.infoCreated": {
+    "description": "Label of the creation date in the folder info dialog."
+  },
+  "library:folder.infoModified": {
+    "description": "Label of the last change date in the folder info dialog."
+  },
+  "library:folder.keyHint": {
+    "description": "Tooltip of a folder card. The parameters are key names such as F2, Alt+Enter and Delete."
   },
   "library:search.noResults": {
     "description": "Empty state heading when a library search query returns no matches."
