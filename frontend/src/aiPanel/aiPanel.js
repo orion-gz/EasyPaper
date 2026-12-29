@@ -7,6 +7,7 @@ import { deleteConversationAPI, fetchSkillsAPI, getConversationMessagesAPI, list
 import { applyKatexToElement } from '../textFormat.js'
 import { mountChatQuestionNav } from '../chatQuestionNav.js'
 import { chatMessageText } from '../chatCodeBlocks.js'
+import { copyActionIconHtml, copyTextWithFeedback } from '../citationCopy.js'
 import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from '../a2ui/a2uiRenderer.js'
 import { getModeSetting } from '../modeSettings.js'
 import { chatErrorCard } from './errorCard.js'
@@ -440,34 +441,26 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     if (text != null) node.textContent = text
     return node
   }
-  function actionButton(name, label, onClick) {
+  function actionButton(name, label, onClick, { copyFeedback = false } = {}) {
     const button = element('button', 'msg-action-btn')
     button.type = 'button'
     button.title = label
-    button.innerHTML = icon(name, 12)
-    button.append(label)
-    button.addEventListener('click', onClick)
+    button.innerHTML = copyFeedback ? copyActionIconHtml(name, 12) : icon(name, 12)
+    const span = element('span')
+    if (copyFeedback) span.dataset.copyLabel = ''
+    span.textContent = label
+    button.append(span)
+    button.addEventListener('click', () => onClick(button))
     return button
   }
 
-  async function copyText(text) {
-    try {
-      if (navigator.clipboard) await navigator.clipboard.writeText(text)
-      else {
-        // Plain-HTTP installs have no async clipboard.
-        const area = element('textarea')
-        area.value = text
-        area.style.position = 'fixed'
-        document.body.append(area)
-        area.select()
-        const copied = document.execCommand('copy')
-        area.remove()
-        if (!copied) throw new Error('copy')
-      }
-      toast(t('chat:panel.copied'), 'success')
-    } catch {
-      toast(t('chat:panel.copyFailed'), 'error')
-    }
+  async function copyText(text, button = null) {
+    await copyTextWithFeedback(text, {
+      button,
+      copiedLabel: t('chat:code.copied'),
+      onCopied: () => toast(t('chat:panel.copied'), 'success'),
+      onError: () => toast(t('chat:panel.copyFailed'), 'error'),
+    })
   }
 
   function messageElement(target, record, message, index) {
@@ -479,7 +472,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     applyLanguageAttributes(bubble, null, { autoDir: true })
     const actions = element('div', 'message-actions')
     node.append(bubble)
-    actions.append(actionButton('clipboard', t('chat:panel.copy'), () => copyText(chatMessageText(bubble))))
+    actions.append(actionButton('clipboard', t('chat:panel.copy'), button => copyText(chatMessageText(bubble), button), { copyFeedback: true }))
     if (message.role === 'user') {
       bubble.innerHTML = formatUserChatHtml(message.content, { imageSrc: adapter.imageSrc?.(target) })
       node.append(actions)

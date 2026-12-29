@@ -1,5 +1,5 @@
 // Why an answer failed: the cause, what to do about it, when a limit lifts, and the provider's own words.
-import { copyTextWithFeedback } from '../citationCopy.js'
+import { copyActionIconHtml, copyTextWithFeedback } from '../citationCopy.js'
 import { applyLanguageAttributes, formatDate, formatRelativeTime, t } from '../i18n.js'
 import { icon } from '../icons.js'
 
@@ -74,9 +74,12 @@ export function chatErrorCard(error, { onRetry = null } = {}) {
   }
   if (info.command) {
     const copy = Object.assign(make('button', 'chat-error-command'), { type: 'button' })
+    const copyWrap = make('span', 'chat-error-command-copy')
+    copyWrap.innerHTML = copyActionIconHtml('copy', 13)
     const label = make('span', '', t('chat:panel.copy'))
     label.dataset.copyLabel = ''
-    copy.append(make('code', '', info.command), label)
+    copyWrap.append(label)
+    copy.append(make('code', '', info.command), copyWrap)
     copy.addEventListener('click', () => copyTextWithFeedback(info.command, { button: copy, copiedLabel: t('chat:code.copied') }))
     card.append(copy)
   }

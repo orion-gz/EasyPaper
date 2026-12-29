@@ -3,7 +3,7 @@
 
 import '../styles/writing.css'
 import { streamEvents } from '../api.js'
-import { copyTextWithFeedback, formatCiteCommand, triggerBlobDownload } from '../citationCopy.js'
+import { copyActionIconHtml, copyTextWithFeedback, formatCiteCommand, triggerBlobDownload } from '../citationCopy.js'
 import { getLocale, t } from '../i18n.js'
 import { icon } from '../icons.js'
 import { fetchLibrary } from '../library.js'
@@ -124,7 +124,7 @@ function evidenceCard(item, result, running) {
     </div>
     <div class="wr-item-actions">
       ${sourceButton(item.doc_id, result?.page || item.passages[0]?.page)}
-      <button type="button" class="wr-link" data-action="cite" data-key="${escapeHtml(item.citekey)}"><span data-copy-label>${escapeHtml(t('library:citation.copyCite'))}</span></button>
+      <button type="button" class="wr-link" data-action="cite" data-key="${escapeHtml(item.citekey)}">${copyActionIconHtml('copy', 12)}<span data-copy-label>${escapeHtml(t('library:citation.copyCite'))}</span></button>
     </div>
   </li>`
 }
@@ -188,8 +188,8 @@ function draftResults(run) {
       : `<p class="wr-reason">${escapeHtml(t('writing:draft.noEvidence'))}</p>`
   const unused = run.running ? [] : Object.values(run.papers).filter(paper => !run.cited.includes(paper.doc_id))
   return `<div class="wr-draft-bar">
-      <button type="button" class="btn btn-secondary" data-action="copy-draft" data-format="latex"><span data-copy-label>${escapeHtml(t('writing:draft.copyLatex'))}</span></button>
-      <button type="button" class="btn btn-secondary" data-action="copy-draft" data-format="markdown"><span data-copy-label>${escapeHtml(t('writing:draft.copyMarkdown'))}</span></button>
+      <button type="button" class="btn btn-secondary" data-action="copy-draft" data-format="latex">${copyActionIconHtml('copy', 13)}<span data-copy-label>${escapeHtml(t('writing:draft.copyLatex'))}</span></button>
+      <button type="button" class="btn btn-secondary" data-action="copy-draft" data-format="markdown">${copyActionIconHtml('copy', 13)}<span data-copy-label>${escapeHtml(t('writing:draft.copyMarkdown'))}</span></button>
       <button type="button" class="btn btn-secondary" data-action="bib"${run.bibtex ? '' : ' disabled'}>${escapeHtml(t('library:citation.downloadBib'))}</button>
       <button type="button" class="btn btn-secondary" data-action="verify-draft"${run.running ? ' disabled' : ''}>${escapeHtml(t('writing:draft.verify'))}</button>
     </div>

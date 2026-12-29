@@ -7978,12 +7978,69 @@ body .citation-tooltip :is(.citation-tooltip-result, .citation-tooltip-scholar-r
   color: var(--success);
 }
 .citation-tooltip-actions .is-copied [data-copy-label] { animation: citationCopiedLabel 0.24s cubic-bezier(0.16, 1, 0.3, 1); }
+/* Shared copy button feedback: morph original icon into a green check mark and back. */
+.copy-action-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+.copy-action-icon > svg {
+  transition: opacity 0.18s ease, transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.copy-action-icon > .copy-action-check {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  opacity: 0;
+  transform: scale(0.4) rotate(-20deg);
+}
+.is-copied .copy-action-icon > svg:not(.copy-action-check) {
+  opacity: 0;
+  transform: scale(0.4);
+}
+.is-copied:not(:disabled) .copy-action-icon > .copy-action-check {
+  opacity: 1;
+  transform: none;
+  color: var(--success);
+}
+.is-copied [data-copy-label] {
+  animation: citationCopiedLabel 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.related-reference-copy-bibtex-btn,
+.related-reference-copy-cite-btn,
+.wr-link[data-action="cite"],
+.wr-draft-bar button[data-action="copy-draft"],
+.lab-cli-prompt ~ .btn.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.chat-error-command-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.chat-code-copy.is-copied,
+.p2c-tool-btn.is-copied,
+.lib-select-action-btn.is-copied,
+.doc-card-kebab-item.is-copied,
+.related-reference-copy-bibtex-btn.is-copied,
+.related-reference-copy-cite-btn.is-copied,
+.lab-guide-copy.is-copied {
+  border-color: var(--success);
+  color: var(--success);
+}
 @keyframes citationCopiedLabel {
   from { opacity: 0; transform: translateY(5px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .citation-tooltip-actions .citation-tooltip-action-btn svg:not(.spin) { transition: none; }
-  .citation-tooltip-actions .is-copied [data-copy-label] { animation: none; }
+  .citation-tooltip-actions .citation-tooltip-action-btn svg:not(.spin),
+  .copy-action-icon > svg { transition: none; }
+  .citation-tooltip-actions .is-copied [data-copy-label],
+  .is-copied [data-copy-label] { animation: none; }
 }
 .citation-tooltip-analysis:not(:empty) {
   margin-bottom: 6px;
@@ -11889,7 +11946,7 @@ summary.outline-tree-line { cursor: pointer; }
 
 /* Keep code actions intact even with long language names and narrow panels. */
 .chat-code-header > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-code-copy { flex: 0 0 auto; white-space: nowrap; }
+.chat-code-copy { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; white-space: nowrap; transition: border-color 0.15s ease, color 0.15s ease; }
 .chat-message .message-bubble :is(th, td) { min-width: 8ch; overflow-wrap: normal; word-break: normal; }
 
 .reader-chat-scope {

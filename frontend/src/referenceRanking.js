@@ -1,6 +1,7 @@
 import { extractCitationTitle } from './citationSearch.js'
 import { setStatusState } from './statusState.js'
 import { applyLanguageAttributes } from './i18n.js'
+import { copyActionIconHtml } from './citationCopy.js'
 import { icon } from './icons.js'
 
 // The ranking of the open paper's references. The sidebar, the highlighted citations and the citation
@@ -354,14 +355,22 @@ export function renderRelatedReferences(container, state, {
     Object.assign(scholar, { href: scholarUrl(text), target: '_blank', rel: 'noopener' })
     row.append(scholar)
     if (onCopyBibtex) {
-      const bibBtn = node('button', 'related-reference-copy-bibtex-btn', t('viewer:citation.copyBibtex'))
+      const bibBtn = node('button', 'related-reference-copy-bibtex-btn')
       bibBtn.type = 'button'
+      bibBtn.innerHTML = copyActionIconHtml('copy', 12)
+      const bibLabel = node('span', '', t('viewer:citation.copyBibtex'))
+      bibLabel.dataset.copyLabel = ''
+      bibBtn.append(bibLabel)
       bibBtn.addEventListener('click', () => onCopyBibtex(key, text, item, bibBtn))
       row.append(bibBtn)
     }
     if (onCopyCite) {
-      const citeBtn = node('button', 'related-reference-copy-cite-btn', t('viewer:citation.copyCite'))
+      const citeBtn = node('button', 'related-reference-copy-cite-btn')
       citeBtn.type = 'button'
+      citeBtn.innerHTML = copyActionIconHtml('code', 12)
+      const citeLabel = node('span', '', t('viewer:citation.copyCite'))
+      citeLabel.dataset.copyLabel = ''
+      citeBtn.append(citeLabel)
       citeBtn.addEventListener('click', () => onCopyCite(key, text, item, citeBtn))
       row.append(citeBtn)
     }

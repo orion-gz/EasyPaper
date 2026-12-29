@@ -1,3 +1,4 @@
+import { copyActionIconHtml } from './citationCopy.js'
 import { t } from './i18n.js'
 import { icon } from './icons.js'
 let activeMenu
@@ -15,15 +16,16 @@ export function enhanceLibraryRow(row, actions = {}) {
     edit.append(label); menu.prepend(edit)
   }
   const insertBeforeNode = menu.querySelector('.doc-card-delete-btn') || null
-  const addMenuAction = (className, iconName, labelText, handler) => {
+  const addMenuAction = (className, iconName, labelText, handler, { copyFeedback = false } = {}) => {
     if (typeof handler !== 'function' || menu.querySelector(`.${className}`)) return
     const button = document.createElement('button')
     button.type = 'button'
     button.className = `doc-card-kebab-item ${className}`
     button.setAttribute('role', 'menuitem')
     button.tabIndex = -1
-    button.innerHTML = icon(iconName, 13, 'aria-hidden="true"')
+    button.innerHTML = copyFeedback ? copyActionIconHtml(iconName, 13) : icon(iconName, 13, 'aria-hidden="true"')
     const span = document.createElement('span')
+    if (copyFeedback) span.dataset.copyLabel = ''
     span.textContent = labelText
     button.append(span)
     button.addEventListener('click', event => {
@@ -32,8 +34,8 @@ export function enhanceLibraryRow(row, actions = {}) {
     })
     menu.insertBefore(button, insertBeforeNode)
   }
-  addMenuAction('doc-card-copy-bibtex-btn', 'copy', t('library:citation.copyBibtex'), actions.onCopyBibtex)
-  addMenuAction('doc-card-copy-cite-btn', 'code', t('library:citation.copyCite'), actions.onCopyCite)
+  addMenuAction('doc-card-copy-bibtex-btn', 'copy', t('library:citation.copyBibtex'), actions.onCopyBibtex, { copyFeedback: true })
+  addMenuAction('doc-card-copy-cite-btn', 'code', t('library:citation.copyCite'), actions.onCopyCite, { copyFeedback: true })
   addMenuAction('doc-card-export-obsidian-btn', 'fileText', t('library:obsidian.exportSingleMenu'), actions.onExportObsidian)
   menu.classList.add('library-row-action-menu')
   menu.id = `library-row-menu-${++sequence}`
