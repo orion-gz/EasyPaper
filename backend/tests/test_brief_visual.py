@@ -61,6 +61,40 @@ def test_instruction_carries_the_html_rules_of_the_chat_and_the_language():
     assert "ArchitectureDiagram" not in text and "{{" not in text
 
 
+def test_instruction_carries_thesis_first_design_principles_and_viz_helpers():
+    text = brief_visual.build_instruction("ko")
+    assert "THESIS-FIRST VISUAL DESIGN PRINCIPLES" in text
+    assert "window.easypaper.viz.setupCanvas" in text
+    assert "window.easypaper.viz.animateSvgFlow" in text
+    assert "window.easypaper.viz.theme()" in text
+    assert "Prefer HTML boxes laid out with CSS grid or flex" not in text
+    assert "Animate with CSS only" not in text
+
+
+def test_thesis_first_canvas_visual_with_static_framing_validates_cleanly():
+    thesis_visual = '''<visual title="EEGNet: Temporal + Spatial Collapse" height="380">
+<div class="ep-stack">
+  <div class="ep-card"><p>Prior 2D CNNs overfit small EEG datasets; depthwise spatial filtering cuts parameters 85x.</p>
+  <button type="button" class="ep-cite" data-ep-page="3">p. 3</button></div>
+  <div class="ep-stage"><canvas id="cv" style="width:100%;height:200px"></canvas></div>
+  <div class="ep-card">$$\\text{Params} = F_1 \\cdot K + F_1 \\cdot D \\cdot C$$</div>
+</div>
+<script>
+const c = window.easypaper.viz.setupCanvas(document.getElementById('cv'));
+c.startLoop((ctx, { width, height, theme }) => {
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = theme.accent;
+  ctx.fillRect(10, 10, width - 20, height - 20);
+});
+</script>
+</visual>'''
+    surface = brief_visual.validate_visual(thesis_visual, "doc", 12)
+    root = brief_visual._root(surface)
+    assert root["type"] == "SandboxVisual"
+    assert "<canvas" in root["html"]
+    assert "setupCanvas" in root["js"]
+
+
 # ── validation ────────────────────────────────────────────────────────────
 
 def test_a_good_picture_becomes_a_sandbox_surface_without_the_caption_of_the_model():

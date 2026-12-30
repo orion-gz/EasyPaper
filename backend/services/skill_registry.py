@@ -498,18 +498,21 @@ def render_a2ui_skill_prompt(
     if ephemeral and allow_sandbox_visual:
         if surface_kind == "compare":
             html_hint = (
-                "For multi-paper comparison, build a clean editorial side-by-side matrix, tradeoff visual, or interactive chart "
-                "using `.ep-card` / `.ep-grid` / inline SVG, and include `data-ep-doc` + `data-ep-page` on `.ep-cite` buttons."
+                "For multi-paper comparison, design a thesis-first side-by-side interactive visual contrasting the papers' mechanisms, "
+                "assumptions, or trade-offs on `<canvas>` (`window.easypaper.viz.setupCanvas` + `theme()`) or inline `<svg>` (`animateSvgFlow`) "
+                "driven by a shared control, and include `data-ep-doc` + `data-ep-page` on `.ep-cite` buttons."
             )
         elif surface_kind == "graph":
             html_hint = (
-                "For research-graph synthesis, build a clean lineage timeline, relationship map SVG, or comparative synthesis visual "
-                "using `.ep-card` / inline SVG, and include `data-ep-doc` + `data-ep-page` on `.ep-cite` buttons."
+                "For research-graph synthesis, design a thesis-first interactive lineage, causal evolution, or comparative visual "
+                "using `<canvas>` (`window.easypaper.viz.setupCanvas` + `theme()`) or inline `<svg>` (`animateSvgFlow`), "
+                "and include `data-ep-doc` + `data-ep-page` on `.ep-cite` buttons."
             )
         elif document_mode == "general":
             html_hint = (
-                f"For general document ({document_type}), build a clear structured visual (flowchart SVG, timeline, option comparison, "
-                "or interactive step/checklist view) with `.ep-cite` page-jump buttons."
+                f"For general document ({document_type}), design a thesis-first interactive visual (animated process flow, scenario calculator, "
+                "timeline, or option comparison using `<canvas>` `window.easypaper.viz.setupCanvas` + `theme()` or inline `<svg>` `animateSvgFlow`) "
+                "with `.ep-cite` page-jump buttons."
             )
         else:
             html_hint = (
@@ -531,7 +534,7 @@ Optional interactive visualization widget (use ONLY when a custom plot or live s
 - SandboxVisual(title="...", html=\"\"\"...\"\"\", css=\"\"\"...\"\"\", js=\"\"\"...\"\"\", height=300, fallbackText="...")
   * Must be 100% self-contained (NO external URLs, NO CDN scripts, NO fetch/network calls, NO location/navigation).
   * Use EasyPaper CSS variables: var(--ep-bg), var(--ep-surface), var(--ep-text), var(--ep-text-secondary), var(--ep-border), var(--ep-accent), var(--ep-on-accent).
-  * You may call window.easypaper.emitAction({scope:"local", name:"jump_page", page_num:5}) or window.easypaper.resize()."""
+  * You may use `window.easypaper.viz.setupCanvas`, `animateSvgFlow`, `theme()`, `window.easypaper.emitAction({scope:"local", name:"jump_page", page_num:5})`, or `window.easypaper.resize()`."""
 
     if ephemeral:
         mode_directive = (

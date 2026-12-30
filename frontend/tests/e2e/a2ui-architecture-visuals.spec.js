@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mockBaseRoutes, gotoApp, SAMPLE_PDF_A } from './helpers.js'
+import { activeReader, mockBaseRoutes, gotoApp, multipagePdf, SAMPLE_PDF_A } from './helpers.js'
 
 const docA = {
   id: 'a2ui-doc-a', filename: 'paper-a.pdf', total_pages: 4,
@@ -208,4 +208,119 @@ test('SandboxVisual built-in window.easypaper.viz setupCanvas, theme, and animat
   await frame.locator('#freq').dispatchEvent('input')
   await expect(frame.locator('#stage-readout')).toHaveText('18 Hz')
   await expect(wrap.locator('.a2ui-sandbox-error')).toHaveClass(/hidden/)
+})
+
+test('Brief modal renders thesis-first SandboxVisual with setupCanvas, theme(), animateSvgFlow, and working page jump', async ({ page }) => {
+  const briefDoc = {
+    ...docA,
+    id: 'brief_thesis_doc',
+    total_pages: 4,
+    metadata: { title: 'EEGNet Paper', primer_shown: true },
+  }
+  const briefText = {
+    schema_version: 3,
+    headline: 'EEGNet briefing summary',
+    sections: [{ id: 'research_question', title: 'Question', kind: 'prose', content: 'How EEGNet compacts BCI decoding.' }],
+  }
+  const briefVisualPayload = {
+    status: 'ready',
+    visual: {
+      version: '1.0',
+      surfaceId: 'brief-visual-brief_thesis_doc',
+      rootId: 'root',
+      dataModel: {},
+      components: [{
+        id: 'root',
+        type: 'SandboxVisual',
+        title: 'EEGNet: Temporal + Spatial Filter',
+        height: 360,
+        html: `
+          <div class="ep-stack">
+            <div class="ep-row" style="justify-content:space-between">
+              <span id="brief-hz" class="ep-badge ep-badge--accent">10 Hz</span>
+              <button type="button" class="ep-cite" data-ep-page="3">p. 3</button>
+            </div>
+            <div class="ep-card ep-slider-row">
+              <label for="bf">Bandpass</label>
+              <input id="bf" type="range" min="4" max="24" value="10">
+              <span id="bf-v" class="ep-slider-val">10</span>
+            </div>
+            <div class="ep-stage"><canvas id="brief-cv" style="width:100%;height:180px"></canvas></div>
+            <div class="ep-stage" style="padding:6px">
+              <svg id="brief-svg" viewBox="0 0 220 36" style="width:100%;height:auto;display:block">
+                <path data-ep-flow d="M 10 18 Q 110 2, 210 18" fill="none" stroke="var(--ep-accent)" stroke-width="2"/>
+              </svg>
+            </div>
+          </div>`,
+        css: '',
+        js: `
+          const sl = document.getElementById('bf');
+          const hz = document.getElementById('brief-hz');
+          const val = document.getElementById('bf-v');
+          const cv = window.easypaper.viz.setupCanvas(document.getElementById('brief-cv'));
+          sl.addEventListener('input', () => {
+            hz.textContent = sl.value + ' Hz';
+            val.textContent = sl.value;
+          });
+          cv.startLoop((ctx, { width, height, t, theme }) => {
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = theme.accent;
+            ctx.fillRect(14, 14, Math.max(40, width - 28), 18);
+            ctx.strokeStyle = theme.success;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            const f = Number(sl.value);
+            for (let x = 14; x < width - 14; x += 3) {
+              const y = height * 0.62 + Math.sin((x / 36) * (f / 4) + t * 2.5) * 28;
+              x === 14 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+          });
+          window.easypaper.viz.animateSvgFlow(document.getElementById('brief-svg'), { speed: 0.4 });
+        `,
+      }],
+    },
+  }
+
+  await mockBaseRoutes(page, { documents: [briefDoc] })
+  await page.route('**/api/library/*/pdf', route => route.fulfill({ contentType: 'application/pdf', body: multipagePdf(4) }))
+  await page.route('**/api/library/*/primer?*', route => route.fulfill({ json: briefText }))
+  await page.route('**/api/library/*/brief-visual**', route => route.fulfill({ json: briefVisualPayload }))
+  await page.addInitScript(() => {
+    localStorage.setItem('easypaper_onboarding_seen', '1')
+    localStorage.setItem('easypaper_onboarding_version', '1')
+  })
+
+  await page.goto(`/index.html#viewer?id=${briefDoc.id}`)
+  const reader = activeReader(page)
+  await reader.locator('#viewer-screen:not(.document-workspace-loading) #viewer-primer-btn').click({ timeout: 20_000 })
+  await expect(reader.locator('#primer-body')).toContainText('EEGNet briefing summary')
+
+  const wrap = reader.locator('.brief-visual .a2ui-sandbox-wrap')
+  await expect(wrap).toBeVisible()
+  await expect(wrap.locator('.a2ui-sandbox-error')).toHaveClass(/hidden/)
+
+  const frame = reader.locator('.brief-visual iframe.a2ui-sandbox-frame').contentFrame()
+  const canvas = frame.locator('#brief-cv')
+  await expect(canvas).toBeVisible()
+  await page.waitForTimeout(250)
+
+  const nonEmptyPixels = await canvas.evaluate((el) => {
+    const ctx = el.getContext('2d')
+    const data = ctx.getImageData(0, 0, el.width, el.height).data
+    let count = 0
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) count++
+    return count
+  })
+  expect(nonEmptyPixels).toBeGreaterThan(1500)
+  await expect(frame.locator('#brief-svg .ep-flow-dot')).toHaveCount(1)
+
+  await frame.locator('#bf').fill('16')
+  await frame.locator('#bf').dispatchEvent('input')
+  await expect(frame.locator('#brief-hz')).toHaveText('16 Hz')
+
+  // Clicking p. 3 closes Brief modal and jumps viewer to page 3
+  await frame.getByRole('button', { name: 'p. 3' }).click()
+  await expect(reader.locator('#primer-modal')).toBeHidden()
+  await expect(reader.locator('#page-input')).toHaveValue('3')
 })
