@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { computeArchitectureLayout } from '../src/a2ui/architectureLayout.js'
+import { computeArchitectureLayout, computeArchitectureSubgraph } from '../src/a2ui/architectureLayout.js'
 
 test('computeArchitectureLayout arranges DAG nodes into layers and routes skip connections', () => {
   const nodes = [
@@ -215,4 +215,49 @@ test('visualTextUnits weights CJK glyphs wider than ASCII', async () => {
   )
   assert.equal('マルチヘッドアテンション'.length, 'MultiHeadAtt'.length)
   assert.ok(cjkLr.nodes[0].width > asciiLr.nodes[0].width)
+})
+
+test('computeArchitectureLayout exposes topological layers, port anchors, and edge label pill widths', () => {
+  const nodes = [
+    { id: 'v', label: 'V', kind: 'input' },
+    { id: 'k', label: 'K', kind: 'input' },
+    { id: 'attn', label: 'Attention', kind: 'attention' },
+    { id: 'out', label: 'Out', kind: 'output' },
+  ]
+  const edges = [
+    { from: 'v', to: 'attn', label: 'Value' },
+    { from: 'k', to: 'attn', label: 'Key' },
+    { from: 'attn', to: 'out' },
+  ]
+  const layout = computeArchitectureLayout(nodes, edges, 'BT')
+  assert.deepEqual(layout.layers, [['v', 'k'], ['attn'], ['out']])
+  for (const edge of layout.edges) {
+    assert.ok(Number.isFinite(edge.startPoint?.x) && Number.isFinite(edge.startPoint?.y))
+    assert.ok(Number.isFinite(edge.endPoint?.x) && Number.isFinite(edge.endPoint?.y))
+  }
+  assert.ok(layout.edges[0].labelWidth > 20)
+  assert.equal(layout.edges[2].labelWidth, 0)
+})
+
+test('computeArchitectureSubgraph traces upstream and downstream paths through focus node without following unrelated bypass edges', () => {
+  const edges = [
+    { from: 'inp', to: 'attn' },
+    { from: 'attn', to: 'ffn' },
+    { from: 'inp', to: 'ffn', style: 'dashed' },
+    { from: 'ffn', to: 'out' },
+  ]
+  const sub = computeArchitectureSubgraph(edges, 'attn')
+  assert.deepEqual([...sub.upstreamIds], ['inp'])
+  assert.deepEqual([...sub.downstreamIds].sort(), ['ffn', 'out'])
+  assert.equal(sub.nodeIds.has('attn'), true)
+  // Includes inp->attn (0), attn->ffn (1), ffn->out (3), but excludes bypass inp->ffn (2)
+  assert.deepEqual([...sub.edgeIndices].sort((a, b) => a - b), [0, 1, 3])
+
+  // Handles cycles safely without hanging
+  const cyclic = computeArchitectureSubgraph([
+    { from: 'a', to: 'b' },
+    { from: 'b', to: 'a' },
+  ], 'a')
+  assert.deepEqual([...cyclic.nodeIds].sort(), ['a', 'b'])
+  assert.deepEqual([...cyclic.edgeIndices].sort((a, b) => a - b), [0, 1])
 })

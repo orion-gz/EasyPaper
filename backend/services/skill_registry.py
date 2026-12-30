@@ -513,9 +513,9 @@ def render_a2ui_skill_prompt(
             )
         else:
             html_hint = (
-                f"For research document ({document_type}), prefer crisp inline SVG architecture diagrams, interactive parameter/equation "
-                "explorers (with `<input type=\"range\">` updating SVG curves), algorithm steppers, attention heatmaps, or metric breakdowns "
-                "using EasyPaper `--ep-*` tokens and `.ep-cite` page-jump buttons."
+                f"For research document ({document_type}), build concrete node-and-edge visualizations with live 2D/3D animation: "
+                "use `window.easypaper.viz.create3DStage` for rotatable 3D tensor/layer architectures driven by interactive parameter sliders and Play/Pause forward-pass stepping, "
+                "or `window.easypaper.viz.animateSvgFlow` for animated 2D SVG graphs, attention arcs, and equation explorers — never plain vertical card stacks — with EasyPaper `--ep-*` tokens and `.ep-cite` page-jump buttons."
             )
         html_template = _load_builtin_html_visual_body()
         rendered_html = (

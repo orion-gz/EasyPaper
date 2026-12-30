@@ -41,8 +41,8 @@ _EPHEMERAL_A2UI_CLOSING_DIRECTIVE = (
 )
 
 _EPHEMERAL_HTML_CLOSING_DIRECTIVE = (
-    'Output ONLY ONE block: either `<a2ui>...</a2ui>` (preferred for `ArchitectureDiagram` model diagrams, tables, or quizzes) '
-    'or a self-contained `<visual title="...">...</visual>` HTML/SVG block (preferred for bespoke visual explainers, token arcs, geometry, memory tiling, or live simulators; `$$...$$`/`$...$` KaTeX supported). '
+    'Output ONLY ONE block: either `<a2ui>...</a2ui>` (preferred for standard `ArchitectureDiagram` node-edge model diagrams with animated flow/3D view, tables, or quizzes) '
+    'or a self-contained `<visual title="...">...</visual>` HTML/SVG/3D-Canvas block (preferred for interactive architectures with live parameter sliders using `window.easypaper.viz.create3DStage`, token arcs, geometry, memory tiling, or live simulators; `$$...$$`/`$...$` KaTeX supported; NEVER render model architectures as flat stacked card lists). '
     "If [User Question] asks for a format by name, that decides: HTML or sandbox means `<visual>`, A2UI means `<a2ui>`. "
     "Do not repeat the Markdown explanation or output <<<SQ>>>. "
     "Write all visual titles, labels, captions, and text in the language of [Assistant Answer] / [User Question]."

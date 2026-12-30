@@ -28,22 +28,22 @@ Syntax rules (compact Line DSL; put `root` first so it streams top-down):
 
 Examples:
 
-1. Architecture diagram (bottom-to-top ML block with 2.5D stacked parallel layer, span, and dashed residual edge):
+1. Architecture diagram (bottom-to-top ML block with typed nodes, tensor shapes, 2.5D stacked parallel layer, span, details, and dashed residual edge):
 <a2ui>
 root = ArchitectureDiagram(
   title="Transformer Encoder Block",
   direction="BT",
   nodes=[
-    {id: "inp", label: "Token Embeddings", shape: "[B, L, d]", kind: "input", page_num: 3},
-    {id: "mha", label: "Multi-Head Attention", shape: "[B, L, d]", kind: "attention", badge: "Causal", stack: "h", span: true, page_num: 4},
-    {id: "ffn", label: "Position-wise FFN", shape: "[B, L, 4d]", kind: "module", page_num: 5},
-    {id: "out", label: "Block Output", shape: "[B, L, d]", kind: "output", page_num: 5}
+    {id: "inp", label: "Token Embeddings", shape: "[B, L, d]", kind: "input", detail: "Token + positional embeddings entering the block.", page_num: 3},
+    {id: "mha", label: "Multi-Head Attention", shape: "[B, h, L, d_k]", kind: "attention", badge: "Causal", stack: "h", span: true, detail: "Computes parallel scaled dot-product attention across h heads.", page_num: 4},
+    {id: "ffn", label: "Position-wise FFN", shape: "[B, L, 4d]", kind: "module", detail: "Two linear projections with non-linear activation.", page_num: 5},
+    {id: "out", label: "Block Output", shape: "[B, L, d]", kind: "output", detail: "Normalized contextual representations for the next layer.", page_num: 5}
   ],
   edges=[
     {from: "inp", to: "mha", label: "Q, K, V"},
-    {from: "mha", to: "ffn", label: "Norm"},
+    {from: "mha", to: "ffn", label: "Add & Norm"},
     {from: "inp", to: "ffn", label: "+ Residual", style: "dashed"},
-    {from: "ffn", to: "out"}
+    {from: "ffn", to: "out", label: "Add & Norm"}
   ]
 )
 </a2ui>

@@ -10323,6 +10323,18 @@
   "chat:a2ui.archHint": {
     "description": "Helper hint below an ArchitectureDiagram instructing users to select a block to inspect details."
   },
+  "chat:a2ui.archPlay": {
+    "description": "Toolbar button label on an ArchitectureDiagram to play the animated forward-pass signal flow step by step."
+  },
+  "chat:a2ui.archPause": {
+    "description": "Toolbar button label on an ArchitectureDiagram to pause the animated forward-pass playback."
+  },
+  "chat:a2ui.archView2d": {
+    "description": "Compact segmented toggle label switching an ArchitectureDiagram to flat 2D graph view."
+  },
+  "chat:a2ui.archView3d": {
+    "description": "Compact segmented toggle label switching an ArchitectureDiagram to interactive 3D isometric depth view."
+  },
   "chat:a2ui.archAskDeepDive": {
     "description": "Button label inside an ArchitectureDiagram node inspector to ask the AI for a deeper explanation of that module."
   },

@@ -472,7 +472,12 @@
 .a2ui-sort-header[data-sort-dir="asc"]::after { content: '↑'; font-size: 10px; opacity: 0.8; }
 .a2ui-sort-header[data-sort-dir="desc"]::after { content: '↓'; font-size: 10px; opacity: 0.8; }
 
-/* ── ArchitectureDiagram (declarative layered SVG model diagram) ───── */
+/* ── ArchitectureDiagram (interactive 2D/3D animated SVG graph) ────── */
+@keyframes a2ui-arch-dash-flow {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
 .a2ui-arch {
   border: 1px solid var(--a2ui-border);
   border-radius: 8px;
@@ -481,8 +486,19 @@
   min-width: 0;
 }
 .a2ui-arch-head {
-  padding: 10px 13px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 13px 8px;
   border-bottom: 1px solid var(--a2ui-border-subtle);
+}
+.a2ui-arch-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
 }
 .a2ui-arch-title {
   margin: 0;
@@ -490,12 +506,121 @@
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--text-primary, var(--chat-text));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.a2ui-arch-step-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--a2ui-accent) 36%, var(--a2ui-border));
+  background: color-mix(in srgb, var(--a2ui-accent) 12%, transparent);
+  color: var(--a2ui-accent);
+  white-space: nowrap;
+}
+.a2ui-arch-step-badge.hidden { display: none; }
+.a2ui-arch-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.a2ui-arch-ctrl-btn {
+  border: 1px solid var(--a2ui-border);
+  background: transparent;
+  color: var(--text-secondary, var(--chat-text));
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.45;
+  cursor: pointer;
+  transition: background-color 0.14s var(--a2ui-ease), color 0.14s var(--a2ui-ease), border-color 0.14s var(--a2ui-ease);
+}
+.a2ui-arch-ctrl-btn:hover {
+  background: var(--a2ui-hover);
+  color: var(--text-primary, var(--chat-text));
+}
+.a2ui-arch-ctrl-btn.is-active {
+  border-color: color-mix(in srgb, var(--a2ui-accent) 52%, var(--a2ui-border));
+  background: color-mix(in srgb, var(--a2ui-accent) 13%, transparent);
+  color: var(--a2ui-accent);
+}
+.a2ui-arch-step-btn,
+.a2ui-arch-zoom-btn {
+  min-width: 22px;
+  padding: 2px 5px;
+  text-align: center;
+}
+.a2ui-arch-zoom-readout {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  min-width: 34px;
+  text-align: center;
+}
+.a2ui-arch-segmented {
+  display: inline-flex;
+  border: 1px solid var(--a2ui-border);
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--a2ui-well);
+}
+.a2ui-arch-seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  cursor: pointer;
+  transition: background-color 0.14s var(--a2ui-ease), color 0.14s var(--a2ui-ease);
+}
+.a2ui-arch-seg-btn + .a2ui-arch-seg-btn {
+  border-left: 1px solid var(--a2ui-border-subtle);
+}
+.a2ui-arch-seg-btn.is-active {
+  background: var(--a2ui-accent);
+  color: var(--on-accent, #ffffff);
 }
 .a2ui-arch-canvas {
   display: block;
-  overflow-x: auto;
-  padding: 10px 8px 8px;
-  background: color-mix(in srgb, var(--chat-bg, transparent) 55%, var(--a2ui-surface));
+  overflow: auto;
+  padding: 14px 12px 12px;
+  perspective: 960px;
+  background-color: color-mix(in srgb, var(--chat-bg, transparent) 58%, var(--a2ui-surface));
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--chat-text, #94a3b8) 14%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 16px 16px;
+}
+.a2ui-arch.is-3d .a2ui-arch-canvas {
+  cursor: grab;
+  padding: 24px 18px 22px;
+}
+.a2ui-arch.is-3d .a2ui-arch-canvas.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+.a2ui-arch-stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transform-origin: center center;
+  transform: scale(var(--arch-zoom, 1));
+  transition: transform 0.34s var(--a2ui-ease);
+}
+.a2ui-arch.is-3d .a2ui-arch-stage {
+  transform: scale(var(--arch-zoom, 1)) rotateX(var(--arch-rx, 24deg)) rotateZ(var(--arch-rz, -7deg));
+  filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.22));
+}
+.a2ui-arch.is-3d .a2ui-arch-canvas.is-dragging .a2ui-arch-stage {
+  transition: none;
 }
 .a2ui-arch-svg {
   display: block;
@@ -507,10 +632,19 @@
 .a2ui-arch-arrow-fill { fill: var(--text-muted, #64748b); }
 .a2ui-arch-arrow-skip-fill { fill: var(--a2ui-accent); }
 .a2ui-arch-arrow-stack-fill { fill: color-mix(in srgb, var(--text-muted, #64748b) 48%, transparent); }
+.a2ui-arch-arrow-active-fill { fill: var(--a2ui-accent); }
+
+.a2ui-arch-edge-group {
+  transition: opacity 0.2s var(--a2ui-ease);
+}
+.a2ui-arch-edge-group.is-dimmed {
+  opacity: 0.24;
+}
 .a2ui-arch-edge {
   fill: none;
   stroke: color-mix(in srgb, var(--text-muted, #64748b) 78%, transparent);
-  stroke-width: 1.4;
+  stroke-width: 1.5;
+  transition: stroke 0.18s var(--a2ui-ease), stroke-width 0.18s var(--a2ui-ease);
 }
 .a2ui-arch-edge--stack-1 {
   stroke: color-mix(in srgb, var(--text-muted, #64748b) 46%, transparent);
@@ -521,25 +655,136 @@
   stroke-width: 1.1;
 }
 .a2ui-arch-edge.is-skip {
-  stroke: color-mix(in srgb, var(--a2ui-accent) 78%, transparent);
-  stroke-dasharray: 4 3;
+  stroke: color-mix(in srgb, var(--a2ui-accent) 76%, transparent);
+  stroke-dasharray: 5 3.5;
+}
+.a2ui-arch-edge-flow {
+  fill: none;
+  stroke: color-mix(in srgb, var(--a2ui-accent) 52%, transparent);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 8;
+  pointer-events: none;
+  animation: a2ui-arch-dash-flow 1.4s linear infinite;
+}
+.a2ui-arch-edge-flow.is-skip {
+  stroke: color-mix(in srgb, var(--a2ui-series-info) 65%, var(--a2ui-accent));
+  animation-duration: 1.1s;
+}
+.a2ui-arch-edge-group.is-edge-connected .a2ui-arch-edge,
+.a2ui-arch-edge-group.is-edge-active .a2ui-arch-edge {
+  stroke: var(--a2ui-accent);
+  stroke-width: 2.1;
+}
+.a2ui-arch-edge-group.is-edge-connected .a2ui-arch-edge-flow,
+.a2ui-arch-edge-group.is-edge-active .a2ui-arch-edge-flow {
+  stroke: var(--a2ui-accent);
+  stroke-width: 2.2;
+  animation-duration: 0.72s;
+}
+.a2ui-arch-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  cursor: pointer;
+}
+.a2ui-arch-edge-label-bg {
+  fill: var(--a2ui-surface);
+  stroke: var(--a2ui-border-subtle);
+  stroke-width: 0.9;
+}
+.a2ui-arch-edge-label-bg.is-skip {
+  stroke: color-mix(in srgb, var(--a2ui-accent) 42%, var(--a2ui-border));
 }
 .a2ui-arch-edge-label {
-  font-size: 10px;
+  font-size: 9.8px;
   font-family: var(--font-sans, system-ui, sans-serif);
   fill: var(--text-secondary, #94a3b8);
 }
-.a2ui-arch-edge-label.is-skip { fill: var(--a2ui-accent); font-weight: 500; }
+.a2ui-arch-edge-label.is-skip { fill: var(--a2ui-accent); font-weight: 550; }
+
+.a2ui-arch-port {
+  fill: var(--a2ui-surface);
+  stroke: color-mix(in srgb, var(--text-muted, #64748b) 88%, transparent);
+  stroke-width: 1.3;
+  pointer-events: none;
+}
+.a2ui-arch-port.is-skip {
+  stroke: var(--a2ui-accent);
+}
+.a2ui-arch-pulse {
+  fill: var(--a2ui-accent);
+  opacity: 0.85;
+  pointer-events: none;
+  transition: opacity 0.18s ease, r 0.18s ease;
+}
+.a2ui-arch-pulse.is-skip {
+  fill: var(--a2ui-series-info);
+}
+.a2ui-arch-pulse.is-active {
+  fill: var(--a2ui-accent);
+  opacity: 1;
+}
+.a2ui-arch-pulse.is-dimmed {
+  opacity: 0.12;
+}
 
 .a2ui-arch-node {
   cursor: pointer;
   outline: none;
+  transition: opacity 0.2s var(--a2ui-ease);
+}
+.a2ui-arch-node.is-dimmed {
+  opacity: 0.34;
+}
+.a2ui-arch-node-depth {
+  fill: color-mix(in srgb, var(--chat-text, #0f172a) 18%, transparent);
+  stroke: color-mix(in srgb, var(--a2ui-accent) 24%, var(--a2ui-border));
+  stroke-width: 1;
+  opacity: 0;
+  transition: opacity 0.28s var(--a2ui-ease);
+}
+.a2ui-arch.is-3d .a2ui-arch-node-depth {
+  opacity: 1;
 }
 .a2ui-arch-node-rect {
   fill: color-mix(in srgb, var(--chat-text, #94a3b8) 4%, var(--a2ui-surface));
   stroke: color-mix(in srgb, var(--chat-text, #94a3b8) 28%, var(--a2ui-border));
-  stroke-width: 1.3;
-  transition: stroke 0.15s var(--a2ui-ease), fill 0.15s var(--a2ui-ease);
+  stroke-width: 1.35;
+  transition: stroke 0.15s var(--a2ui-ease), fill 0.15s var(--a2ui-ease), filter 0.18s var(--a2ui-ease);
+}
+.a2ui-arch-node-icon-bg {
+  fill: color-mix(in srgb, var(--chat-text, #94a3b8) 8%, transparent);
+  stroke: var(--a2ui-border-subtle);
+  stroke-width: 0.8;
+}
+.a2ui-arch-node-icon {
+  color: var(--text-secondary, var(--chat-text));
+}
+.a2ui-arch-node--attention .a2ui-arch-node-icon-bg {
+  fill: color-mix(in srgb, var(--a2ui-accent) 16%, transparent);
+  stroke: color-mix(in srgb, var(--a2ui-accent) 36%, transparent);
+}
+.a2ui-arch-node--attention .a2ui-arch-node-icon { color: var(--a2ui-accent); }
+.a2ui-arch-node--data .a2ui-arch-node-icon-bg {
+  fill: color-mix(in srgb, var(--a2ui-series-info) 16%, transparent);
+  stroke: color-mix(in srgb, var(--a2ui-series-info) 36%, transparent);
+}
+.a2ui-arch-node--data .a2ui-arch-node-icon { color: var(--a2ui-series-info); }
+.a2ui-arch-node--loss .a2ui-arch-node-icon-bg {
+  fill: color-mix(in srgb, var(--a2ui-series-warning) 16%, transparent);
+  stroke: color-mix(in srgb, var(--a2ui-series-warning) 36%, transparent);
+}
+.a2ui-arch-node--loss .a2ui-arch-node-icon { color: var(--a2ui-series-warning); }
+.a2ui-arch-node--output .a2ui-arch-node-icon-bg {
+  fill: color-mix(in srgb, var(--a2ui-series-success) 15%, transparent);
+  stroke: color-mix(in srgb, var(--a2ui-series-success) 34%, transparent);
+}
+.a2ui-arch-node--output .a2ui-arch-node-icon { color: var(--a2ui-series-success); }
+
+.a2ui-arch-node-shape-bg {
+  fill: color-mix(in srgb, var(--chat-text, #94a3b8) 7%, var(--a2ui-surface));
+  stroke: var(--a2ui-border-subtle);
+  stroke-width: 0.75;
 }
 .a2ui-arch-node-stack {
   fill: var(--a2ui-surface);
@@ -610,22 +855,29 @@
 .a2ui-arch-node:hover .a2ui-arch-node-rect,
 .a2ui-arch-node:focus-visible .a2ui-arch-node-rect {
   stroke: var(--a2ui-accent);
-  stroke-width: 1.5;
+  stroke-width: 1.65;
 }
 .a2ui-arch-node:hover .a2ui-arch-node-stack--1,
 .a2ui-arch-node:focus-visible .a2ui-arch-node-stack--1,
-.a2ui-arch-node.is-selected .a2ui-arch-node-stack--1 {
+.a2ui-arch-node.is-selected .a2ui-arch-node-stack--1,
+.a2ui-arch-node.is-active-step .a2ui-arch-node-stack--1 {
   stroke: color-mix(in srgb, var(--a2ui-accent) 56%, var(--a2ui-border));
 }
 .a2ui-arch-node:hover .a2ui-arch-node-stack--2,
 .a2ui-arch-node:focus-visible .a2ui-arch-node-stack--2,
-.a2ui-arch-node.is-selected .a2ui-arch-node-stack--2 {
+.a2ui-arch-node.is-selected .a2ui-arch-node-stack--2,
+.a2ui-arch-node.is-active-step .a2ui-arch-node-stack--2 {
   stroke: color-mix(in srgb, var(--a2ui-accent) 32%, var(--a2ui-border));
 }
-.a2ui-arch-node.is-selected .a2ui-arch-node-rect {
+.a2ui-arch-node.is-selected .a2ui-arch-node-rect,
+.a2ui-arch-node.is-active-step .a2ui-arch-node-rect {
   stroke: var(--a2ui-accent);
-  stroke-width: 1.8;
-  fill: color-mix(in srgb, var(--a2ui-accent) 13%, var(--a2ui-surface));
+  stroke-width: 2;
+  fill: color-mix(in srgb, var(--a2ui-accent) 15%, var(--a2ui-surface));
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--a2ui-accent) 35%, transparent));
+}
+.a2ui-arch-node.is-visited-step .a2ui-arch-node-rect {
+  stroke: color-mix(in srgb, var(--a2ui-accent) 48%, var(--a2ui-border));
 }
 .a2ui-arch-stack-brace {
   fill: none;
@@ -643,11 +895,13 @@
   transition: fill 0.15s var(--a2ui-ease);
 }
 .a2ui-arch-node:hover .a2ui-arch-stack-brace,
-.a2ui-arch-node.is-selected .a2ui-arch-stack-brace {
+.a2ui-arch-node.is-selected .a2ui-arch-stack-brace,
+.a2ui-arch-node.is-active-step .a2ui-arch-stack-brace {
   stroke: var(--a2ui-accent);
 }
 .a2ui-arch-node:hover .a2ui-arch-stack-label,
-.a2ui-arch-node.is-selected .a2ui-arch-stack-label {
+.a2ui-arch-node.is-selected .a2ui-arch-stack-label,
+.a2ui-arch-node.is-active-step .a2ui-arch-stack-label {
   fill: var(--a2ui-accent);
 }
 .a2ui-arch-node-label {
@@ -657,7 +911,7 @@
   font-family: var(--font-sans, system-ui, sans-serif);
 }
 .a2ui-arch-node-shape {
-  font-size: 10px;
+  font-size: 9.8px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-variant-numeric: tabular-nums;
   fill: var(--text-secondary, var(--text-muted));
@@ -672,6 +926,53 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   fill: var(--text-secondary, var(--chat-text));
+}
+
+/* Expanded viewport lightbox for ArchitectureDiagram */
+.a2ui-arch-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-modal, 1000) + 20);
+  padding: clamp(14px, 3vh, 28px) clamp(12px, 3vw, 32px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--overlay-backdrop, rgba(10, 11, 15, 0.64));
+  backdrop-filter: blur(4px);
+}
+.a2ui-arch--modal {
+  width: min(1160px, 94vw);
+  height: min(860px, 90vh);
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--modal-radius, 12px);
+  border: 1px solid var(--border-strong, var(--border, rgba(148, 163, 184, 0.28)));
+  box-shadow: var(--modal-shadow, 0 24px 60px rgba(0, 0, 0, 0.42));
+  --a2ui-border: color-mix(in srgb, var(--chat-border, var(--border, #64748b)) 88%, transparent);
+  --a2ui-border-subtle: color-mix(in srgb, var(--chat-border, var(--border, #64748b)) 58%, transparent);
+  --a2ui-surface: var(--bg-surface, #15171a);
+  --a2ui-well: color-mix(in srgb, var(--text-primary, #94a3b8) 5%, transparent);
+  --a2ui-hover: var(--bg-hover, color-mix(in srgb, var(--text-primary, #94a3b8) 8%, transparent));
+  --a2ui-accent: var(--control-accent, var(--accent, #2563eb));
+  --a2ui-series-info: var(--info, #0ea5e9);
+  --a2ui-series-success: var(--success, #16a34a);
+  --a2ui-series-warning: var(--warning, #d97706);
+  --a2ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.a2ui-arch--modal .a2ui-arch-canvas {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 28px 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .a2ui-arch-edge-flow { animation: none; }
+  .a2ui-arch-pulse { display: none; }
+  .a2ui-arch-stage { transition: none; }
 }
 
 .a2ui-arch-inspector {

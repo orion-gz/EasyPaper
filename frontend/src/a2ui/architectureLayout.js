@@ -148,13 +148,74 @@ function buildConnectorPath(sx, sy, tx, ty, isVert, straightFan = false) {
   return `M ${sx} ${sy} C ${midX} ${sy}, ${midX} ${ty}, ${tx} ${ty}`
 }
 
+export function computeArchitectureSubgraph(edges = [], focusNodeId) {
+  const nodeIds = new Set()
+  const upstreamIds = new Set()
+  const downstreamIds = new Set()
+  const edgeIndices = new Set()
+  if (!focusNodeId || !Array.isArray(edges)) {
+    return { nodeIds, upstreamIds, downstreamIds, edgeIndices }
+  }
+  nodeIds.add(focusNodeId)
+
+  const incoming = new Map()
+  const outgoing = new Map()
+  edges.forEach((edge, idx) => {
+    if (!edge || !edge.from || !edge.to) return
+    if (!outgoing.has(edge.from)) outgoing.set(edge.from, [])
+    outgoing.get(edge.from).push({ nodeId: edge.to, idx })
+    if (!incoming.has(edge.to)) incoming.set(edge.to, [])
+    incoming.get(edge.to).push({ nodeId: edge.from, idx })
+  })
+
+  // Backward BFS for upstream predecessors
+  const upQueue = [focusNodeId]
+  const upVisited = new Set([focusNodeId])
+  while (upQueue.length) {
+    const cur = upQueue.shift()
+    for (const { nodeId, idx } of incoming.get(cur) || []) {
+      edgeIndices.add(idx)
+      if (!upVisited.has(nodeId)) {
+        upVisited.add(nodeId)
+        upstreamIds.add(nodeId)
+        nodeIds.add(nodeId)
+        upQueue.push(nodeId)
+      }
+    }
+  }
+
+  // Forward BFS for downstream successors
+  const downQueue = [focusNodeId]
+  const downVisited = new Set([focusNodeId])
+  while (downQueue.length) {
+    const cur = downQueue.shift()
+    for (const { nodeId, idx } of outgoing.get(cur) || []) {
+      edgeIndices.add(idx)
+      if (!downVisited.has(nodeId)) {
+        downVisited.add(nodeId)
+        downstreamIds.add(nodeId)
+        nodeIds.add(nodeId)
+        downQueue.push(nodeId)
+      }
+    }
+  }
+
+  return { nodeIds, upstreamIds, downstreamIds, edgeIndices }
+}
+
+function estimateEdgeLabelWidth(label) {
+  const s = String(label || '').trim()
+  if (!s) return 0
+  return Math.max(24, Math.ceil(Math.min(20, visualTextUnits(s)) * 6.0 + 12))
+}
+
 export function computeArchitectureLayout(rawNodes = [], rawEdges = [], direction = 'TB') {
   const rawDir = String(direction || 'TB').toUpperCase()
   const dir = rawDir === 'LR' ? 'LR' : (rawDir === 'BT' ? 'BT' : 'TB')
   const isVert = dir === 'TB' || dir === 'BT'
   const nodes = Array.isArray(rawNodes) ? rawNodes.filter(n => n && n.id) : []
   if (!nodes.length) {
-    return { direction: dir, width: 320, height: 120, nodes: [], edges: [] }
+    return { direction: dir, width: 320, height: 120, nodes: [], edges: [], layers: [] }
   }
 
   const enrichedNodes = nodes.map(n => ({ ...n, ...normalizeNodeStack(n, dir) }))
@@ -461,7 +522,18 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
         const pathD = `M ${sx} ${sy} C ${ctrlX} ${sy}, ${ctrlX} ${ty}, ${tx + 3} ${ty}`
         const labelX = ctrlX + 6
         const labelY = (sy + ty) / 2 + 3
-        return { ...e, isSkip, pathD, ghostEdges: [], labelX, labelY, labelAnchor: 'start' }
+        return {
+          ...e,
+          isSkip,
+          pathD,
+          ghostEdges: [],
+          startPoint: { x: sx, y: sy },
+          endPoint: { x: tx, y: ty },
+          labelX,
+          labelY,
+          labelAnchor: 'start',
+          labelWidth: estimateEdgeLabelWidth(e.label),
+        }
       }
 
       let sx = src.x + src.width / 2
@@ -529,9 +601,12 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
         isSkip: false,
         pathD,
         ghostEdges,
+        startPoint: { x: sx, y: sy },
+        endPoint: { x: tx, y: ty },
         labelX: (sx + tx) / 2 + labelOffset,
         labelY: midY + 3,
         labelAnchor: 'start',
+        labelWidth: estimateEdgeLabelWidth(e.label),
       }
     }
 
@@ -545,7 +620,18 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
       const ty = dst.y + dst.height
       const ctrlY = maxBottomY + laneOffset
       const pathD = `M ${sx} ${sy} C ${sx} ${ctrlY}, ${tx} ${ctrlY}, ${tx} ${ty + 3}`
-      return { ...e, isSkip, pathD, ghostEdges: [], labelX: (sx + tx) / 2, labelY: ctrlY - 4, labelAnchor: 'middle' }
+      return {
+        ...e,
+        isSkip,
+        pathD,
+        ghostEdges: [],
+        startPoint: { x: sx, y: sy },
+        endPoint: { x: tx, y: ty },
+        labelX: (sx + tx) / 2,
+        labelY: ctrlY - 4,
+        labelAnchor: 'middle',
+        labelWidth: estimateEdgeLabelWidth(e.label),
+      }
     }
 
     let sy = src.y + src.height / 2
@@ -587,9 +673,12 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
       isSkip: false,
       pathD,
       ghostEdges,
+      startPoint: { x: sx, y: sy },
+      endPoint: { x: tx, y: ty },
       labelX: midX,
       labelY: (sy + ty) / 2 - (src.isStacked || dst.isStacked ? 16 : 6),
       labelAnchor: 'middle',
+      labelWidth: estimateEdgeLabelWidth(e.label),
     }
   })
 
@@ -599,5 +688,6 @@ export function computeArchitectureLayout(rawNodes = [], rawEdges = [], directio
     height: Math.ceil(totalHeight),
     nodes: positionedNodes,
     edges: positionedEdges,
+    layers: layers.map(layerNodes => layerNodes.map(n => n.id)),
   }
 }

@@ -16,7 +16,11 @@ import {
   normalizePointer,
 } from './a2uiSurfaceStore.js'
 import { createSandboxVisualElement } from './sandboxVisualHost.js'
-import { computeArchitectureLayout, visualTextUnits } from './architectureLayout.js'
+import {
+  computeArchitectureLayout,
+  computeArchitectureSubgraph,
+  visualTextUnits,
+} from './architectureLayout.js'
 import { applyLanguageAttributes } from '../i18n.js'
 import { parseMathExpression, sampleCurvePoints } from './formulaMath.js'
 import { computeLineScatterLayout, computeHeatmapScale, formatCompactTick } from './chartLayout.js'
@@ -661,293 +665,912 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
       }
 
       case 'ArchitectureDiagram': {
-        el = document.createElement('section')
-        el.className = 'a2ui-arch'
+        const layout = computeArchitectureLayout(comp.nodes, comp.edges, comp.direction)
+        const nodeById = new Map(layout.nodes.map(n => [n.id, n]))
+        const kindGlyphPath = (kind) => {
+          switch (kind) {
+            case 'input': return 'M 1.5 8.5 L 4.5 4 L 7.5 7.5 L 10.5 2.5'
+            case 'attention': return 'M 2 3 C 5.5 3 6.5 9 10 9 M 2 9 C 5.5 9 6.5 3 10 3'
+            case 'data': return 'M 2 2 H 5.2 V 5.2 H 2 Z M 6.8 2 H 10 V 5.2 H 6.8 Z M 2 6.8 H 5.2 V 10 H 2 Z M 6.8 6.8 H 10 V 10 H 6.8 Z'
+            case 'loss': return 'M 6 1.8 A 4.2 4.2 0 1 0 6 10.2 A 4.2 4.2 0 1 0 6 1.8 Z M 6 4.4 A 1.6 1.6 0 1 0 6 7.6 A 1.6 1.6 0 1 0 6 4.4 Z'
+            case 'output': return 'M 2.5 9.5 V 6 M 6 9.5 V 2.5 M 9.5 9.5 V 4.8'
+            default: return 'M 6 1.5 L 10.8 4 L 6 6.5 L 1.2 4 Z M 1.5 6.8 L 6 9.2 L 10.5 6.8'
+          }
+        }
 
-        if (comp.title) {
+        const buildArchInstance = ({ isModal = false, initial3D = false, initialStep = -1, onExpandClick = null, onCloseModal = null } = {}) => {
+          const rootEl = document.createElement('section')
+          rootEl.className = `a2ui-arch${isModal ? ' a2ui-arch--modal' : ''}${initial3D ? ' is-3d' : ''}`
+
+          const instanceCleanups = []
+          const totalLayers = layout.layers.length
+          let view3D = Boolean(initial3D)
+          let activeStep = initialStep
+          let playing = false
+          let playTimer = null
+          let selectedNodeId = null
+          let hoveredNodeId = null
+          let hoveredEdgeIdx = -1
+          let zoomLevel = 1
+          let tiltX = 24
+          let tiltZ = -7
+
+          // Header with title + interactive toolbar (Play, Step, 2D/3D, Zoom in modal, Expand/Close)
           const head = document.createElement('div')
           head.className = 'a2ui-arch-head'
-          const h = document.createElement('h4')
+
+          const titleWrapHead = document.createElement('div')
+          titleWrapHead.className = 'a2ui-arch-title-wrap'
+          const h = document.createElement(isModal ? 'h3' : 'h4')
           h.className = 'a2ui-arch-title'
-          h.textContent = comp.title
-          head.appendChild(h)
-          el.appendChild(head)
-        }
+          h.textContent = comp.title || t('chat:a2ui.sandboxBadge')
+          titleWrapHead.appendChild(h)
 
-        const layout = computeArchitectureLayout(comp.nodes, comp.edges, comp.direction)
-        const canvas = document.createElement('div')
-        canvas.className = 'a2ui-arch-canvas'
-        const markerPrefix = `a2ui_m_${store.getSurfaceId().replace(/[^a-zA-Z0-9_-]/g, '')}_${comp.id.replace(/[^a-zA-Z0-9_-]/g, '')}_${++svgUidSeq}`
+          const stepBadge = document.createElement('span')
+          stepBadge.className = 'a2ui-arch-step-badge hidden'
+          titleWrapHead.appendChild(stepBadge)
+          head.appendChild(titleWrapHead)
 
-        const svg = svgEl('svg', {
-          class: 'a2ui-arch-svg',
-          viewBox: `0 0 ${layout.width} ${layout.height}`,
-          width: layout.width,
-          height: layout.height,
-          role: 'img',
-          'aria-label': comp.title || 'Architecture diagram',
-        })
+          const controls = document.createElement('div')
+          controls.className = 'a2ui-arch-controls'
 
-        const defs = svgEl('defs')
-        const makeMarker = (id, cls) => {
-          const m = svgEl('marker', {
-            id,
-            viewBox: '0 0 10 10',
-            refX: '8.5',
-            refY: '5',
-            markerWidth: '6',
-            markerHeight: '6',
-            orient: 'auto-start-reverse',
+          const playBtn = document.createElement('button')
+          playBtn.type = 'button'
+          playBtn.className = 'a2ui-arch-ctrl-btn a2ui-arch-play-btn'
+          playBtn.setAttribute('aria-pressed', 'false')
+
+          const prevStepBtn = document.createElement('button')
+          prevStepBtn.type = 'button'
+          prevStepBtn.className = 'a2ui-arch-ctrl-btn a2ui-arch-step-btn'
+          prevStepBtn.textContent = '‹'
+          prevStepBtn.setAttribute('aria-label', t('chat:a2ui.algoPrev'))
+          prevStepBtn.title = t('chat:a2ui.algoPrev')
+
+          const nextStepBtn = document.createElement('button')
+          nextStepBtn.type = 'button'
+          nextStepBtn.className = 'a2ui-arch-ctrl-btn a2ui-arch-step-btn'
+          nextStepBtn.textContent = '›'
+          nextStepBtn.setAttribute('aria-label', t('chat:a2ui.algoNext'))
+          nextStepBtn.title = t('chat:a2ui.algoNext')
+
+          if (totalLayers > 1) {
+            controls.append(playBtn, prevStepBtn, nextStepBtn)
+          }
+
+          const viewToggle = document.createElement('div')
+          viewToggle.className = 'a2ui-arch-segmented'
+          viewToggle.setAttribute('role', 'group')
+
+          const btn2d = document.createElement('button')
+          btn2d.type = 'button'
+          btn2d.className = `a2ui-arch-seg-btn${view3D ? '' : ' is-active'}`
+          btn2d.dataset.view = '2d'
+          btn2d.textContent = t('chat:a2ui.archView2d')
+          btn2d.setAttribute('aria-pressed', String(!view3D))
+
+          const btn3d = document.createElement('button')
+          btn3d.type = 'button'
+          btn3d.className = `a2ui-arch-seg-btn${view3D ? ' is-active' : ''}`
+          btn3d.dataset.view = '3d'
+          btn3d.textContent = t('chat:a2ui.archView3d')
+          btn3d.setAttribute('aria-pressed', String(view3D))
+
+          viewToggle.append(btn2d, btn3d)
+          controls.appendChild(viewToggle)
+
+          let zoomLabelEl = null
+          if (isModal) {
+            const zoomOutBtn = document.createElement('button')
+            zoomOutBtn.type = 'button'
+            zoomOutBtn.className = 'a2ui-arch-ctrl-btn a2ui-arch-zoom-btn'
+            zoomOutBtn.textContent = '−'
+            zoomOutBtn.setAttribute('aria-label', 'Zoom out')
+
+            zoomLabelEl = document.createElement('span')
+            zoomLabelEl.className = 'a2ui-arch-zoom-readout'
+            zoomLabelEl.textContent = '100%'
+
+            const zoomInBtn = document.createElement('button')
+            zoomInBtn.type = 'button'
+            zoomInBtn.className = 'a2ui-arch-ctrl-btn a2ui-arch-zoom-btn'
+            zoomInBtn.textContent = '+'
+            zoomInBtn.setAttribute('aria-label', 'Zoom in')
+
+            zoomOutBtn.addEventListener('click', () => setZoom(zoomLevel - 0.15))
+            zoomInBtn.addEventListener('click', () => setZoom(zoomLevel + 0.15))
+            controls.append(zoomOutBtn, zoomLabelEl, zoomInBtn)
+          }
+
+          let actionExpandBtn = null
+          if (!isModal && typeof onExpandClick === 'function') {
+            actionExpandBtn = document.createElement('button')
+            actionExpandBtn.type = 'button'
+            actionExpandBtn.className = 'a2ui-arch-ctrl-btn a2ui-arch-expand-btn'
+            actionExpandBtn.setAttribute('aria-expanded', 'false')
+            actionExpandBtn.textContent = t('chat:a2ui.sandboxExpand')
+            actionExpandBtn.addEventListener('click', () => onExpandClick({ view3D, activeStep }))
+            controls.appendChild(actionExpandBtn)
+          } else if (isModal && typeof onCloseModal === 'function') {
+            const closeBtn = document.createElement('button')
+            closeBtn.type = 'button'
+            closeBtn.className = 'a2ui-arch-ctrl-btn a2ui-expand-close-btn'
+            closeBtn.textContent = t('chat:a2ui.sandboxCollapse')
+            closeBtn.addEventListener('click', () => onCloseModal())
+            controls.appendChild(closeBtn)
+          }
+
+          head.appendChild(controls)
+          rootEl.appendChild(head)
+
+          const canvas = document.createElement('div')
+          canvas.className = 'a2ui-arch-canvas'
+          const stage = document.createElement('div')
+          stage.className = 'a2ui-arch-stage'
+          stage.style.setProperty('--arch-rx', `${tiltX}deg`)
+          stage.style.setProperty('--arch-rz', `${tiltZ}deg`)
+
+          const markerPrefix = `a2ui_m_${store.getSurfaceId().replace(/[^a-zA-Z0-9_-]/g, '')}_${comp.id.replace(/[^a-zA-Z0-9_-]/g, '')}_${++svgUidSeq}`
+
+          const svg = svgEl('svg', {
+            class: 'a2ui-arch-svg',
+            viewBox: `0 0 ${layout.width} ${layout.height}`,
+            width: layout.width,
+            height: layout.height,
+            role: 'img',
+            'aria-label': comp.title || 'Architecture diagram',
           })
-          m.appendChild(svgEl('path', { d: 'M 1 1.5 L 8.5 5 L 1 8.5 z', class: cls }))
-          return m
-        }
-        defs.appendChild(makeMarker(`${markerPrefix}_solid`, 'a2ui-arch-arrow-fill'))
-        defs.appendChild(makeMarker(`${markerPrefix}_skip`, 'a2ui-arch-arrow-skip-fill'))
-        defs.appendChild(makeMarker(`${markerPrefix}_stack`, 'a2ui-arch-arrow-stack-fill'))
-        svg.appendChild(defs)
 
-        // Edges layer (ghost 2.5D depth edges drawn first so main edges stay crisp on top)
-        const edgesGroup = svgEl('g', { class: 'a2ui-arch-edges' })
-        layout.edges.forEach((edge) => {
-          const isDashed = edge.style === 'dashed' || edge.isSkip
-          if (Array.isArray(edge.ghostEdges) && edge.ghostEdges.length) {
-            edge.ghostEdges.forEach((ge) => {
-              const gAttrs = {
-                d: ge.pathD,
-                class: `a2ui-arch-edge a2ui-arch-edge--stack a2ui-arch-edge--stack-${ge.depth}`,
-                'aria-hidden': 'true',
+          const defs = svgEl('defs')
+          const makeMarker = (id, cls) => {
+            const m = svgEl('marker', {
+              id,
+              viewBox: '0 0 10 10',
+              refX: '8.5',
+              refY: '5',
+              markerWidth: '6',
+              markerHeight: '6',
+              orient: 'auto-start-reverse',
+            })
+            m.appendChild(svgEl('path', { d: 'M 1 1.5 L 8.5 5 L 1 8.5 z', class: cls }))
+            return m
+          }
+          defs.appendChild(makeMarker(`${markerPrefix}_solid`, 'a2ui-arch-arrow-fill'))
+          defs.appendChild(makeMarker(`${markerPrefix}_skip`, 'a2ui-arch-arrow-skip-fill'))
+          defs.appendChild(makeMarker(`${markerPrefix}_stack`, 'a2ui-arch-arrow-stack-fill'))
+          defs.appendChild(makeMarker(`${markerPrefix}_active`, 'a2ui-arch-arrow-active-fill'))
+
+          const pulseGlow = svgEl('filter', {
+            id: `${markerPrefix}_glow`,
+            x: '-60%',
+            y: '-60%',
+            width: '220%',
+            height: '220%',
+          })
+          pulseGlow.appendChild(svgEl('feGaussianBlur', { stdDeviation: '2.2', result: 'blur' }))
+          const merge = svgEl('feMerge')
+          merge.appendChild(svgEl('feMergeNode', { in: 'blur' }))
+          merge.appendChild(svgEl('feMergeNode', { in: 'SourceGraphic' }))
+          pulseGlow.appendChild(merge)
+          defs.appendChild(pulseGlow)
+          svg.appendChild(defs)
+
+          // Edges layer (ghost 2.5D depth edges + structural edge + animated flow overlay + signal pulse + label pill)
+          const edgesGroup = svgEl('g', { class: 'a2ui-arch-edges' })
+          const portsGroup = svgEl('g', { class: 'a2ui-arch-ports', 'aria-hidden': 'true' })
+          const pulsesGroup = svgEl('g', { class: 'a2ui-arch-pulses', 'aria-hidden': 'true' })
+          const edgeRecords = []
+
+          layout.edges.forEach((edge, edgeIdx) => {
+            const isDashed = edge.style === 'dashed' || edge.isSkip
+            const edgeG = svgEl('g', {
+              class: `a2ui-arch-edge-group${isDashed ? ' is-skip' : ''}`,
+              'data-edge-index': edgeIdx,
+              'data-from': edge.from,
+              'data-to': edge.to,
+            })
+
+            if (Array.isArray(edge.ghostEdges) && edge.ghostEdges.length) {
+              edge.ghostEdges.forEach((ge) => {
+                const gAttrs = {
+                  d: ge.pathD,
+                  class: `a2ui-arch-edge a2ui-arch-edge--stack a2ui-arch-edge--stack-${ge.depth}`,
+                  'aria-hidden': 'true',
+                }
+                if (ge.showArrow) {
+                  gAttrs['marker-end'] = `url(#${markerPrefix}_stack)`
+                }
+                edgeG.appendChild(svgEl('path', gAttrs))
+              })
+            }
+
+            const basePath = svgEl('path', {
+              d: edge.pathD,
+              class: `a2ui-arch-edge${isDashed ? ' is-skip' : ''}`,
+              'marker-end': `url(#${markerPrefix}_${isDashed ? 'skip' : 'solid'})`,
+            })
+            edgeG.appendChild(basePath)
+
+            const flowPath = svgEl('path', {
+              d: edge.pathD,
+              class: `a2ui-arch-edge-flow${isDashed ? ' is-skip' : ''}`,
+              'aria-hidden': 'true',
+            })
+            edgeG.appendChild(flowPath)
+
+            // Wide transparent hit corridor so hovering edges feels effortless
+            const hitPath = svgEl('path', {
+              d: edge.pathD,
+              class: 'a2ui-arch-edge-hit',
+            })
+            hitPath.addEventListener('mouseenter', () => {
+              hoveredEdgeIdx = edgeIdx
+              syncVisualState()
+            })
+            hitPath.addEventListener('mouseleave', () => {
+              if (hoveredEdgeIdx === edgeIdx) {
+                hoveredEdgeIdx = -1
+                syncVisualState()
               }
-              if (ge.showArrow) {
-                gAttrs['marker-end'] = `url(#${markerPrefix}_stack)`
-              }
-              edgesGroup.appendChild(svgEl('path', gAttrs))
             })
-          }
-          const path = svgEl('path', {
-            d: edge.pathD,
-            class: `a2ui-arch-edge${isDashed ? ' is-skip' : ''}`,
-            'marker-end': `url(#${markerPrefix}_${isDashed ? 'skip' : 'solid'})`,
-          })
-          edgesGroup.appendChild(path)
-          if (edge.label) {
-            const lbl = svgEl('text', {
-              x: edge.labelX,
-              y: edge.labelY,
-              'text-anchor': edge.labelAnchor || 'middle',
-              class: `a2ui-arch-edge-label${isDashed ? ' is-skip' : ''}`,
-            })
-            lbl.textContent = truncateSvgLabel(edge.label, 20)
-            edgesGroup.appendChild(lbl)
-          }
-        })
-        svg.appendChild(edgesGroup)
+            edgeG.appendChild(hitPath)
 
-        // Inspector panel (below SVG)
-        const inspector = document.createElement('div')
-        inspector.className = 'a2ui-arch-inspector'
-        const hintEl = document.createElement('div')
-        hintEl.className = 'a2ui-arch-hint'
-        hintEl.textContent = t('chat:a2ui.archHint')
-        inspector.appendChild(hintEl)
-
-        const nodeGroupEls = new Map()
-        let selectedNodeId = null
-
-        const selectNode = (nodeData) => {
-          if (selectedNodeId === nodeData.id) {
-            selectedNodeId = null
-            nodeGroupEls.forEach(g => g.classList.remove('is-selected'))
-            inspector.innerHTML = ''
-            inspector.appendChild(hintEl)
-            return
-          }
-          selectedNodeId = nodeData.id
-          nodeGroupEls.forEach((g, nid) => g.classList.toggle('is-selected', nid === nodeData.id))
-
-          inspector.innerHTML = ''
-          const detailBox = document.createElement('div')
-          detailBox.className = 'a2ui-arch-detail'
-
-          const top = document.createElement('div')
-          top.className = 'a2ui-arch-detail-head'
-          const titleWrap = document.createElement('div')
-          titleWrap.className = 'a2ui-arch-detail-title-wrap'
-          const nameEl = document.createElement('strong')
-          nameEl.className = 'a2ui-arch-detail-name'
-          nameEl.textContent = nodeData.label
-          titleWrap.appendChild(nameEl)
-          if (nodeData.shape) {
-            const shapeEl = document.createElement('code')
-            shapeEl.className = 'a2ui-arch-detail-shape'
-            shapeEl.textContent = nodeData.shape
-            titleWrap.appendChild(shapeEl)
-          }
-          if (nodeData.stackLabel) {
-            const stackEl = document.createElement('span')
-            stackEl.className = 'a2ui-arch-detail-stack'
-            stackEl.textContent = nodeData.stackLabel
-            titleWrap.appendChild(stackEl)
-          }
-          top.appendChild(titleWrap)
-
-          const actions = document.createElement('div')
-          actions.className = 'a2ui-arch-detail-actions'
-          const pgBadge = makePageBadge(nodeData.doc_id, nodeData.page_num)
-          if (pgBadge) actions.appendChild(pgBadge)
-          if (typeof onAgentAction === 'function') {
-            const askBtn = document.createElement('button')
-            askBtn.type = 'button'
-            askBtn.className = 'a2ui-btn a2ui-btn--ghost a2ui-btn--compact'
-            askBtn.textContent = t('chat:a2ui.archAskDeepDive')
-            askBtn.addEventListener('click', () => {
-              dispatchAction({
-                scope: 'agent',
-                name: 'deep_dive',
-                prompt: t('chat:a2ui.archDeepDivePrompt', { label: nodeData.label }),
-                context: { moduleId: nodeData.id, moduleLabel: nodeData.label, shape: nodeData.shape || '' },
-              }, askBtn)
-            })
-            actions.appendChild(askBtn)
-          }
-          top.appendChild(actions)
-          detailBox.appendChild(top)
-
-          if (nodeData.detail) {
-            const body = document.createElement('div')
-            body.className = 'a2ui-arch-detail-body'
-            applyLanguageAttributes(body, null, { autoDir: true })
-            body.innerHTML = safeMarkdownHtml(nodeData.detail, formatMarkdown)
-            renderMath(body)
-            detailBox.appendChild(body)
-          }
-          inspector.appendChild(detailBox)
-        }
-
-        // Nodes layer
-        const nodesGroup = svgEl('g', { class: 'a2ui-arch-nodes' })
-        layout.nodes.forEach((n) => {
-          const ariaParts = [n.label]
-          if (n.stackLabel) ariaParts.push(n.stackLabel)
-          if (n.shape) ariaParts.push(`(${n.shape})`)
-          const g = svgEl('g', {
-            class: `a2ui-arch-node a2ui-arch-node--${n.kind || 'module'}${n.isStacked ? ' is-stacked' : ''}`,
-            transform: `translate(${n.x}, ${n.y})`,
-            role: 'button',
-            tabindex: '0',
-            'aria-label': ariaParts.join(' '),
-          })
-          const tip = svgEl('title')
-          tip.textContent = n.detail ? `${n.label} — ${n.detail}` : n.label
-          g.appendChild(tip)
-
-          if (n.isStacked && n.stackDepth > 0) {
-            for (let d = n.stackDepth; d >= 1; d -= 1) {
-              g.appendChild(svgEl('rect', {
-                x: d * n.stackStepX,
-                y: -d * n.stackStepY,
-                width: n.width,
-                height: n.height,
-                rx: 7,
-                class: `a2ui-arch-node-stack a2ui-arch-node-stack--${d}`,
+            if (edge.label) {
+              const txt = truncateSvgLabel(edge.label, 20)
+              const pillW = edge.labelWidth || Math.max(24, Math.ceil(visualTextUnits(txt) * 6 + 12))
+              const anchor = edge.labelAnchor || 'middle'
+              const pillX = anchor === 'start' ? edge.labelX - 5 : (anchor === 'end' ? edge.labelX - pillW + 5 : edge.labelX - pillW / 2)
+              edgeG.appendChild(svgEl('rect', {
+                x: pillX,
+                y: edge.labelY - 10.5,
+                width: pillW,
+                height: 15,
+                rx: 4,
+                class: `a2ui-arch-edge-label-bg${isDashed ? ' is-skip' : ''}`,
                 'aria-hidden': 'true',
               }))
+              const lbl = svgEl('text', {
+                x: edge.labelX,
+                y: edge.labelY,
+                'text-anchor': anchor,
+                class: `a2ui-arch-edge-label${isDashed ? ' is-skip' : ''}`,
+              })
+              lbl.textContent = txt
+              edgeG.appendChild(lbl)
             }
-          }
 
-          g.appendChild(svgEl('rect', {
-            x: 0,
-            y: 0,
-            width: n.width,
-            height: n.height,
-            rx: 7,
-            class: 'a2ui-arch-node-rect',
-          }))
+            if (edge.startPoint) {
+              portsGroup.appendChild(svgEl('circle', {
+                cx: edge.startPoint.x,
+                cy: edge.startPoint.y,
+                r: 2.5,
+                class: `a2ui-arch-port a2ui-arch-port--out${isDashed ? ' is-skip' : ''}`,
+                'data-node': edge.from,
+                'data-edge-index': edgeIdx,
+              }))
+            }
+            if (edge.endPoint) {
+              portsGroup.appendChild(svgEl('circle', {
+                cx: edge.endPoint.x,
+                cy: edge.endPoint.y,
+                r: 2.5,
+                class: `a2ui-arch-port a2ui-arch-port--in${isDashed ? ' is-skip' : ''}`,
+                'data-node': edge.to,
+                'data-edge-index': edgeIdx,
+              }))
+            }
 
-          const hasShape = Boolean(n.shape)
-          const labelY = hasShape ? 23 : 31
-          const maxLabelUnits = Math.max(10, Math.floor((n.width - 18) / 6.8))
-          const labelEl = svgEl('text', {
-            x: n.width / 2,
-            y: labelY,
-            'text-anchor': 'middle',
-            class: 'a2ui-arch-node-label',
+            const pulseDot = svgEl('circle', {
+              cx: edge.startPoint ? edge.startPoint.x : 0,
+              cy: edge.startPoint ? edge.startPoint.y : 0,
+              r: isDashed ? 2.6 : 2.9,
+              class: `a2ui-arch-pulse${isDashed ? ' is-skip' : ''}`,
+              filter: `url(#${markerPrefix}_glow)`,
+            })
+            pulsesGroup.appendChild(pulseDot)
+
+            edgesGroup.appendChild(edgeG)
+            edgeRecords.push({
+              idx: edgeIdx,
+              edge,
+              isDashed,
+              group: edgeG,
+              basePath,
+              pulseDot,
+              phaseOffset: (edgeIdx * 0.27) % 1,
+            })
           })
-          labelEl.textContent = truncateSvgLabel(n.label, maxLabelUnits)
-          g.appendChild(labelEl)
+          svg.appendChild(edgesGroup)
 
-          if (hasShape) {
-            const maxShapeUnits = Math.max(12, Math.floor((n.width - 18) / 6.2))
-            const shapeText = svgEl('text', {
-              x: n.width / 2,
-              y: 41,
-              'text-anchor': 'middle',
-              class: 'a2ui-arch-node-shape',
-            })
-            shapeText.textContent = truncateSvgLabel(n.shape, maxShapeUnits)
-            g.appendChild(shapeText)
+          // Inspector panel (below SVG)
+          const inspector = document.createElement('div')
+          inspector.className = 'a2ui-arch-inspector'
+          const hintEl = document.createElement('div')
+          hintEl.className = 'a2ui-arch-hint'
+          hintEl.textContent = t('chat:a2ui.archHint')
+          inspector.appendChild(hintEl)
+
+          const renderInspectorForNode = (nodeData) => {
+            inspector.innerHTML = ''
+            if (!nodeData) {
+              inspector.appendChild(hintEl)
+              return
+            }
+            const detailBox = document.createElement('div')
+            detailBox.className = 'a2ui-arch-detail'
+
+            const top = document.createElement('div')
+            top.className = 'a2ui-arch-detail-head'
+            const titleWrap = document.createElement('div')
+            titleWrap.className = 'a2ui-arch-detail-title-wrap'
+            const nameEl = document.createElement('strong')
+            nameEl.className = 'a2ui-arch-detail-name'
+            nameEl.textContent = nodeData.label
+            titleWrap.appendChild(nameEl)
+            if (nodeData.shape) {
+              const shapeEl = document.createElement('code')
+              shapeEl.className = 'a2ui-arch-detail-shape'
+              shapeEl.textContent = nodeData.shape
+              titleWrap.appendChild(shapeEl)
+            }
+            if (nodeData.stackLabel) {
+              const stackEl = document.createElement('span')
+              stackEl.className = 'a2ui-arch-detail-stack'
+              stackEl.textContent = nodeData.stackLabel
+              titleWrap.appendChild(stackEl)
+            }
+            top.appendChild(titleWrap)
+
+            const actions = document.createElement('div')
+            actions.className = 'a2ui-arch-detail-actions'
+            const pgBadge = makePageBadge(nodeData.doc_id, nodeData.page_num)
+            if (pgBadge) {
+              if (isModal && typeof onCloseModal === 'function') {
+                pgBadge.addEventListener('click', () => onCloseModal())
+              }
+              actions.appendChild(pgBadge)
+            }
+            if (typeof onAgentAction === 'function') {
+              const askBtn = document.createElement('button')
+              askBtn.type = 'button'
+              askBtn.className = 'a2ui-btn a2ui-btn--ghost a2ui-btn--compact'
+              askBtn.textContent = t('chat:a2ui.archAskDeepDive')
+              askBtn.addEventListener('click', () => {
+                if (isModal && typeof onCloseModal === 'function') onCloseModal()
+                dispatchAction({
+                  scope: 'agent',
+                  name: 'deep_dive',
+                  prompt: t('chat:a2ui.archDeepDivePrompt', { label: nodeData.label }),
+                  context: { moduleId: nodeData.id, moduleLabel: nodeData.label, shape: nodeData.shape || '' },
+                }, askBtn)
+              })
+              actions.appendChild(askBtn)
+            }
+            top.appendChild(actions)
+            detailBox.appendChild(top)
+
+            if (nodeData.detail) {
+              const body = document.createElement('div')
+              body.className = 'a2ui-arch-detail-body'
+              applyLanguageAttributes(body, null, { autoDir: true })
+              body.innerHTML = safeMarkdownHtml(nodeData.detail, formatMarkdown)
+              renderMath(body)
+              detailBox.appendChild(body)
+            }
+            inspector.appendChild(detailBox)
           }
 
-          if (n.badge) {
-            const badgeText = truncateSvgLabel(n.badge, 10)
-            const bw = Math.max(26, Math.ceil(visualTextUnits(badgeText) * 6.5 + 10))
-            const bx = n.isStacked ? 6 : n.width - bw - 5
+          // Nodes layer
+          const nodeGroupEls = new Map()
+          const nodesGroup = svgEl('g', { class: 'a2ui-arch-nodes' })
+          layout.nodes.forEach((n) => {
+            const ariaParts = [n.label]
+            if (n.stackLabel) ariaParts.push(n.stackLabel)
+            if (n.shape) ariaParts.push(`(${n.shape})`)
+            const g = svgEl('g', {
+              class: `a2ui-arch-node a2ui-arch-node--${n.kind || 'module'}${n.isStacked ? ' is-stacked' : ''}`,
+              transform: `translate(${n.x}, ${n.y})`,
+              role: 'button',
+              tabindex: '0',
+              'data-node-id': n.id,
+              'data-layer': n.layer,
+              'aria-label': ariaParts.join(' '),
+            })
+            const tip = svgEl('title')
+            tip.textContent = n.detail ? `${n.label} — ${n.detail}` : n.label
+            g.appendChild(tip)
+
+            // 3D prism extrusion shadow/depth face (revealed smoothly in 3D view mode)
             g.appendChild(svgEl('rect', {
-              x: bx,
-              y: -8,
-              width: bw,
-              height: 16,
-              rx: 4,
-              class: 'a2ui-arch-node-badge-bg',
-            }))
-            const bt = svgEl('text', {
-              x: bx + bw / 2,
-              y: 3,
-              'text-anchor': 'middle',
-              class: 'a2ui-arch-node-badge-text',
-            })
-            bt.textContent = badgeText
-            g.appendChild(bt)
-          }
-
-          if (n.brace && n.stackLabel) {
-            g.appendChild(svgEl('path', {
-              d: n.brace.pathD,
-              class: 'a2ui-arch-stack-brace',
+              x: 5,
+              y: 6,
+              width: n.width,
+              height: n.height,
+              rx: 7,
+              class: 'a2ui-arch-node-depth',
               'aria-hidden': 'true',
             }))
-            const braceLbl = svgEl('text', {
-              x: n.brace.labelX,
-              y: n.brace.labelY,
-              'text-anchor': n.brace.labelAnchor || 'start',
-              class: 'a2ui-arch-stack-label',
+
+            if (n.isStacked && n.stackDepth > 0) {
+              for (let d = n.stackDepth; d >= 1; d -= 1) {
+                g.appendChild(svgEl('rect', {
+                  x: d * n.stackStepX,
+                  y: -d * n.stackStepY,
+                  width: n.width,
+                  height: n.height,
+                  rx: 7,
+                  class: `a2ui-arch-node-stack a2ui-arch-node-stack--${d}`,
+                  'aria-hidden': 'true',
+                }))
+              }
+            }
+
+            g.appendChild(svgEl('rect', {
+              x: 0,
+              y: 0,
+              width: n.width,
+              height: n.height,
+              rx: 7,
+              class: 'a2ui-arch-node-rect',
+            }))
+
+            // Kind glyph medallion on left side when node has enough room
+            const showGlyph = n.width >= 110
+            const textCenterX = showGlyph ? (24 + (n.width - 28) / 2) : (n.width / 2)
+            const textAvailW = showGlyph ? (n.width - 36) : (n.width - 18)
+
+            if (showGlyph) {
+              g.appendChild(svgEl('rect', {
+                x: 8,
+                y: Math.round((n.height - 20) / 2),
+                width: 20,
+                height: 20,
+                rx: 5,
+                class: 'a2ui-arch-node-icon-bg',
+                'aria-hidden': 'true',
+              }))
+              const glyphG = svgEl('g', {
+                transform: `translate(12, ${Math.round((n.height - 12) / 2)})`,
+                class: 'a2ui-arch-node-icon',
+                'aria-hidden': 'true',
+              })
+              glyphG.appendChild(svgEl('path', {
+                d: kindGlyphPath(n.kind),
+                fill: 'none',
+                stroke: 'currentColor',
+                'stroke-width': '1.35',
+                'stroke-linecap': 'round',
+                'stroke-linejoin': 'round',
+              }))
+              g.appendChild(glyphG)
+            }
+
+            const hasShape = Boolean(n.shape)
+            const labelY = hasShape ? 22 : 31
+            const maxLabelUnits = Math.max(8, Math.floor(textAvailW / 6.8))
+            const labelEl = svgEl('text', {
+              x: textCenterX,
+              y: labelY,
+              'text-anchor': 'middle',
+              class: 'a2ui-arch-node-label',
             })
-            braceLbl.textContent = n.stackLabel
-            g.appendChild(braceLbl)
+            labelEl.textContent = truncateSvgLabel(n.label, maxLabelUnits)
+            g.appendChild(labelEl)
+
+            if (hasShape) {
+              const maxShapeUnits = Math.max(10, Math.floor(textAvailW / 6.2))
+              const shapeStr = truncateSvgLabel(n.shape, maxShapeUnits)
+              const shapePillW = Math.min(textAvailW, Math.max(36, Math.ceil(visualTextUnits(shapeStr) * 6.0 + 12)))
+              g.appendChild(svgEl('rect', {
+                x: textCenterX - shapePillW / 2,
+                y: 29,
+                width: shapePillW,
+                height: 16,
+                rx: 4,
+                class: 'a2ui-arch-node-shape-bg',
+                'aria-hidden': 'true',
+              }))
+              const shapeText = svgEl('text', {
+                x: textCenterX,
+                y: 40.5,
+                'text-anchor': 'middle',
+                class: 'a2ui-arch-node-shape',
+              })
+              shapeText.textContent = shapeStr
+              g.appendChild(shapeText)
+            }
+
+            if (n.badge) {
+              const badgeText = truncateSvgLabel(n.badge, 10)
+              const bw = Math.max(26, Math.ceil(visualTextUnits(badgeText) * 6.5 + 10))
+              const bx = n.isStacked ? 6 : n.width - bw - 5
+              g.appendChild(svgEl('rect', {
+                x: bx,
+                y: -8,
+                width: bw,
+                height: 16,
+                rx: 4,
+                class: 'a2ui-arch-node-badge-bg',
+              }))
+              const bt = svgEl('text', {
+                x: bx + bw / 2,
+                y: 3,
+                'text-anchor': 'middle',
+                class: 'a2ui-arch-node-badge-text',
+              })
+              bt.textContent = badgeText
+              g.appendChild(bt)
+            }
+
+            if (n.brace && n.stackLabel) {
+              g.appendChild(svgEl('path', {
+                d: n.brace.pathD,
+                class: 'a2ui-arch-stack-brace',
+                'aria-hidden': 'true',
+              }))
+              const braceLbl = svgEl('text', {
+                x: n.brace.labelX,
+                y: n.brace.labelY,
+                'text-anchor': n.brace.labelAnchor || 'start',
+                class: 'a2ui-arch-stack-label',
+              })
+              braceLbl.textContent = n.stackLabel
+              g.appendChild(braceLbl)
+            }
+
+            g.addEventListener('mouseenter', () => {
+              hoveredNodeId = n.id
+              syncVisualState()
+            })
+            g.addEventListener('mouseleave', () => {
+              if (hoveredNodeId === n.id) {
+                hoveredNodeId = null
+                syncVisualState()
+              }
+            })
+            g.addEventListener('click', () => {
+              stopPlayback()
+              activeStep = -1
+              if (selectedNodeId === n.id) {
+                selectedNodeId = null
+                renderInspectorForNode(null)
+              } else {
+                selectedNodeId = n.id
+                renderInspectorForNode(n)
+              }
+              syncVisualState()
+            })
+            g.addEventListener('keydown', (ev) => {
+              if (ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault()
+                g.dispatchEvent(new MouseEvent('click'))
+              }
+            })
+            nodesGroup.appendChild(g)
+            nodeGroupEls.set(n.id, g)
+          })
+          svg.appendChild(nodesGroup)
+          svg.appendChild(portsGroup)
+          svg.appendChild(pulsesGroup)
+
+          const syncPlayButton = () => {
+            playBtn.textContent = playing ? `❚❚ ${t('chat:a2ui.archPause')}` : `▶ ${t('chat:a2ui.archPlay')}`
+            playBtn.setAttribute('aria-pressed', String(playing))
+            playBtn.classList.toggle('is-active', playing)
           }
 
-          g.addEventListener('click', () => selectNode(n))
-          g.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Enter' || ev.key === ' ') {
-              ev.preventDefault()
-              selectNode(n)
+          const syncVisualState = () => {
+            const focusNode = hoveredNodeId || selectedNodeId
+            const focusSub = focusNode ? computeArchitectureSubgraph(layout.edges, focusNode) : null
+            const hoveredEdge = hoveredEdgeIdx >= 0 ? layout.edges[hoveredEdgeIdx] : null
+            const activeLayerNodes = activeStep >= 0 && activeStep < totalLayers
+              ? new Set(layout.layers[activeStep])
+              : null
+
+            if (activeLayerNodes) {
+              stepBadge.textContent = `${activeStep + 1} / ${totalLayers}`
+              stepBadge.classList.remove('hidden')
+            } else {
+              stepBadge.classList.add('hidden')
             }
+
+            nodeGroupEls.forEach((g, nid) => {
+              const nd = nodeById.get(nid)
+              const isSelected = nid === selectedNodeId
+              const isActiveStep = Boolean(activeLayerNodes?.has(nid))
+              const isVisited = Boolean(activeLayerNodes && nd && nd.layer < activeStep)
+              let isConnected = false
+              let isDimmed = false
+
+              if (hoveredEdge) {
+                isConnected = nid === hoveredEdge.from || nid === hoveredEdge.to
+                isDimmed = !isConnected
+              } else if (focusSub) {
+                isConnected = focusSub.nodeIds.has(nid)
+                isDimmed = !isConnected
+              } else if (activeLayerNodes) {
+                isDimmed = !isActiveStep && !isVisited
+              }
+
+              g.classList.toggle('is-selected', isSelected)
+              g.classList.toggle('is-active-step', isActiveStep)
+              g.classList.toggle('is-visited-step', isVisited)
+              g.classList.toggle('is-connected', isConnected)
+              g.classList.toggle('is-dimmed', isDimmed)
+            })
+
+            edgeRecords.forEach((rec) => {
+              let isActiveEdge = false
+              let isConnected = false
+              let isDimmed = false
+
+              if (hoveredEdge) {
+                isActiveEdge = rec.idx === hoveredEdgeIdx
+                isDimmed = !isActiveEdge
+              } else if (focusSub) {
+                isConnected = focusSub.edgeIndices.has(rec.idx)
+                isDimmed = !isConnected
+              } else if (activeLayerNodes) {
+                isActiveEdge = activeLayerNodes.has(rec.edge.from)
+                const srcLayer = nodeById.get(rec.edge.from)?.layer ?? 0
+                isConnected = srcLayer < activeStep
+                isDimmed = !isActiveEdge && !isConnected
+              }
+
+              rec.group.classList.toggle('is-edge-active', isActiveEdge)
+              rec.group.classList.toggle('is-edge-connected', isConnected)
+              rec.group.classList.toggle('is-dimmed', isDimmed)
+              rec.pulseDot.classList.toggle('is-active', isActiveEdge || isConnected)
+              rec.pulseDot.classList.toggle('is-dimmed', isDimmed)
+              const markerKey = (isActiveEdge || isConnected)
+                ? `${markerPrefix}_active`
+                : `${markerPrefix}_${rec.isDashed ? 'skip' : 'solid'}`
+              rec.basePath.setAttribute('marker-end', `url(#${markerKey})`)
+            })
+          }
+
+          const stopPlayback = () => {
+            playing = false
+            if (playTimer !== null) {
+              clearInterval(playTimer)
+              playTimer = null
+            }
+            syncPlayButton()
+          }
+
+          const applyStep = (stepIdx) => {
+            if (totalLayers <= 0) return
+            const wrapped = ((stepIdx % totalLayers) + totalLayers) % totalLayers
+            activeStep = wrapped
+            selectedNodeId = null
+            const firstId = layout.layers[wrapped]?.[0]
+            renderInspectorForNode(firstId ? nodeById.get(firstId) : null)
+            syncVisualState()
+          }
+
+          playBtn.addEventListener('click', () => {
+            if (playing) {
+              stopPlayback()
+              return
+            }
+            playing = true
+            syncPlayButton()
+            applyStep(activeStep < 0 ? 0 : activeStep + 1)
+            playTimer = setInterval(() => {
+              if (!rootEl.isConnected) {
+                stopPlayback()
+                return
+              }
+              applyStep(activeStep + 1)
+            }, 1350)
           })
-          nodesGroup.appendChild(g)
-          nodeGroupEls.set(n.id, g)
-        })
-        svg.appendChild(nodesGroup)
 
-        canvas.appendChild(svg)
-        el.append(canvas, inspector)
+          prevStepBtn.addEventListener('click', () => {
+            stopPlayback()
+            applyStep(activeStep <= 0 ? totalLayers - 1 : activeStep - 1)
+          })
 
-        if (comp.caption) {
-          const cap = document.createElement('div')
-          cap.className = 'a2ui-arch-caption'
-          applyLanguageAttributes(cap, null, { autoDir: true })
-          cap.textContent = comp.caption
-          el.appendChild(cap)
+          nextStepBtn.addEventListener('click', () => {
+            stopPlayback()
+            applyStep(activeStep < 0 ? 0 : activeStep + 1)
+          })
+
+          const setView3D = (enabled) => {
+            view3D = Boolean(enabled)
+            rootEl.classList.toggle('is-3d', view3D)
+            btn2d.classList.toggle('is-active', !view3D)
+            btn3d.classList.toggle('is-active', view3D)
+            btn2d.setAttribute('aria-pressed', String(!view3D))
+            btn3d.setAttribute('aria-pressed', String(view3D))
+            if (!view3D) {
+              tiltX = 24
+              tiltZ = -7
+              stage.style.setProperty('--arch-rx', `${tiltX}deg`)
+              stage.style.setProperty('--arch-rz', `${tiltZ}deg`)
+            }
+          }
+
+          btn2d.addEventListener('click', () => setView3D(false))
+          btn3d.addEventListener('click', () => setView3D(true))
+
+          const setZoom = (nextZoom) => {
+            zoomLevel = Math.max(0.65, Math.min(2.2, Number(nextZoom) || 1))
+            stage.style.setProperty('--arch-zoom', String(zoomLevel))
+            if (zoomLabelEl) zoomLabelEl.textContent = `${Math.round(zoomLevel * 100)}%`
+          }
+
+          // Interactive drag-to-tilt camera in 3D mode (double-click resets tilt)
+          let dragging3D = false
+          let dragStartX = 0
+          let dragStartY = 0
+          let dragBaseRx = tiltX
+          let dragBaseRz = tiltZ
+          canvas.addEventListener('pointerdown', (ev) => {
+            if (!view3D || ev.button !== 0 || ev.target?.closest?.('.a2ui-arch-node')) return
+            dragging3D = true
+            dragStartX = ev.clientX
+            dragStartY = ev.clientY
+            dragBaseRx = tiltX
+            dragBaseRz = tiltZ
+            canvas.classList.add('is-dragging')
+            try { canvas.setPointerCapture(ev.pointerId) } catch { /* ignore */ }
+          })
+          canvas.addEventListener('pointermove', (ev) => {
+            if (!dragging3D) return
+            const dx = ev.clientX - dragStartX
+            const dy = ev.clientY - dragStartY
+            tiltZ = Math.max(-34, Math.min(34, dragBaseRz + dx * 0.22))
+            tiltX = Math.max(4, Math.min(48, dragBaseRx - dy * 0.22))
+            stage.style.setProperty('--arch-rx', `${tiltX.toFixed(1)}deg`)
+            stage.style.setProperty('--arch-rz', `${tiltZ.toFixed(1)}deg`)
+          })
+          const endDrag3D = () => {
+            if (!dragging3D) return
+            dragging3D = false
+            canvas.classList.remove('is-dragging')
+          }
+          canvas.addEventListener('pointerup', endDrag3D)
+          canvas.addEventListener('pointercancel', endDrag3D)
+          canvas.addEventListener('dblclick', () => {
+            if (!view3D) return
+            tiltX = 24
+            tiltZ = -7
+            stage.style.setProperty('--arch-rx', `${tiltX}deg`)
+            stage.style.setProperty('--arch-rz', `${tiltZ}deg`)
+          })
+
+          // Animated glowing signal pulses along directed edges (prefers-reduced-motion safe)
+          let rafId = null
+          const reducedMotion = typeof window !== 'undefined'
+            && typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+          if (!reducedMotion && edgeRecords.length && typeof requestAnimationFrame === 'function') {
+            let startTs = 0
+            const tick = (ts) => {
+              if (!svg.isConnected) {
+                rafId = null
+                return
+              }
+              if (!startTs) startTs = ts
+              const sec = (ts - startTs) / 1000
+              if (!document.hidden) {
+                for (const rec of edgeRecords) {
+                  if (typeof rec.basePath.getTotalLength !== 'function') continue
+                  const len = rec.basePath.getTotalLength()
+                  if (!len || !Number.isFinite(len)) continue
+                  const speed = rec.pulseDot.classList.contains('is-active') ? 0.58 : 0.30
+                  const frac = (sec * speed + rec.phaseOffset) % 1
+                  const pt = rec.basePath.getPointAtLength(frac * len)
+                  rec.pulseDot.setAttribute('cx', pt.x.toFixed(1))
+                  rec.pulseDot.setAttribute('cy', pt.y.toFixed(1))
+                }
+              }
+              rafId = requestAnimationFrame(tick)
+            }
+            rafId = requestAnimationFrame(tick)
+            instanceCleanups.push(() => {
+              if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(rafId)
+                rafId = null
+              }
+            })
+          }
+
+          instanceCleanups.push(stopPlayback)
+
+          stage.appendChild(svg)
+          canvas.appendChild(stage)
+          rootEl.append(canvas, inspector)
+
+          if (comp.caption) {
+            const cap = document.createElement('div')
+            cap.className = 'a2ui-arch-caption'
+            applyLanguageAttributes(cap, null, { autoDir: true })
+            cap.textContent = comp.caption
+            rootEl.appendChild(cap)
+          }
+
+          syncPlayButton()
+          if (activeStep >= 0) applyStep(activeStep)
+          else syncVisualState()
+
+          return {
+            el: rootEl,
+            expandBtn: actionExpandBtn,
+            cleanup: () => {
+              instanceCleanups.forEach((fn) => { try { fn() } catch { /* ignore */ } })
+            },
+          }
         }
+
+        let activeArchModal = null
+        let inlineArch = null
+
+        const closeArchModal = ({ restoreFocus = true } = {}) => {
+          if (!activeArchModal) return
+          const modal = activeArchModal
+          activeArchModal = null
+          document.removeEventListener('keydown', modal.onKeyDown, true)
+          modal.instance.cleanup()
+          modal.overlay.remove()
+          if (inlineArch?.expandBtn) {
+            inlineArch.expandBtn.setAttribute('aria-expanded', 'false')
+            inlineArch.expandBtn.textContent = t('chat:a2ui.sandboxExpand')
+            if (restoreFocus && inlineArch.expandBtn.isConnected && typeof inlineArch.expandBtn.focus === 'function') {
+              inlineArch.expandBtn.focus()
+            }
+          }
+        }
+
+        const openArchModal = ({ view3D = false, activeStep = -1 } = {}) => {
+          if (activeArchModal || !document.body) return
+          const overlay = document.createElement('div')
+          overlay.className = 'modal-overlay is-visible a2ui-arch-modal-overlay'
+          overlay.setAttribute('role', 'dialog')
+          overlay.setAttribute('aria-modal', 'true')
+          overlay.setAttribute('aria-label', comp.title || 'Architecture diagram')
+
+          const modalInstance = buildArchInstance({
+            isModal: true,
+            initial3D: view3D,
+            initialStep: activeStep,
+            onCloseModal: () => closeArchModal({ restoreFocus: true }),
+          })
+          overlay.appendChild(modalInstance.el)
+          document.body.appendChild(overlay)
+
+          overlay.addEventListener('click', (ev) => {
+            if (ev.target === overlay) closeArchModal({ restoreFocus: true })
+          })
+          const onKeyDown = (ev) => {
+            if (ev.key === 'Escape') {
+              ev.preventDefault()
+              if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation()
+              else if (typeof ev.stopPropagation === 'function') ev.stopPropagation()
+              closeArchModal({ restoreFocus: true })
+            }
+          }
+          document.addEventListener('keydown', onKeyDown, true)
+
+          activeArchModal = { overlay, instance: modalInstance, onKeyDown }
+          if (inlineArch?.expandBtn) {
+            inlineArch.expandBtn.setAttribute('aria-expanded', 'true')
+            inlineArch.expandBtn.textContent = t('chat:a2ui.sandboxCollapse')
+          }
+        }
+
+        inlineArch = buildArchInstance({
+          isModal: false,
+          onExpandClick: (stateSnap) => {
+            if (activeArchModal) closeArchModal({ restoreFocus: true })
+            else openArchModal(stateSnap)
+          },
+        })
+        el = inlineArch.el
+        cleanups.push(() => {
+          closeArchModal({ restoreFocus: false })
+          inlineArch.cleanup()
+        })
         break
       }
 
