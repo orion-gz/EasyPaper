@@ -2400,6 +2400,7 @@ function showLogin() {
   tabWorkspace?.hide()
   aiPanel?.reset()
   aiChatsPageModule?.resetAiChatsPage()
+  notesPageModule?.resetNotesPage()
   invalidateLibraryGetCache() // the next account must not see this one's papers
   state.username = null
   notifyWorkspace('auth-expired')
@@ -8846,7 +8847,11 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
   } else if (pageId === 'notes') {
     notesPageModule = await import('./pages/notesPage.js')
     if (!isCurrent()) return
-    await notesPageModule.renderNotesPage(workspaceModeController.getMode(), { confirm: showCustomConfirm })
+    await notesPageModule.renderNotesPage(workspaceModeController.getMode(), {
+      confirm: showCustomConfirm,
+      prompt: showCustomTextDialog,
+      toast: showToast,
+    })
   } else if (pageId === 'graph') {
     await renderLibraryGraphTab()
   } else if (pageId === 'whiteboard') {

@@ -2788,6 +2788,14 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .notes-tab-btn.active .notes-tab-co
   color: inherit;
   opacity: 0.78;
 }
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-artifact-card {
+  border-radius: 18px;
+  border-color: var(--border);
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-artifact-btn {
+  border-radius: 999px;
+}
 
 /* 4A-6. Dock Graph: Centered Floating Pill Switcher + Elevated 24px Canvas Island + Pill HUDs */
 body[data-ui-layout="dock"]:not(.minimal-ui) .rg-view-tabs {
@@ -3608,6 +3616,16 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .notes-open-viewer-btn {
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
 }
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-artifact-card {
+  border-radius: 10px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-artifact-card-header,
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-artifact-card-caption {
+  background: var(--arc-panel-tint);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-artifact-btn {
+  border-radius: 7px;
+}
 
 /* 4B-6. Arc Research Graph: Edge-to-Edge Spatial Workbench + Integrated Header Strip + Soft-Square HUDs */
 body[data-ui-layout="arc"]:not(.minimal-ui) #library-graph-section {
@@ -4117,6 +4135,18 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .aic-artifact-stage-caption {
   background: transparent;
 }
 body[data-ui-layout="classic"]:not(.minimal-ui) .notes-paper-row {
+  border-radius: 4px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-artifact-card {
+  border-radius: 4px;
+  border-color: var(--border);
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-artifact-card-header,
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-artifact-card-caption {
+  background: transparent;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-artifact-btn {
   border-radius: 4px;
 }
 

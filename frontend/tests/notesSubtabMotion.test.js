@@ -18,10 +18,11 @@ test('NOTES_SUBTAB_KEYS matches SUBTABS order in notesPage.js and notesSubtabDir
   assert.ok(subtabsMatch, 'expected SUBTABS array in notesPage.js')
   const pageKeys = [...subtabsMatch[1].matchAll(/key:\s*'([^']+)'/g)].map(m => m[1])
   assert.deepEqual(NOTES_SUBTAB_KEYS, pageKeys)
-  assert.deepEqual(NOTES_SUBTAB_KEYS, ['summary', 'document-notes', 'memo', 'highlight', 'underline', 'all'])
+  assert.deepEqual(NOTES_SUBTAB_KEYS, ['summary', 'document-notes', 'artifacts', 'memo', 'highlight', 'underline', 'all'])
 
   // Moving right (+1)
   assert.equal(notesSubtabDirection('summary', 'document-notes'), 1)
+  assert.equal(notesSubtabDirection('document-notes', 'artifacts'), 1)
   assert.equal(notesSubtabDirection('summary', 'all'), 1)
   assert.equal(notesSubtabDirection('memo', 'all'), 1)
   assert.equal(notesSubtabDirection('memo', 'highlight'), 1)
@@ -30,6 +31,7 @@ test('NOTES_SUBTAB_KEYS matches SUBTABS order in notesPage.js and notesSubtabDir
   // Moving left (-1)
   assert.equal(notesSubtabDirection('all', 'memo'), -1)
   assert.equal(notesSubtabDirection('all', 'summary'), -1)
+  assert.equal(notesSubtabDirection('memo', 'artifacts'), -1)
   assert.equal(notesSubtabDirection('underline', 'memo'), -1)
   assert.equal(notesSubtabDirection('document-notes', 'summary'), -1)
 
@@ -134,4 +136,55 @@ test('documentWorkspaceRuntime.js pauses auto-animate on panel swap and guards d
     setPanelBlock,
     /if\s*\(changed\s*&&\s*!restoring\)\s*\{?[\s\S]*animateDirectionalReveal\(list,\s*\{[\s\S]*direction:\s*next\s*===\s*'annotations'\s*\?\s*1\s*:\s*-1[\s\S]*axis:\s*'x'[\s\S]*distance:\s*10[\s\S]*duration:\s*200[\s\S]*\}\)/,
   )
+})
+
+test('notesPage.js integrates per-paper artifacts subtab with cleanup, stale-load guards, sandbox/PNG gating, and live sync', () => {
+  const source = readFileSync(notesPagePath, 'utf8')
+
+  // SUBTABS declares artifacts with sparkles icon directly after document-notes
+  assert.match(source, /key:\s*'artifacts'[\s\S]*?icon:\s*'sparkles'/)
+
+  // totalCount(entry) stays annotations-only so the 전체 tab badge is unchanged
+  const totalCountMatch = source.match(/function totalCount\(entry\)\s*\{[\s\S]*?\}/)
+  assert.ok(totalCountMatch, 'expected totalCount(entry)')
+  assert.match(totalCountMatch[0], /entry\.counts\.memo\s*\+\s*entry\.counts\.highlight\s*\+\s*entry\.counts\.underline/)
+  assert.doesNotMatch(totalCountMatch[0], /artifacts/)
+
+  // cleanupA2uiSurfaces runs BEFORE innerHTML mutation in updateDetailSubtab, renderDetail, and resetNotesPage
+  const updateIdx = source.indexOf('function updateDetailSubtab(root, prevSubtab)')
+  const renderDetailIdx = source.indexOf('function renderDetail(root)')
+  const attachIdx = source.indexOf('function attachListeners(root)')
+  const updateBlock = source.slice(updateIdx, renderDetailIdx)
+  const renderDetailBlock = source.slice(renderDetailIdx, attachIdx)
+
+  const updateCleanupPos = updateBlock.indexOf('cleanupA2uiSurfaces(contentEl)')
+  const updateInnerPos = updateBlock.indexOf('contentEl.innerHTML = renderTabContent(entry)')
+  assert.ok(updateCleanupPos !== -1 && updateInnerPos !== -1 && updateCleanupPos < updateInnerPos)
+
+  const detailCleanupPos = renderDetailBlock.indexOf('cleanupA2uiSurfaces(detailEl)')
+  const detailEmptyInnerPos = renderDetailBlock.indexOf('detailEl.innerHTML =')
+  assert.ok(detailCleanupPos !== -1 && detailEmptyInnerPos !== -1 && detailCleanupPos < detailEmptyInnerPos)
+
+  assert.match(source, /export function resetNotesPage\(\)/)
+  const resetIdx = source.indexOf('export function resetNotesPage()')
+  const resetBlock = source.slice(resetIdx)
+  assert.match(resetBlock, /cleanupA2uiSurfaces\(/)
+  assert.match(resetBlock, /artifactsCache\.clear\(\)/)
+
+  // Per-paper load fetches with include_payload: 1 and guards stale responses
+  assert.match(source, /listArtifactsAPI\(\{\s*doc_id:\s*docId,\s*include_payload:\s*1\s*\}\)/)
+  assert.match(source, /listArtifactsAPI\(\{\s*document_mode:\s*modeSnapshot\s*\}\)/)
+  assert.match(source, /loadGen !== artifactsLoadGeneration/)
+  assert.match(source, /selectedDocId === docId && activeSubtab === 'artifacts'/)
+
+  // Sandbox & PNG export gating + agent dispatch + cross-page event sync
+  assert.match(source, /disableSandboxChatVisuals/)
+  assert.match(source, /!artifact\.local_only/)
+  assert.match(source, /canExportArtifactPng\(/)
+  assert.match(source, /window\.__easypaperAiPanel/)
+  assert.match(source, /promptOverride:\s*built\.promptText/)
+  assert.match(source, /disableAgentActions:\s*!canAskAgent/)
+  assert.match(source, /new CustomEvent\('easypaper:artifacts-updated'/)
+  assert.match(source, /document\.addEventListener\('easypaper:artifacts-updated'/)
+  assert.match(source, /#chats\?artifact=/)
 })

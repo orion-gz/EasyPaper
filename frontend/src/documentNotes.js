@@ -2,7 +2,7 @@ import { icon } from './icons.js'
 import { formatMarkdownLatexHtml } from './textFormat.js'
 
 export const VALID_EXTERNAL_NOTE_SOURCES = ['zotero', 'bibtex', 'manual']
-export const NOTES_SUBTAB_KEYS = ['summary', 'document-notes', 'memo', 'highlight', 'underline', 'all']
+export const NOTES_SUBTAB_KEYS = ['summary', 'document-notes', 'artifacts', 'memo', 'highlight', 'underline', 'all']
 
 export function notesSubtabDirection(prevKey, nextKey) {
   if (!prevKey || !nextKey || prevKey === nextKey) return 0
