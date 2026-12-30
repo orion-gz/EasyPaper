@@ -107,11 +107,24 @@ def _chat_lists(conn, username, tables):
     }
 
 
+def _artifacts(conn, username, tables):
+    """Artifacts Vault rows and document links stored outside `tables`."""
+    live = {r['id'] for r in tables['documents']}
+    items = _rows(conn, 'artifacts', 'WHERE username = ? ORDER BY id', (username,))
+    doc_links = [
+        r for r in _in_rows(conn, 'artifact_docs', 'artifact_id', {r['id'] for r in items})
+        if r['doc_id'] in live
+    ]
+    doc_links.sort(key=lambda r: (r['artifact_id'], r['doc_id']))
+    return {'items': items, 'doc_links': doc_links}
+
+
 def export_archive(username, browser_data, destination, *, sync_export=None):
     with closing(db.get_db()) as conn:
         conn.execute('BEGIN')
         tables = _snapshot(conn, username)
         chat_lists = _chat_lists(conn, username, tables)
+        artifacts = _artifacts(conn, username, tables)
         conn.rollback()
     if sync_export:
         sync_export.prepare(tables)
@@ -170,13 +183,11 @@ def export_archive(username, browser_data, destination, *, sync_export=None):
                     'exported_at': datetime.now(timezone.utc).isoformat(),
                     'tables': tables, 'browser_data': filter_browser_data(browser_data, sessions, username, {r['id'] for r in tables['reading_sessions']}),
                     'system_settings': system_settings(), 'files': files,
-                    # Not a table: versions that do not know this key ignore it instead of refusing the backup.
-                    'chat_lists': chat_lists}
+                    # Not a table: versions that do not know these keys ignore them instead of refusing the backup.
+                    'chat_lists': chat_lists,
+                    'artifacts': artifacts}
         if sync_export:
             manifest = sync_export.transform(manifest)
-        else:
-            # Not a table: versions that do not know this key ignore it instead of refusing the backup.
-            manifest['chat_lists'] = chat_lists
         payload = json.dumps(manifest, ensure_ascii=False).encode('utf-8')
         if len(payload) > MAX_MANIFEST_BYTES or expanded_bytes + len(payload) > MAX_EXPANDED_BYTES:
             raise InvalidArchive('Backup manifest exceeds supported size limits.')
@@ -403,6 +414,81 @@ def _remap_paper2code_chat_code_ref(code_ref_json, concept_ids):
     if not changed:
         return code_ref_json
     return json.dumps(ref, ensure_ascii=False, separators=(',', ':'))
+
+
+def _remap_artifact_payload(payload_json, live_document_ids):
+    """Remap document IDs embedded inside an artifact's payload JSON without dropping minimal payloads."""
+    if not payload_json or not isinstance(payload_json, str):
+        return payload_json
+    try:
+        parsed = json.loads(payload_json)
+    except (TypeError, ValueError, RecursionError):
+        return payload_json
+    if not isinstance(parsed, dict):
+        return payload_json
+    try:
+        remapped = _remap_chat_ui_doc_refs(parsed, live_document_ids)
+    except RecursionError:
+        return payload_json
+    if remapped == parsed:
+        return payload_json
+    return json.dumps(remapped, sort_keys=True, ensure_ascii=False)
+
+
+def _restore_artifacts(conn, artifacts, username, documents, conversations, chats, *, sync_context=None):
+    """Restore Artifacts Vault rows and document links; drop unmapped doc links and clear missing source refs."""
+    if not isinstance(artifacts, dict):
+        return {}
+    artifact_ids = {}
+    for row in artifacts.get('items', []):
+        if not isinstance(row, dict):
+            continue
+        old_id = row.get('id')
+        if not isinstance(old_id, str) or not SAFE_ID.fullmatch(old_id) or old_id in artifact_ids:
+            raise InvalidArchive('Invalid or duplicate artifact identifier.')
+        new_id = sync_context.local_id('artifacts', old_id) if sync_context else f'art_{uuid.uuid4().hex[:24]}'
+        artifact_ids[old_id] = new_id
+        if sync_context:
+            sync_context.record('artifacts', old_id, new_id)
+        old_conv = row.get('source_conversation_id')
+        new_conv = conversations.get(old_conv) if isinstance(old_conv, str) else None
+        old_msg = row.get('source_message_id')
+        new_msg = chats.get(old_msg) if old_msg is not None else None
+        pin = row.get('pin_order')
+        pin_order = pin if isinstance(pin, int) and not isinstance(pin, bool) else None
+        conn.execute(
+            '''INSERT INTO artifacts (
+                   id, username, title, caption, artifact_kind, source_kind,
+                   source_conversation_id, source_message_id, document_mode,
+                   payload_json, payload_hash, pin_order, created_at, updated_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+            (
+                new_id,
+                username,
+                str(row.get('title') or ''),
+                str(row.get('caption') or ''),
+                str(row.get('artifact_kind') or 'a2ui'),
+                str(row.get('source_kind') or 'manual'),
+                new_conv,
+                new_msg,
+                str(row.get('document_mode') or 'research'),
+                _remap_artifact_payload(row.get('payload_json') or '{}', documents),
+                str(row.get('payload_hash') or ''),
+                pin_order,
+                str(row.get('created_at') or ''),
+                str(row.get('updated_at') or ''),
+            ),
+        )
+    for link in artifacts.get('doc_links', []):
+        if not isinstance(link, dict):
+            continue
+        old_aid, old_doc = link.get('artifact_id'), link.get('doc_id')
+        if old_aid in artifact_ids and old_doc in documents:
+            conn.execute(
+                'INSERT OR IGNORE INTO artifact_docs (artifact_id, doc_id) VALUES (?, ?)',
+                (artifact_ids[old_aid], documents[old_doc]),
+            )
+    return artifact_ids
 
 
 def _restore_chat_lists(conn, lists, username, documents, conversations):
@@ -640,6 +726,17 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                 conn.executemany('DELETE FROM conversation_docs WHERE conversation_id = ? AND doc_id IN (SELECT id FROM documents)',
                                  [(conversation,) for conversation in sync_context.old_conversations])
             _restore_chat_lists(conn, manifest.get('chat_lists'), username, live_document_ids, maps['conversations'])
+            if sync_context and 'artifacts' in manifest:
+                conn.execute(
+                    'DELETE FROM artifact_docs WHERE artifact_id IN (SELECT id FROM artifacts WHERE username = ?)',
+                    (username,),
+                )
+                conn.execute('DELETE FROM artifacts WHERE username = ?', (username,))
+            _restore_artifacts(
+                conn, manifest.get('artifacts'), username,
+                live_document_ids, maps['conversations'], maps['chats'],
+                sync_context=sync_context,
+            )
             if sync_context:
                 if 'glossary' in manifest:
                     db.db_write_glossary(conn, username, manifest['glossary'])

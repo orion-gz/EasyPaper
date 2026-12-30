@@ -18,7 +18,7 @@ from services import data_transfer as transfer, db, glossary
 
 PROTOCOL = 1
 # Manifest keys that older versions do not know. A missing one means "not supported", never "everything deleted".
-OPTIONAL_KEYS = ('glossary', 'chat_lists')
+OPTIONAL_KEYS = ('glossary', 'chat_lists', 'artifacts')
 # Documents and derived artifacts belong to the server in offline mode.
 OFFLINE_USER_TABLES = {
     'compare_sessions', 'document_mode_metrics', 'reading_time', 'reading_time_receipts',
@@ -178,6 +178,141 @@ def valid_chat_lists(lists):
         return False
 
 
+def _index_artifacts(side, docs):
+    items = {}
+    links = {}
+    for row in (side or {}).get('items', []):
+        items[row['id']] = dict(row)
+        links[row['id']] = set()
+    for link in (side or {}).get('doc_links', []):
+        aid, did = link['artifact_id'], link['doc_id']
+        if aid in items and did in docs:
+            links[aid].add(did)
+    return items, links
+
+
+def _pick_lww_artifact(left, right):
+    """LWW on updated_at; deterministic tie-break favors local (the starting device)."""
+    return left if str(left.get('updated_at') or '') >= str(right.get('updated_at') or '') else right
+
+
+def _artifact_dedup_key(row, doc_ids):
+    payload_hash = row.get('payload_hash') or ''
+    if not payload_hash:
+        return None
+    return (row.get('source_kind') or '', tuple(sorted(doc_ids)), payload_hash)
+
+
+def merge_artifacts(base, local, remote, docs):
+    """Three-way artifact merge: LWW on updated_at, edit-wins-over-delete, backfill dedup."""
+    docs = set(docs)
+    old_items, old_links = _index_artifacts(base, docs)
+    mine_items, mine_links = _index_artifacts(local, docs)
+    theirs_items, theirs_links = _index_artifacts(remote, docs)
+
+    merged_items = []
+    merged_links = set()
+
+    # Deduplicate independently added/backfilled artifacts sharing (source_kind, doc_identities, payload_hash).
+    local_only = [aid for aid in sorted(mine_items) if aid not in old_items and aid not in theirs_items]
+    remote_only_by_key = {}
+    for aid in sorted(theirs_items):
+        if aid not in old_items and aid not in mine_items:
+            key = _artifact_dedup_key(theirs_items[aid], theirs_links[aid])
+            if key is not None:
+                remote_only_by_key.setdefault(key, []).append(aid)
+
+    paired_local = set()
+    paired_remote = set()
+    for local_id in local_only:
+        key = _artifact_dedup_key(mine_items[local_id], mine_links[local_id])
+        candidates = remote_only_by_key.get(key) if key is not None else None
+        if candidates:
+            remote_id = candidates.pop(0)
+            paired_local.add(local_id)
+            paired_remote.add(remote_id)
+            winner = _pick_lww_artifact(mine_items[local_id], theirs_items[remote_id])
+            merged_items.append(winner)
+            winner_links = mine_links[local_id] if winner['id'] == local_id else theirs_links[remote_id]
+            for did in winner_links:
+                merged_links.add((winner['id'], did))
+
+    for aid in sorted(old_items.keys() | mine_items.keys() | theirs_items.keys()):
+        if aid in paired_local or aid in paired_remote:
+            continue
+        before = old_items.get(aid)
+        left = mine_items.get(aid)
+        right = theirs_items.get(aid)
+        if left is not None and right is not None:
+            if left == right or right == before:
+                winner = left
+            elif left == before:
+                winner = right
+            else:
+                winner = _pick_lww_artifact(left, right)
+            links = ((mine_links[aid] & theirs_links[aid])
+                     | (mine_links[aid] - old_links.get(aid, set()))
+                     | (theirs_links[aid] - old_links.get(aid, set()))) & docs
+        elif left is not None:
+            if before is not None and left == before:
+                continue  # Untouched locally, deleted remotely.
+            winner = left  # Newly added locally or edit-wins-over-delete.
+            links = mine_links[aid] & docs
+        elif right is not None:
+            if before is not None and right == before:
+                continue  # Deleted locally, untouched remotely.
+            winner = right  # Newly added remotely or edit-wins-over-delete.
+            links = theirs_links[aid] & docs
+        else:
+            continue
+        merged_items.append(winner)
+        for did in links:
+            merged_links.add((winner['id'], did))
+
+    merged_items.sort(key=lambda r: r['id'])
+    return {
+        'items': merged_items,
+        'doc_links': [{'artifact_id': aid, 'doc_id': did} for aid, did in sorted(merged_links)],
+    }
+
+
+def valid_artifacts(artifacts):
+    """Whether artifacts read from a snapshot have the shape that transform() writes."""
+    try:
+        items, links = artifacts['items'], artifacts['doc_links']
+        if not isinstance(items, list) or not isinstance(links, list):
+            return False
+        for row in items:
+            if not isinstance(row, dict):
+                return False
+            pin = row['pin_order']
+            msg = row['source_message_id']
+            if not (
+                isinstance(row['id'], str) and transfer.SAFE_ID.fullmatch(row['id'])
+                and isinstance(row['title'], str)
+                and isinstance(row['caption'], str)
+                and isinstance(row['artifact_kind'], str)
+                and isinstance(row['source_kind'], str)
+                and (row['source_conversation_id'] is None or isinstance(row['source_conversation_id'], str))
+                and (msg is None or (isinstance(msg, (str, int)) and not isinstance(msg, bool)))
+                and isinstance(row['document_mode'], str)
+                and isinstance(row['payload_json'], str)
+                and isinstance(row['payload_hash'], str)
+                and (pin is None or (isinstance(pin, int) and not isinstance(pin, bool)))
+                and isinstance(row['created_at'], str)
+                and isinstance(row['updated_at'], str)
+            ):
+                return False
+        for row in links:
+            if not isinstance(row, dict):
+                return False
+            if not (isinstance(row['artifact_id'], str) and isinstance(row['doc_id'], str)):
+                return False
+        return True
+    except (KeyError, TypeError):
+        return False
+
+
 class SyncConflict(transfer.InvalidArchive):
     def __init__(self, conflicts):
         self.conflicts = conflicts[:50]
@@ -203,6 +338,8 @@ def content(manifest):
         result['glossary'] = sorted([lang, dumps(term)] for (lang, _), term in glossary.by_term(manifest['glossary']).items())
     if 'chat_lists' in manifest:
         result['chat_lists'] = manifest['chat_lists']
+    if 'artifacts' in manifest:
+        result['artifacts'] = manifest['artifacts']
     return result
 
 
@@ -316,6 +453,14 @@ class CanonicalExport:
             r['id'] for r in manifest['tables'].get('documents', [])
             if r.get('id') is not None
         }
+        live_conv_local_ids = {
+            r['id'] for r in manifest['tables'].get('conversations', [])
+            if r.get('id') is not None
+        }
+        live_chat_local_ids = {
+            str(r['id']) for r in manifest['tables'].get('chats', [])
+            if r.get('id') is not None
+        }
         doc_sync_map = {
             local: shared for (kind, local), shared in self.ids.items()
             if kind == 'documents' and local in live_local_ids
@@ -381,6 +526,52 @@ class CanonicalExport:
                                    'doc_id': doc_sync_map.get(row['doc_id'], transfer.DELETED_PAPER)}
                                   for row in lists['conversation_docs']],
         }, None, live_sync_doc_ids, {row['id'] for row in manifest['tables']['conversations']})
+        raw_artifacts = manifest.get('artifacts') or {'items': [], 'doc_links': []}
+        artifact_sync_map = {}
+        new_artifact_ids = []
+        sync_items = []
+        for row in raw_artifacts.get('items', []):
+            item = dict(row)
+            local_aid = item['id']
+            key = ('artifacts', str(local_aid))
+            if key not in self.ids:
+                new_artifact_ids.append(key)
+            shared_aid = self.identity('artifacts', local_aid)
+            artifact_sync_map[local_aid] = shared_aid
+            item['id'] = shared_aid
+            item['username'] = 'sync-account'
+            old_conv = item.get('source_conversation_id')
+            item['source_conversation_id'] = (
+                self.identity('conversations', old_conv)
+                if old_conv and old_conv in live_conv_local_ids
+                else None
+            )
+            old_msg = item.get('source_message_id')
+            item['source_message_id'] = (
+                self.identity('chats', old_msg)
+                if old_msg is not None and str(old_msg) in live_chat_local_ids
+                else None
+            )
+            item['payload_json'] = transfer._remap_artifact_payload(item.get('payload_json'), doc_sync_map)
+            sync_items.append(item)
+        if new_artifact_ids:
+            with closing(db.get_db()) as conn:
+                for kind, local in new_artifact_ids:
+                    conn.execute(
+                        'INSERT OR REPLACE INTO library_sync_ids VALUES (?,?,?,?)',
+                        (self.username, kind, local, self.ids[(kind, local)]),
+                    )
+                conn.commit()
+        sync_items.sort(key=lambda r: r['id'])
+        sync_links = sorted({
+            (artifact_sync_map[link['artifact_id']], doc_sync_map[link['doc_id']])
+            for link in raw_artifacts.get('doc_links', [])
+            if link['artifact_id'] in artifact_sync_map and link['doc_id'] in doc_sync_map
+        })
+        manifest['artifacts'] = {
+            'items': sync_items,
+            'doc_links': [{'artifact_id': aid, 'doc_id': did} for aid, did in sync_links],
+        }
         manifest.update(exported_at='', browser_data={}, system_settings={})
         manifest['sync'] = {'protocol': PROTOCOL, 'account': account_id(self.username)}
         return manifest
@@ -414,6 +605,8 @@ def read_snapshot(source):
             raise transfer.InvalidArchive('Unsupported synchronization snapshot.')
         if 'chat_lists' in manifest and not valid_chat_lists(manifest['chat_lists']):
             raise transfer.InvalidArchive('Invalid chat lists.')
+        if 'artifacts' in manifest and not valid_artifacts(manifest['artifacts']):
+            raise transfer.InvalidArchive('Invalid artifacts.')
         # Verify every checksum before a merge can select only a subset of files.
         for name, checksum in manifest['files'].items():
             hasher = hashlib.sha256()
@@ -495,6 +688,17 @@ def merge_snapshots(base, local, remote):
             base.get('chat_lists'), local['chat_lists'], remote['chat_lists'], docs, conversations, closed)
     else:
         result.pop('chat_lists', None)
+    if 'artifacts' in local and 'artifacts' in remote:
+        chat_ids = {r['id'] for r in result['tables']['chats']}
+        merged_artifacts = merge_artifacts(base.get('artifacts'), local['artifacts'], remote['artifacts'], docs)
+        for item in merged_artifacts['items']:
+            if item.get('source_conversation_id') and item['source_conversation_id'] not in conversations:
+                item['source_conversation_id'] = None
+            if item.get('source_message_id') is not None and item['source_message_id'] not in chat_ids:
+                item['source_message_id'] = None
+        result['artifacts'] = merged_artifacts
+    else:
+        result.pop('artifacts', None)
     for table in transfer.DOC_TABLES:
         for row in result['tables'][table]:
             if row['doc_id'] not in (docs | comparisons | conversations if table == 'chats' else docs):
@@ -576,7 +780,7 @@ def raw_fingerprint(username, conn=None):
         with closing(db.get_db()) as connection:
             return raw_fingerprint(username, connection)
     tables = transfer._snapshot(conn, username)
-    return digest([tables, transfer._chat_lists(conn, username, tables)])
+    return digest([tables, transfer._chat_lists(conn, username, tables), transfer._artifacts(conn, username, tables)])
 
 
 def apply_snapshot(username, source, expected_raw, *, peer, checkpoint, request_id='', request_hash='', response_path=''):
