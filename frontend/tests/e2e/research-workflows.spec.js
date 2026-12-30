@@ -110,7 +110,7 @@ test('library row menu, detail bibliography editor, and bulk selection citation 
 
   // 2. Detail panel bibliography display, Overleaf copy, duplicate citekey error & edit save
   await page.getByRole('button', { name: '큰 카드 보기' }).click()
-  await page.locator('.doc-card[data-id="doc-1"]').click()
+  await page.locator('.doc-card[data-id="doc-1"] .doc-info-btn').click()
   await expect(page.locator('#lib-detail-panel.open')).toBeVisible()
   await expect(page.locator('#lib-detail-qi-citekey')).toContainText('vaswani2017attention')
   await page.locator('#lib-detail-citation-bar .overleaf-copy-cite-btn').click()
@@ -487,7 +487,7 @@ test('library freeform user_tags chips, inline add/remove, and tag filter stay s
   await expect(page.locator('.doc-card[data-id="doc-tag-2"]')).toBeVisible()
 
   // 2. Detail panel inline add & remove updates metadata.user_tags without mutating ontology paper_tags/categories
-  await page.locator('.doc-card[data-id="doc-tag-1"]').click()
+  await page.locator('.doc-card[data-id="doc-tag-1"] .doc-info-btn').click()
   await expect(page.locator('#lib-detail-panel.open')).toBeVisible()
   await expect(page.locator('#lib-detail-tags')).toContainText('Transformers')
   await expect(page.locator('#lib-detail-user-tags .lib-detail-user-tag-chip[data-user-tag="to-read"]')).toBeVisible()
@@ -655,7 +655,7 @@ test('Obsidian single .md and vault .zip export modal works from Library and Vie
   await expect(modal).toBeHidden()
 
   // 3. Library Detail Panel -> Single paper Obsidian (.md) export with include_translation toggle
-  await card1.click()
+  await card1.locator('.doc-info-btn').click()
   await expect(page.locator('#lib-detail-panel.open')).toBeVisible()
   await page.locator('#lib-detail-citation-bar .overleaf-obsidian-btn').click()
   await expect(modal).toBeVisible()
@@ -1014,7 +1014,7 @@ for (const cfg of NON_KOREAN_TRACK2_LOCALES) {
     await page.locator('#lib-select-close-btn').click()
 
     // 2. Detail panel (bibliography, Overleaf bar, user_tags) + Bibliography Edit modal + duplicate error
-    await page.locator('.doc-card[data-id="doc-t2-i18n"]').click()
+    await page.locator('.doc-card[data-id="doc-t2-i18n"] .doc-info-btn').click()
     await expect(page.locator('#lib-detail-panel.open')).toBeVisible()
     await expect(page.locator('#lib-detail-qi-citekey')).toContainText('vaswani2017attention')
     await expect.poll(() => findVisibleHangul(page, {
@@ -1203,7 +1203,7 @@ test('search results survive user-tag edit, invalid chat time does not throw, id
   await expect(page.locator('#library-grid .doc-card')).toHaveCount(1)
   await expect(page.locator('#library-grid .doc-card[data-id="doc-attn"]')).toBeVisible()
 
-  await page.locator('#library-grid .doc-card[data-id="doc-attn"]').click()
+  await page.locator('#library-grid .doc-card[data-id="doc-attn"] .doc-info-btn').click()
   await expect(page.locator('#lib-detail-panel.open')).toBeVisible()
   await page.locator('#lib-detail-user-tag-input').fill('Transformers')
   await page.locator('#lib-detail-user-tag-add-btn').click()

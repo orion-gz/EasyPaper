@@ -11,7 +11,7 @@ async function openReparseDialog(page, missingTool) {
   await mockBaseRoutes(page, { documents: [doc] })
   await page.route('**/api/settings/pdf-parsers', route => route.fulfill({ json: { current_engine: 'pymupdf', parsers: parsers(missingTool) } }))
   await gotoApp(page)
-  await page.locator('.doc-card[data-id="ocr-doc"]').click()
+  await page.locator('.doc-card[data-id="ocr-doc"] .doc-info-btn').click()
   await page.click('#lib-detail-more-btn')
   await page.click('#lib-detail-reparse-btn')
   return page.getByRole('dialog').filter({ has: page.locator('.reparse-engine-select') })

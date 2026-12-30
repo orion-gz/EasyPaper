@@ -160,7 +160,7 @@ test('미처리 문서의 분류를 상세 패널에서 명시적으로 변경�
   await gotoApp(page)
   await page.locator('[data-workspace-mode="general"]').first().click()
   await page.locator('.sidebar-nav-item[data-page="library"]').click()
-  await page.locator('.doc-card', { hasText: 'Setup Manual' }).click()
+  await page.locator('.doc-card', { hasText: 'Setup Manual' }).locator('.doc-info-btn').click()
   await page.click('#lib-detail-more-btn')
   await page.click('#lib-detail-classification-btn')
   await expect(page.locator('#document-type-modal')).not.toHaveClass(/hidden/)

@@ -1836,7 +1836,7 @@ body.light-theme .toast.error { color: #dc2626; }
   gap: 2px;
   flex-shrink: 0;
 }
-.doc-open-btn, .doc-restore-btn {
+.doc-info-btn, .doc-restore-btn {
   flex: 1;
   display: flex;
   align-items: center;
@@ -1853,20 +1853,20 @@ body.light-theme .toast.error { color: #dc2626; }
   font-weight: 500;
   transition: background-color 140ms var(--ease-ui), border-color 140ms var(--ease-ui), color 140ms var(--ease-ui), transform 120ms var(--ease-ui);
 }
-.doc-card:hover .doc-open-btn,
-.doc-card:focus-within .doc-open-btn {
+.doc-card:hover .doc-info-btn,
+.doc-card:focus-within .doc-info-btn {
   color: var(--text-primary);
   border-color: var(--border-strong);
 }
-.doc-open-btn:hover, .doc-restore-btn:hover {
+.doc-info-btn:hover, .doc-restore-btn:hover {
   background: var(--bg-hover);
   border-color: var(--border-strong);
   color: var(--text-primary);
 }
-.doc-open-btn:active, .doc-restore-btn:active { transform: scale(0.98); }
+.doc-info-btn:active, .doc-restore-btn:active { transform: scale(0.98); }
 
 /* 리스트 뷰용 컴팩트 변형 */
-.doc-open-btn.doc-cta-compact, .doc-restore-btn.doc-cta-compact {
+.doc-info-btn.doc-cta-compact, .doc-restore-btn.doc-cta-compact {
   flex: none;
   width: 28px;
   height: 28px;

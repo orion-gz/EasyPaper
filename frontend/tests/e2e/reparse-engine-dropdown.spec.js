@@ -8,7 +8,7 @@ test('대체 파서 dropdown의 모든 항목이 다이얼로그에 잘리지 �
     parsers: ['pymupdf', 'pdfplumber', 'marker', 'mineru'].map(id => ({ id, name: id, installed: true })),
   } }))
   await gotoApp(page)
-  await page.locator('.doc-card[data-id="reparse-doc"]').click()
+  await page.locator('.doc-card[data-id="reparse-doc"] .doc-info-btn').click()
   await page.click('#lib-detail-more-btn')
   await page.click('#lib-detail-reparse-btn')
 

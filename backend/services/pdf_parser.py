@@ -1255,12 +1255,11 @@ def render_page_image_base64(pdf_path: str, page_num: int, zoom: float = 1.5) ->
         doc.close()
 
 
-def render_cover_image(pdf_path: str, output_path: str, top_fraction: float = 0.45, zoom: float = 2.0) -> bool:
+def render_cover_image(pdf_path: str, output_path: str, top_fraction: float = 1.0, zoom: float = 2.0) -> bool:
     """
-    라이브러리 카드 미리보기용으로, 1페이지 상단(제목+저자+abstract가 보통 위치하는
-    영역)만 잘라 이미지로 렌더링합니다. 논문마다 단 구성이 달라 abstract의 정확한
-    끝 지점을 텍스트 분석으로 판별하기보다, 첫 페이지 높이의 상단 일정 비율을
-    고정으로 잘라내는 실용적인 방식을 사용합니다.
+    라이브러리 카드 및 상세 패널 표지 미리보기용으로, PDF 1페이지를 이미지로
+    렌더링합니다. 기본값(top_fraction=1.0)은 첫 페이지 전체를 원본 비율 그대로
+    렌더링해 카드 썸네일에서 좌우/상하 가장자리가 잘리지 않도록 합니다.
     """
     doc = fitz.open(pdf_path)
     try:
@@ -1268,7 +1267,7 @@ def render_cover_image(pdf_path: str, output_path: str, top_fraction: float = 0.
             return False
         page = doc[0]
         rect = page.rect
-        clip = fitz.Rect(rect.x0, rect.y0, rect.x1, rect.y0 + rect.height * top_fraction)
+        clip = None if top_fraction >= 1.0 else fitz.Rect(rect.x0, rect.y0, rect.x1, rect.y0 + rect.height * top_fraction)
         matrix = fitz.Matrix(zoom, zoom)
         pix = page.get_pixmap(matrix=matrix, clip=clip)
         pix.save(output_path)

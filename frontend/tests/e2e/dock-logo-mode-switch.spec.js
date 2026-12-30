@@ -144,7 +144,6 @@ test.describe('Dock EasyPaper logo mode switch and merge animation', () => {
     await page.locator('#dock-nav-cluster [data-dock-page="library"]').click()
     await expect(page.locator('#page-library')).toHaveClass(/active/)
     await page.locator('#page-library .doc-card', { hasText: 'General Mode Report' }).click()
-    await page.getByRole('button', { name: '문서 열기' }).click()
     await expect(page.locator('body')).toHaveClass(/dock-has-doc-tabs/)
     await expect(brandBtn).toHaveAttribute('data-brand-action', 'switch-mode')
     await expect(brandBtn).toHaveAttribute('data-target-mode', 'research')
