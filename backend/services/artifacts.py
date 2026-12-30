@@ -50,13 +50,41 @@ def _canonical_json(surface: dict) -> str:
     return json.dumps(_strip_volatile_fields(surface), sort_keys=True, ensure_ascii=False)
 
 
-def _contains_sandbox_visual(surface: Any) -> bool:
+def _iter_surface_components(surface: Any) -> List[Dict[str, Any]]:
+    """Pre-order walk over `components`, including inline-nested `children` and `tabs[].child` dicts."""
     if not isinstance(surface, dict):
-        return False
+        return []
     components = surface.get("components")
     if not isinstance(components, list):
-        return False
-    return any(isinstance(comp, dict) and comp.get("type") == SANDBOX_COMPONENT_TYPE for comp in components)
+        return []
+    result: List[Dict[str, Any]] = []
+    seen: set[int] = set()
+    stack: List[Any] = list(reversed(components))
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, dict):
+            continue
+        node_obj_id = id(node)
+        if node_obj_id in seen:
+            continue
+        seen.add(node_obj_id)
+        result.append(node)
+        nested: List[Any] = []
+        children = node.get("children")
+        if isinstance(children, list):
+            nested.extend(ch for ch in children if isinstance(ch, dict))
+        tabs = node.get("tabs")
+        if isinstance(tabs, list):
+            for tab in tabs:
+                if isinstance(tab, dict) and isinstance(tab.get("child"), dict):
+                    nested.append(tab["child"])
+        if nested:
+            stack.extend(reversed(nested))
+    return result
+
+
+def _contains_sandbox_visual(surface: Any) -> bool:
+    return any(comp.get("type") == SANDBOX_COMPONENT_TYPE for comp in _iter_surface_components(surface))
 
 
 def _marks(values: Iterable[Any]) -> str:
@@ -73,8 +101,7 @@ def extract_artifact_meta(
 ) -> Tuple[str, str, str, str]:
     """Return `(title, caption, artifact_kind, payload_hash)` for a validated surface."""
     clean_surface = _strip_volatile_fields(surface) if isinstance(surface, dict) else {}
-    components = clean_surface.get("components")
-    comp_list = [c for c in components if isinstance(c, dict)] if isinstance(components, list) else []
+    comp_list = _iter_surface_components(clean_surface)
     root_id = clean_surface.get("rootId")
     root = next((c for c in comp_list if c.get("id") == root_id), {})
 

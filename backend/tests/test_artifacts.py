@@ -212,6 +212,89 @@ def test_create_artifact_rejects_sandbox_visual_on_local_only_doc(artifacts_db):
             document_mode="research",
         )
 
+    inline_children_surface = {
+        "version": "1.0",
+        "surfaceId": "s-inline-children",
+        "catalogId": "https://easypaper.app/catalogs/reader-primitives/v1/catalog.json",
+        "rootId": "root",
+        "components": [
+            {
+                "id": "root",
+                "type": "Column",
+                "children": [
+                    {"id": "t1", "type": "Text", "text": "Header", "variant": "body"},
+                    {
+                        "id": "v-inline",
+                        "type": "SandboxVisual",
+                        "title": "Inline Child Visual",
+                        "html": "<div class='ep-card'><p>Nested inside children.</p></div>",
+                        "css": "",
+                        "js": "",
+                        "height": 220,
+                        "caption": "Nested child caption",
+                    },
+                ],
+            }
+        ],
+        "dataModel": {},
+    }
+    meta_title, meta_caption, meta_kind, _ = artifacts.extract_artifact_meta(inline_children_surface)
+    assert (meta_title, meta_caption, meta_kind) == (
+        "Inline Child Visual",
+        "Nested child caption",
+        "sandbox_visual",
+    )
+    with pytest.raises(ValueError, match="SandboxVisual"):
+        artifacts.create_artifact(
+            "alice",
+            payload=inline_children_surface,
+            doc_ids=["doc-local"],
+            document_mode="research",
+        )
+
+    inline_tab_surface = {
+        "version": "1.0",
+        "surfaceId": "s-inline-tab",
+        "catalogId": "https://easypaper.app/catalogs/reader-primitives/v1/catalog.json",
+        "rootId": "root",
+        "components": [
+            {
+                "id": "root",
+                "type": "Tabs",
+                "tabs": [
+                    {
+                        "id": "tab-1",
+                        "label": "Visual",
+                        "child": {
+                            "id": "v-tab",
+                            "type": "SandboxVisual",
+                            "title": "Inline Tab Visual",
+                            "html": "<div class='ep-card'><p>Nested inside tabs[].child.</p></div>",
+                            "css": "",
+                            "js": "",
+                            "height": 220,
+                            "caption": "Nested tab caption",
+                        },
+                    }
+                ],
+            }
+        ],
+        "dataModel": {},
+    }
+    tab_title, tab_caption, tab_kind, _ = artifacts.extract_artifact_meta(inline_tab_surface)
+    assert (tab_title, tab_caption, tab_kind) == (
+        "Inline Tab Visual",
+        "Nested tab caption",
+        "sandbox_visual",
+    )
+    with pytest.raises(ValueError, match="SandboxVisual"):
+        artifacts.create_artifact(
+            "alice",
+            payload=inline_tab_surface,
+            doc_ids=["doc-local"],
+            document_mode="research",
+        )
+
     allowed = artifacts.create_artifact(
         "alice",
         payload=_a2ui_surface(title="Local Summary", text="Declarative A2UI stays allowed."),
