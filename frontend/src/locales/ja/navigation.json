@@ -83,6 +83,8 @@
   "history.back": "戻る",
   "history.forward": "進む",
   "dockStudio": "スタジオ",
+  "dockSwitchToGeneral": "一般文書モードに切り替え",
+  "dockSwitchToResearch": "研究モードに切り替え",
   "arcOpenDocs": "開いている文書",
   "arcSectionRead": "リーディング",
   "arcSectionStudio": "スタジオ",

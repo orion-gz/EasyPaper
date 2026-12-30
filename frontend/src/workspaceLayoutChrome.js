@@ -59,6 +59,37 @@ export function resolveDockStudioClickAction({
   return 'navigate-recent'
 }
 
+export function resolveDockBrandClickAction({
+  hasDocTabs = false,
+  currentMode = 'research',
+  modePillHidden = false,
+  generalModeAvailable = true,
+} = {}) {
+  if (!hasDocTabs && !modePillHidden) {
+    return { action: 'open-dashboard', targetMode: null }
+  }
+  const targetMode = currentMode === 'general' ? 'research' : 'general'
+  if (targetMode === 'general' && !generalModeAvailable) {
+    return { action: 'open-dashboard', targetMode: null }
+  }
+  return { action: 'switch-mode', targetMode }
+}
+
+export function computeModeMergeDelta({ pillBox, logoBox } = {}) {
+  if (!pillBox || !logoBox) return null
+  if (!(pillBox.width > 0 && pillBox.height > 0 && logoBox.width > 0 && logoBox.height > 0)) {
+    return null
+  }
+  const pillCenterX = pillBox.left + pillBox.width / 2
+  const pillCenterY = pillBox.top + pillBox.height / 2
+  const logoCenterX = logoBox.left + logoBox.width / 2
+  const logoCenterY = logoBox.top + logoBox.height / 2
+  return {
+    dx: Math.round(logoCenterX - pillCenterX),
+    dy: Math.round(logoCenterY - pillCenterY),
+  }
+}
+
 function loadLastStudioPage() {
   try {
     const saved = localStorage.getItem(LAST_STUDIO_STORAGE_KEY)
@@ -107,15 +138,23 @@ export function installWorkspaceLayoutChrome({
   const dockBrand = document.createElement('div')
   dockBrand.className = 'dock-brand-area'
   dockBrand.innerHTML = `
-    <button type="button" class="dock-brand-btn" data-dock-home>
-      <span class="dock-brand-logo">${BRAND_MARK_SVG}</span>
+    <button type="button" class="dock-brand-btn" data-dock-home data-brand-action="home" data-target-mode="" aria-label="EasyPaper">
+      <span class="dock-brand-logo" aria-hidden="true">
+        <span class="dock-brand-mark">${BRAND_MARK_SVG}</span>
+        <span class="dock-brand-swap-icon">${icon('arrowLeftRight', 15, 'aria-hidden="true"')}</span>
+        <span class="dock-brand-mode-badge">${icon('arrowLeftRight', 9, 'aria-hidden="true"')}</span>
+      </span>
       <span class="dock-brand-name">EasyPaper</span>
+      <span class="dock-brand-tip" aria-hidden="true"></span>
     </button>
     <div class="dock-mode-pill" role="tablist">
       <button type="button" role="tab" data-dock-mode="research" aria-selected="true"></button>
       <button type="button" role="tab" data-dock-mode="general" aria-selected="false"></button>
     </div>
   `
+  const dockBrandBtn = dockBrand.querySelector('[data-dock-home]')
+  const dockBrandLogo = dockBrand.querySelector('.dock-brand-logo')
+  const dockBrandTip = dockBrand.querySelector('.dock-brand-tip')
 
   const dockNavCluster = document.createElement('nav')
   dockNavCluster.id = 'dock-nav-cluster'
@@ -168,6 +207,172 @@ export function installWorkspaceLayoutChrome({
       dockNavIndicator?.sync(false)
     }
   })
+  dockModePill.addEventListener('transitionend', event => {
+    if (event.target === dockModePill && (event.propertyName === 'max-width' || event.propertyName === 'transform')) {
+      if (!document.body.classList.contains('dock-has-doc-tabs')) {
+        dockModeIndicator?.sync(false)
+      }
+    }
+  })
+
+  let initializedTabSync = false
+  let activeModeMergeGhost = null
+  let activeModeMergeAnim = null
+  let modeMergeTimer = null
+  let modeSwitchPulseTimer = null
+  let lastBrandMode = null
+
+  function isGeneralModeAvailable() {
+    const generalSwitchBtn = document.querySelector('#workspace-mode-switch [data-workspace-mode="general"]')
+    if (!generalSwitchBtn) return true
+    return !generalSwitchBtn.disabled && !generalSwitchBtn.hidden
+  }
+
+  function isModePillHiddenByViewport() {
+    if (document.body.classList.contains('dock-has-doc-tabs')) return false
+    if (document.body.dataset.uiLayout !== 'dock' || document.body.classList.contains('minimal-ui')) return false
+    try {
+      return window.getComputedStyle(dockModePill).display === 'none'
+    } catch {
+      return false
+    }
+  }
+
+  function measureBoxInBrand(el) {
+    if (!el) return null
+    const width = el.offsetWidth
+    const height = el.offsetHeight
+    if (!(width > 0 && height > 0)) return null
+    let left = 0
+    let top = 0
+    let node = el
+    while (node && node !== dockBrand) {
+      left += node.offsetLeft || 0
+      top += node.offsetTop || 0
+      node = node.offsetParent
+    }
+    return { left, top, width, height }
+  }
+
+  function cancelModeMergeAnimation() {
+    if (modeMergeTimer) {
+      clearTimeout(modeMergeTimer)
+      modeMergeTimer = null
+    }
+    if (activeModeMergeAnim) {
+      try { activeModeMergeAnim.cancel() } catch {}
+      activeModeMergeAnim = null
+    }
+    if (activeModeMergeGhost) {
+      activeModeMergeGhost.remove()
+      activeModeMergeGhost = null
+    }
+    dockBrandBtn?.classList.remove('is-mode-merging')
+  }
+
+  function triggerModeSwitchPulse() {
+    if (!dockBrandBtn) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return
+    if (modeSwitchPulseTimer) {
+      clearTimeout(modeSwitchPulseTimer)
+      modeSwitchPulseTimer = null
+    }
+    dockBrandBtn.classList.remove('is-mode-switched')
+    void dockBrandBtn.offsetWidth
+    dockBrandBtn.classList.add('is-mode-switched')
+    modeSwitchPulseTimer = window.setTimeout(() => {
+      dockBrandBtn.classList.remove('is-mode-switched')
+      modeSwitchPulseTimer = null
+    }, 360)
+  }
+
+  function playModeMergeAnimation(pillBox, logoBox) {
+    cancelModeMergeAnimation()
+    if (document.body.dataset.uiLayout !== 'dock' || document.body.classList.contains('minimal-ui')) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return
+    const delta = computeModeMergeDelta({ pillBox, logoBox })
+    if (!delta) return
+
+    const ghost = dockModePill.cloneNode(true)
+    ghost.querySelectorAll('.ui-sliding-indicator').forEach(el => el.remove())
+    ghost.className = 'dock-mode-merge-ghost'
+    ghost.removeAttribute('role')
+    ghost.removeAttribute('aria-label')
+    ghost.setAttribute('aria-hidden', 'true')
+    ghost.querySelectorAll('button').forEach(btn => {
+      btn.tabIndex = -1
+      btn.removeAttribute('data-dock-mode')
+    })
+    ghost.style.left = `${pillBox.left}px`
+    ghost.style.top = `${pillBox.top}px`
+    ghost.style.width = `${pillBox.width}px`
+    ghost.style.height = `${pillBox.height}px`
+    dockBrand.append(ghost)
+    activeModeMergeGhost = ghost
+
+    const removeGhost = () => {
+      if (activeModeMergeGhost === ghost) activeModeMergeGhost = null
+      activeModeMergeAnim = null
+      ghost.remove()
+    }
+    if (typeof ghost.animate === 'function') {
+      const anim = ghost.animate(
+        [
+          { transform: 'translate3d(0, 0, 0) scale(1, 1)', opacity: 1, offset: 0 },
+          {
+            transform: `translate3d(${Math.round(delta.dx * 0.78)}px, ${Math.round(delta.dy * 0.78)}px, 0) scale(0.72, 0.88)`,
+            opacity: 0.96,
+            offset: 0.62,
+          },
+          {
+            transform: `translate3d(${delta.dx}px, ${delta.dy}px, 0) scale(0.28, 0.72)`,
+            opacity: 0,
+            offset: 1,
+          },
+        ],
+        { duration: 380, easing: 'cubic-bezier(0.32, 0, 0.2, 1)', fill: 'forwards' },
+      )
+      activeModeMergeAnim = anim
+      anim.onfinish = removeGhost
+      anim.oncancel = removeGhost
+    } else {
+      window.setTimeout(removeGhost, 380)
+    }
+
+    dockBrandBtn.classList.remove('is-mode-merging')
+    void dockBrandBtn.offsetWidth
+    dockBrandBtn.classList.add('is-mode-merging')
+    modeMergeTimer = window.setTimeout(() => {
+      dockBrandBtn.classList.remove('is-mode-merging')
+      modeMergeTimer = null
+    }, 1020)
+  }
+
+  function syncBrandModeButton() {
+    if (!dockBrandBtn) return
+    const currentMode = mode()
+    const hasDocTabs = document.body.classList.contains('dock-has-doc-tabs')
+    const decision = resolveDockBrandClickAction({
+      hasDocTabs,
+      currentMode,
+      modePillHidden: isModePillHiddenByViewport(),
+      generalModeAvailable: isGeneralModeAvailable(),
+    })
+    if (decision.action === 'switch-mode') {
+      const label = decision.targetMode === 'general'
+        ? t('navigation:dockSwitchToGeneral')
+        : t('navigation:dockSwitchToResearch')
+      dockBrandBtn.dataset.brandAction = 'switch-mode'
+      dockBrandBtn.dataset.targetMode = decision.targetMode
+      dockBrandBtn.setAttribute('aria-label', label)
+      if (dockBrandTip) dockBrandTip.textContent = label
+    } else {
+      dockBrandBtn.dataset.brandAction = 'home'
+      dockBrandBtn.dataset.targetMode = ''
+      dockBrandBtn.setAttribute('aria-label', 'EasyPaper')
+      if (dockBrandTip) dockBrandTip.textContent = ''
+    }
+  }
 
   let studioCloseTimer = null
   let lastStudioPage = loadLastStudioPage()
@@ -374,6 +579,17 @@ export function installWorkspaceLayoutChrome({
 
   dockBrand.addEventListener('click', event => {
     if (event.target.closest('[data-dock-home]')) {
+      const decision = resolveDockBrandClickAction({
+        hasDocTabs: document.body.classList.contains('dock-has-doc-tabs'),
+        currentMode: mode(),
+        modePillHidden: isModePillHiddenByViewport(),
+        generalModeAvailable: isGeneralModeAvailable(),
+      })
+      if (decision.action === 'switch-mode' && decision.targetMode) {
+        closeStudioMenu(true)
+        document.querySelector(`#workspace-mode-switch [data-workspace-mode="${decision.targetMode}"]`)?.click()
+        return
+      }
       openPage('dashboard')
       return
     }
@@ -484,6 +700,7 @@ export function installWorkspaceLayoutChrome({
     if (studioHeading) studioHeading.textContent = t('navigation:arcSectionStudio')
     arcAiBtn.querySelector('.sidebar-nav-label').textContent = t('navigation:aiAssistant')
     arcAiBtn.querySelector('.sidebar-tooltip').textContent = t('navigation:aiAssistant')
+    syncBrandModeButton()
     buildDockNav(true)
   }
 
@@ -495,10 +712,16 @@ export function installWorkspaceLayoutChrome({
 
   function syncModePills() {
     const currentMode = mode()
+    const modeChanged = lastBrandMode !== null && lastBrandMode !== currentMode
+    lastBrandMode = currentMode
     dockBrand.querySelectorAll('[data-dock-mode]').forEach(btn => {
       btn.setAttribute('aria-selected', String(btn.dataset.dockMode === currentMode))
     })
     dockModeIndicator?.sync(true)
+    syncBrandModeButton()
+    if (modeChanged && document.body.classList.contains('dock-has-doc-tabs')) {
+      triggerModeSwitchPulse()
+    }
     const studioHeading = sidebar.querySelector('[data-arc-section="studio"]')
     if (studioHeading) studioHeading.hidden = currentMode === 'general'
   }
@@ -522,9 +745,20 @@ export function installWorkspaceLayoutChrome({
     }
 
     const hadDocTabs = document.body.classList.contains('dock-has-doc-tabs')
+    const shouldAnimateMerge = initializedTabSync && !hadDocTabs && hasDocTabs
+    const pillBoxBeforeMerge = shouldAnimateMerge ? measureBoxInBrand(dockModePill) : null
+    const logoBoxBeforeMerge = shouldAnimateMerge ? measureBoxInBrand(dockBrandLogo) : null
+    initializedTabSync = true
+
     document.body.classList.toggle('dock-has-doc-tabs', hasDocTabs)
     shell.classList.toggle('dock-has-doc-tabs', hasDocTabs)
     if (hadDocTabs !== hasDocTabs) closeStudioMenu(true)
+    syncBrandModeButton()
+    if (shouldAnimateMerge && pillBoxBeforeMerge && logoBoxBeforeMerge && dockBrandBtn?.dataset.brandAction === 'switch-mode') {
+      playModeMergeAnimation(pillBoxBeforeMerge, logoBoxBeforeMerge)
+    } else if (hadDocTabs && !hasDocTabs) {
+      cancelModeMergeAnimation()
+    }
 
     dockNavCluster.querySelectorAll('[data-dock-page]').forEach(btn => {
       const isCurrent = !lastActiveIsDocument && btn.dataset.dockPage === lastActivePage
@@ -597,7 +831,10 @@ export function installWorkspaceLayoutChrome({
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') closeStudioMenu()
   })
-  window.addEventListener('resize', () => closeStudioMenu(true))
+  window.addEventListener('resize', () => {
+    closeStudioMenu(true)
+    syncBrandModeButton()
+  })
   document.addEventListener('easypaper:locale-changed', () => syncStaticLabels())
   const themeObserver = new MutationObserver(() => syncThemeIcon())
   themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme-id'] })

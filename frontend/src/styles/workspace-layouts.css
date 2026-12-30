@@ -124,6 +124,7 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel.is-closing:not(.ai-panel-
 
 /* Left brand + mode switcher */
 body[data-ui-layout="dock"]:not(.minimal-ui) .dock-brand-area {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -131,6 +132,8 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .dock-brand-area {
   z-index: 4;
 }
 .dock-brand-btn {
+  position: relative;
+  z-index: 4;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -142,15 +145,88 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .dock-brand-area {
   font-family: inherit;
 }
 .dock-brand-logo {
+  position: relative;
   width: 32px;
   height: 32px;
   border-radius: 999px;
   display: grid;
   place-items: center;
+  overflow: visible;
   background: var(--ink-btn-bg, var(--text-primary));
   color: var(--ink-btn-fg, var(--bg-surface));
   flex-shrink: 0;
-  transition: transform 180ms var(--ease-ui);
+  transition: transform 180ms var(--ease-ui), box-shadow 220ms var(--ease-ui);
+}
+.dock-brand-logo::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink-btn-bg, var(--text-primary));
+  opacity: 0;
+  pointer-events: none;
+}
+.dock-brand-mark,
+.dock-brand-swap-icon {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    opacity 200ms ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dock-brand-mark {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+.dock-brand-swap-icon {
+  opacity: 0;
+  transform: scale(0.5) rotate(-32deg);
+}
+.dock-brand-mode-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1.5px solid var(--bg-base);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  transform: scale(0.4);
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.dock-brand-btn[data-brand-action="switch-mode"] .dock-brand-mode-badge {
+  opacity: 1;
+  transform: scale(1);
+  transition-delay: 120ms;
+}
+.dock-brand-btn[data-brand-action="switch-mode"]:hover .dock-brand-mark,
+.dock-brand-btn[data-brand-action="switch-mode"]:focus-visible .dock-brand-mark {
+  opacity: 0;
+  transform: scale(0.5) rotate(32deg);
+}
+.dock-brand-btn[data-brand-action="switch-mode"]:hover .dock-brand-swap-icon,
+.dock-brand-btn[data-brand-action="switch-mode"]:focus-visible .dock-brand-swap-icon {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+.dock-brand-btn[data-brand-action="switch-mode"]:hover .dock-brand-mode-badge,
+.dock-brand-btn[data-brand-action="switch-mode"]:focus-visible .dock-brand-mode-badge {
+  transition-delay: 0ms;
+  opacity: 0;
+  transform: scale(0.45);
 }
 .dock-brand-btn:hover .dock-brand-logo {
   transform: scale(1.04);
@@ -159,6 +235,123 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .dock-brand-area {
   transform: scale(0.94);
   transition-duration: var(--dur-press, 80ms);
 }
+
+@keyframes dock-logo-absorb {
+  0% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes dock-logo-merge-ring {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.62);
+  }
+}
+@keyframes dock-brand-mark-merge-peek {
+  0% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  20%,
+  72% {
+    opacity: 0;
+    transform: scale(0.45) rotate(32deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+@keyframes dock-brand-swap-merge-peek {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) rotate(-32deg);
+  }
+  20%,
+  72% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.45) rotate(24deg);
+  }
+}
+@keyframes dock-brand-badge-merge-dock {
+  0%,
+  72% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes dock-logo-switch-spin {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  45% {
+    transform: scale(1.1) rotate(180deg);
+  }
+  100% {
+    transform: scale(1) rotate(360deg);
+  }
+}
+
+.dock-brand-btn.is-mode-merging .dock-brand-logo {
+  animation: dock-logo-absorb 380ms cubic-bezier(0.22, 1, 0.36, 1) 210ms 1;
+}
+.dock-brand-btn.is-mode-merging .dock-brand-logo::after {
+  animation: dock-logo-merge-ring 500ms cubic-bezier(0.16, 1, 0.3, 1) 210ms 1;
+}
+.dock-brand-btn.is-mode-merging .dock-brand-mark {
+  animation: dock-brand-mark-merge-peek 780ms cubic-bezier(0.22, 1, 0.36, 1) 200ms 1;
+}
+.dock-brand-btn.is-mode-merging .dock-brand-swap-icon {
+  animation: dock-brand-swap-merge-peek 780ms cubic-bezier(0.22, 1, 0.36, 1) 200ms 1;
+}
+.dock-brand-btn.is-mode-merging .dock-brand-mode-badge {
+  animation: dock-brand-badge-merge-dock 980ms cubic-bezier(0.22, 1, 0.36, 1) 0ms 1 both;
+}
+.dock-brand-btn.is-mode-switched .dock-brand-mode-badge {
+  animation: dock-logo-switch-spin 340ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.dock-brand-tip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  transform: translateY(-4px);
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--ink-btn-bg, #17181a);
+  color: var(--ink-btn-fg, #ffffff);
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 40;
+  transition: opacity 150ms ease, transform 180ms var(--ease-ui);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dock-brand-btn[data-brand-action="switch-mode"]:hover .dock-brand-tip,
+body[data-ui-layout="dock"]:not(.minimal-ui) .dock-brand-btn[data-brand-action="switch-mode"]:focus-visible .dock-brand-tip {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .dock-brand-name {
   font-size: 14px;
   font-weight: 700;
@@ -167,7 +360,7 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .dock-brand-area {
   opacity: 1;
   overflow: hidden;
   white-space: nowrap;
-  transition: max-width 380ms var(--ease-ui), opacity 220ms ease;
+  transition: max-width 320ms var(--ease-ui), opacity 140ms ease;
 }
 body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-brand-area,
 body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-brand-btn {
@@ -189,14 +382,60 @@ body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-brand-name 
   max-width: 160px;
   opacity: 1;
   overflow: hidden;
-  transition: max-width 360ms var(--ease-ui), opacity 220ms ease, border-color 220ms ease, padding 320ms ease;
+  transform: translate3d(0, 0, 0) scale(1);
+  transform-origin: left center;
+  transition:
+    max-width 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease,
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    padding 300ms ease;
 }
 body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-mode-pill {
   max-width: 0;
   opacity: 0;
   padding: 0;
   border-color: transparent;
+  transform: translate3d(-32px, 0, 0) scale(0.82);
   pointer-events: none;
+  transition:
+    max-width 220ms var(--ease-ui),
+    opacity 70ms ease,
+    transform 220ms var(--ease-ui),
+    border-color 70ms ease,
+    padding 220ms ease;
+}
+.dock-mode-merge-ghost {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-btn-sh, var(--shadow-minimal));
+  gap: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.dock-mode-merge-ghost button {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-family: inherit;
+}
+.dock-mode-merge-ghost button[aria-selected="true"] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-minimal);
 }
 .dock-mode-pill button {
   height: 24px;
@@ -5071,6 +5310,11 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-send-btn[data-st
     animation: ui-fade-out-reduced 110ms ease-out forwards !important;
   }
   .dock-brand-logo,
+  .dock-brand-logo::after,
+  .dock-brand-mark,
+  .dock-brand-swap-icon,
+  .dock-brand-mode-badge,
+  .dock-brand-tip,
   .dock-brand-name,
   .dock-mode-pill,
   .dock-mode-pill button,
