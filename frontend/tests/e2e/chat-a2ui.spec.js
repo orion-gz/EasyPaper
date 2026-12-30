@@ -997,3 +997,83 @@ test('Static HTML-first SandboxVisual omits Reset/redundant tag and supports dec
   await expect(wrap.locator('.a2ui-sandbox-error')).toHaveClass(/hidden/)
 })
 
+test('SandboxVisual Expand button opens a true viewport lightbox modal wider than the narrow chat panel', async ({ page }) => {
+  const tallSurface = {
+    version: '1.0',
+    surfaceId: 'expand_modal_test_1',
+    catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json',
+    rootId: 'root',
+    dataModel: {},
+    components: [{
+      id: 'root',
+      type: 'SandboxVisual',
+      title: 'EEGNet Architecture: Very Long Title That Truncates Inside Narrow Sidebar',
+      caption: 'Full-width interactive canvas',
+      height: 560,
+      html: '<div class="ep-stack"><div id="mode-badge" class="ep-badge">inline</div><div style="height:520px;border:1px dashed var(--ep-border);display:grid;place-items:center">Diagram Stage</div><button id="cite-modal" type="button" class="ep-cite" data-ep-page="2">p. 2</button></div>',
+      css: '',
+      js: 'document.getElementById("mode-badge").textContent = window.easypaper.expanded ? "expanded" : "inline";',
+    }],
+  }
+
+  await mockBaseRoutes(page, { documents: [docA] })
+  await page.route('**/api/library/*/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+  const conversation = { id: 'conv_expand_modal', kind: 'document', target: docA.id, target_label: docA.metadata.title, title: docA.metadata.title, legacy: 0, created_at: docA.created_at }
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({
+        json: {
+          conversation,
+          messages: [
+            { id: 1, role: 'user', content: 'Show EEGNet', content_revision: 1, stale: false },
+            { id: 2, role: 'assistant', content: 'Here is EEGNet.', content_revision: 1, stale: false, evidence: [], ui: tallSurface },
+          ],
+        },
+      })
+    : route.fulfill({ json: { conversations: [conversation] } }))
+
+  await gotoApp(page)
+  await page.evaluate(id => { location.hash = `#viewer?id=${id}` }, docA.id)
+  await expect(page.locator('.workspace-document-frame:not([hidden])').contentFrame().locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel')).toBeVisible()
+
+  const wrap = page.locator('#ai-panel-messages .a2ui-sandbox-wrap').first()
+  const inlineFrameEl = wrap.locator('iframe.a2ui-sandbox-frame')
+  await expect(inlineFrameEl).toBeVisible()
+  const inlineBox = await inlineFrameEl.boundingBox()
+  const inlineFrame = page.frameLocator('#ai-panel-messages iframe.a2ui-sandbox-frame').first()
+  await expect(inlineFrame.locator('#mode-badge')).toHaveText('inline')
+
+  // Click "크게 보기" -> opens viewport-level lightbox modal
+  const expandBtn = wrap.locator('.a2ui-sandbox-btn[aria-expanded]')
+  await expect(expandBtn).toHaveText('크게 보기')
+  await expandBtn.click()
+  await expect(expandBtn).toHaveAttribute('aria-expanded', 'true')
+  await expect(expandBtn).toHaveText('작게 보기')
+
+  const overlay = page.locator('.a2ui-expand-overlay')
+  await expect(overlay).toBeVisible()
+  await expect(overlay.locator('.a2ui-expand-title')).toHaveText('EEGNet Architecture: Very Long Title That Truncates Inside Narrow Sidebar')
+
+  const modalFrameEl = overlay.locator('iframe.a2ui-sandbox-frame--expanded')
+  await expect(modalFrameEl).toBeVisible()
+  const modalBox = await modalFrameEl.boundingBox()
+  expect(modalBox.width).toBeGreaterThan(inlineBox.width * 1.4)
+
+  const modalFrame = page.frameLocator('.a2ui-expand-overlay iframe.a2ui-sandbox-frame--expanded')
+  await expect(modalFrame.locator('#mode-badge')).toHaveText('expanded')
+
+  // Escape closes modal cleanly
+  await page.keyboard.press('Escape')
+  await expect(overlay).toHaveCount(0)
+  await expect(expandBtn).toHaveAttribute('aria-expanded', 'false')
+
+  // Re-open and click [data-ep-page] inside modal -> closes modal after jumping page
+  await expandBtn.click()
+  await expect(overlay).toBeVisible()
+  await modalFrame.locator('#cite-modal').click()
+  await expect(overlay).toHaveCount(0)
+})
+

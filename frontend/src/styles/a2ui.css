@@ -1900,6 +1900,77 @@ body.light-theme .a2ui-heatmap-cell.is-high,
   border: 0;
   background: transparent;
 }
+.a2ui-sandbox-frame--expanded {
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Viewport-level lightbox modal for SandboxVisual ("Expand" / "크게 보기") */
+.a2ui-expand-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-modal, 1000) + 20);
+  padding: clamp(14px, 3vh, 28px) clamp(12px, 3vw, 32px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--overlay-backdrop, rgba(10, 11, 15, 0.64));
+  backdrop-filter: blur(4px);
+}
+.a2ui-expand-dialog {
+  width: min(1180px, 94vw);
+  height: min(880px, 90vh);
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--modal-radius, 12px);
+  border: 1px solid var(--border-strong, var(--border, rgba(148, 163, 184, 0.28)));
+  background: var(--bg-surface, #15171a);
+  color: var(--text-primary, inherit);
+  box-shadow: var(--modal-shadow, 0 24px 60px rgba(0, 0, 0, 0.42));
+  overflow: hidden;
+  --a2ui-border: color-mix(in srgb, var(--chat-border, var(--border, #64748b)) 88%, transparent);
+  --a2ui-border-subtle: color-mix(in srgb, var(--chat-border, var(--border, #64748b)) 58%, transparent);
+  --a2ui-hover: var(--bg-hover, color-mix(in srgb, var(--text-primary, #94a3b8) 8%, transparent));
+  --a2ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --a2ui-series-danger: var(--error, #dc2626);
+}
+.a2ui-expand-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--a2ui-border-subtle);
+  flex-shrink: 0;
+}
+.a2ui-expand-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  color: var(--text-primary, inherit);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.a2ui-expand-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-base, var(--bg-surface, transparent));
+}
+.a2ui-expand-caption {
+  flex-shrink: 0;
+}
+.a2ui-expand-close-btn {
+  border-color: var(--a2ui-border);
+  font-weight: 550;
+}
 .a2ui-sandbox-caption {
   padding: 7px 13px;
   border-top: 1px solid var(--a2ui-border-subtle);

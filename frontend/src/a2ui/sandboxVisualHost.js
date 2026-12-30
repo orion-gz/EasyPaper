@@ -281,15 +281,16 @@ export function readEasyPaperThemeTokens() {
   }
 }
 
-export function buildSandboxSrcdoc({ html = '', css = '', js = '', extraCss = '', themeTokens = {}, channelToken = '' }) {
+export function buildSandboxSrcdoc({ html = '', css = '', js = '', extraCss = '', themeTokens = {}, channelToken = '', expanded = false }) {
   const varsCss = serializeThemeVars(themeTokens)
   const safeExtraCss = escapeStyleClose(extraCss)
   const safeCss = escapeStyleClose(css)
   const safeJs = escapeScriptClose(js)
   const tokenJson = JSON.stringify(String(channelToken || ''))
+  const isExpanded = Boolean(expanded)
 
   return `<!doctype html>
-<html>
+<html${isExpanded ? ' data-ep-expanded="true"' : ''}>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -325,6 +326,9 @@ body {
 #__ep_root__ {
   padding: 13px 14px;
   display: flow-root;
+}
+html[data-ep-expanded="true"] #__ep_root__ {
+  padding: 18px 22px;
 }
 h1, h2, h3, h4, p { margin: 0; }
 h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; }
@@ -473,6 +477,7 @@ ${safeCss}
     post({ type: 'ep:action', action: act });
   }
   window.easypaper = Object.freeze({
+    expanded: ${isExpanded ? 'true' : 'false'},
     resize: function () { lastReported = 0; reportHeight(); },
     emitAction: function (action) {
       if (!action || typeof action !== 'object') return;
@@ -626,6 +631,143 @@ function generateChannelToken() {
   return 'ep_sb_' + Math.random().toString(36).slice(2) + Date.now().toString(36)
 }
 
+function mountSandboxFrameController(iframe, component, {
+  expanded = false,
+  errorBanner,
+  bridgeContext = {},
+  onAction,
+  onResize,
+  t,
+}) {
+  let channelToken = generateChannelToken()
+  let allowNextLoad = false
+  let lastAgentDispatchAt = 0
+  let mountSeq = 0
+  let disposed = false
+
+  const showError = (msg) => {
+    if (!errorBanner) return
+    errorBanner.textContent = msg || component.fallbackText || t('chat:a2ui.sandboxError') || 'Visual failed to render.'
+    errorBanner.classList.remove('hidden')
+  }
+
+  const mountSrcdoc = () => {
+    if (disposed) return
+    const seq = ++mountSeq
+    const rawHtml = component.html || ''
+    const { html: mathHtml, hasMath } = renderSandboxHtmlMath(rawHtml)
+
+    const applySrcdoc = (finalHtml, extraCss = '') => {
+      if (disposed || seq !== mountSeq) return
+      channelToken = generateChannelToken()
+      allowNextLoad = true
+      if (errorBanner) {
+        errorBanner.classList.add('hidden')
+        errorBanner.textContent = ''
+      }
+      const themeTokens = readEasyPaperThemeTokens()
+      iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
+      iframe.srcdoc = buildSandboxSrcdoc({
+        html: finalHtml,
+        css: component.css || '',
+        js: component.js || '',
+        extraCss,
+        themeTokens,
+        channelToken,
+        expanded,
+      })
+    }
+
+    if (!hasMath) {
+      applySrcdoc(rawHtml, '')
+      return
+    }
+
+    loadOfflineKatexCss().then((katexCss) => {
+      if (katexCss) {
+        applySrcdoc(mathHtml, katexCss)
+      } else {
+        const fallback = renderSandboxHtmlMath(rawHtml, { output: 'mathml' })
+        applySrcdoc(fallback.html, '')
+      }
+    })
+  }
+
+  // Kill-switch against unexpected iframe self-navigation (any load not initiated by mountSrcdoc)
+  const onLoad = () => {
+    if (allowNextLoad) {
+      allowNextLoad = false
+      return
+    }
+    channelToken = generateChannelToken()
+    allowNextLoad = true
+    iframe.srcdoc = ''
+    showError()
+  }
+  iframe.addEventListener('load', onLoad)
+
+  const onMessage = (event) => {
+    if (disposed || !iframe.isConnected) {
+      cleanup()
+      return
+    }
+    if (!isValidSandboxMessage(event, iframe.contentWindow, channelToken)) return
+    const msg = event.data
+    if (msg.type === 'ep:resize') {
+      if (typeof onResize === 'function') onResize(msg.height)
+    } else if (msg.type === 'ep:action' && msg.action && typeof onAction === 'function') {
+      const userActive = Boolean(navigator?.userActivation?.isActive)
+      const sanitized = sanitizeSandboxBridgeAction(msg.action, {
+        ...bridgeContext,
+        userActive,
+      })
+      if (!sanitized) return
+      if (sanitized.scope === 'agent') {
+        const now = Date.now()
+        if (now - lastAgentDispatchAt < SANDBOX_AGENT_COOLDOWN_MS) return
+        lastAgentDispatchAt = now
+      }
+      onAction(sanitized)
+    } else if (msg.type === 'ep:error') {
+      showError()
+    }
+  }
+
+  let themeObserver = null
+  if (typeof MutationObserver !== 'undefined' && document.body) {
+    themeObserver = new MutationObserver(() => {
+      if (disposed || !iframe.isConnected) {
+        cleanup()
+        return
+      }
+      try {
+        const themeTokens = readEasyPaperThemeTokens()
+        iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
+        iframe.contentWindow?.postMessage(
+          { token: channelToken, type: 'ep:theme', tokens: themeTokens },
+          '*',
+        )
+      } catch { /* ignore */ }
+    })
+    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-theme-id', 'class', 'style'] })
+  }
+
+  const cleanup = () => {
+    if (disposed) return
+    disposed = true
+    iframe.removeEventListener('load', onLoad)
+    window.removeEventListener('message', onMessage)
+    if (themeObserver) {
+      themeObserver.disconnect()
+      themeObserver = null
+    }
+  }
+
+  window.addEventListener('message', onMessage)
+  mountSrcdoc()
+  return { reset: mountSrcdoc, cleanup }
+}
+
 // With `maxHeight` the frame shows its whole content up to that height, so it needs no expand button.
 export function createSandboxVisualElement(component, { onAction, bridgeContext = {}, maxHeight, t: rawT } = {}) {
   const t = typeof rawT === 'function' ? rawT : (_k, fallback) => fallback || ''
@@ -642,7 +784,8 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   titleEl.className = 'a2ui-sandbox-title'
   const explicitTitle = String(component.title || '').trim()
   const fallbackBadge = t('chat:a2ui.sandboxBadge') || 'Interactive Visual'
-  titleEl.textContent = explicitTitle || fallbackBadge
+  const displayTitle = explicitTitle || fallbackBadge
+  titleEl.textContent = displayTitle
   titleGroup.append(titleEl)
   if (!explicitTitle) {
     const badgeEl = document.createElement('span')
@@ -665,6 +808,7 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   const expandBtn = document.createElement('button')
   expandBtn.type = 'button'
   expandBtn.className = 'a2ui-sandbox-btn'
+  expandBtn.setAttribute('aria-expanded', 'false')
   expandBtn.textContent = t('chat:a2ui.sandboxExpand') || 'Expand'
   if (!maxHeight) controls.append(expandBtn)
 
@@ -680,77 +824,24 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   iframe.setAttribute('sandbox', 'allow-scripts')
   iframe.setAttribute('referrerpolicy', 'no-referrer')
   iframe.setAttribute('loading', 'lazy')
-  iframe.setAttribute('title', component.title || 'Interactive Visual')
-  iframe.style.colorScheme = readEasyPaperThemeTokens()['--ep-color-scheme'] || 'dark'
+  iframe.setAttribute('title', displayTitle)
 
   let baseHeight = clampSandboxHeight(component.height, maxHeight)
-  let measuredHeight = baseHeight
-  let expanded = false
   iframe.style.height = `${baseHeight}px`
 
-  let channelToken = generateChannelToken()
-  let allowNextLoad = false
-  let lastAgentDispatchAt = 0
-
-  const showError = (msg) => {
-    errorBanner.textContent = msg || component.fallbackText || t('chat:a2ui.sandboxError') || 'Visual failed to render.'
-    errorBanner.classList.remove('hidden')
-  }
-
-  let mountSeq = 0
-
-  const mountSrcdoc = () => {
-    const seq = ++mountSeq
-    const rawHtml = component.html || ''
-    const { html: mathHtml, hasMath } = renderSandboxHtmlMath(rawHtml)
-
-    const applySrcdoc = (finalHtml, extraCss = '') => {
-      if (seq !== mountSeq) return
-      channelToken = generateChannelToken()
-      allowNextLoad = true
-      errorBanner.classList.add('hidden')
-      errorBanner.textContent = ''
-      const themeTokens = readEasyPaperThemeTokens()
-      iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
-      iframe.srcdoc = buildSandboxSrcdoc({
-        html: finalHtml,
-        css: component.css || '',
-        js: component.js || '',
-        extraCss,
-        themeTokens,
-        channelToken,
-      })
-    }
-
-    if (!hasMath) {
-      applySrcdoc(rawHtml, '')
-      return
-    }
-
-    loadOfflineKatexCss().then((katexCss) => {
-      if (katexCss) {
-        applySrcdoc(mathHtml, katexCss)
-      } else {
-        const fallback = renderSandboxHtmlMath(rawHtml, { output: 'mathml' })
-        applySrcdoc(fallback.html, '')
-      }
-    })
-  }
-
-  // Kill-switch against unexpected iframe self-navigation (any load not initiated by mountSrcdoc)
-  iframe.addEventListener('load', () => {
-    if (allowNextLoad) {
-      allowNextLoad = false
-      return
-    }
-    channelToken = generateChannelToken()
-    allowNextLoad = true
-    iframe.srcdoc = ''
-    showError()
-  })
-
-  mountSrcdoc()
   wrap.appendChild(iframe)
+
+  const inlineController = mountSandboxFrameController(iframe, component, {
+    expanded: false,
+    errorBanner,
+    bridgeContext,
+    onAction,
+    onResize: (rawHeight) => {
+      baseHeight = clampSandboxHeight(rawHeight, maxHeight)
+      iframe.style.height = `${baseHeight}px`
+    },
+    t,
+  })
 
   if (component.caption) {
     const cap = document.createElement('div')
@@ -761,83 +852,147 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
 
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
-      mountSrcdoc()
+      inlineController.reset()
     })
+  }
+
+  let activeModal = null
+
+  const closeExpandModal = ({ restoreFocus = true } = {}) => {
+    if (!activeModal) return
+    const modal = activeModal
+    activeModal = null
+    document.removeEventListener('keydown', modal.onKeyDown, true)
+    modal.controller.cleanup()
+    modal.overlay.remove()
+    expandBtn.setAttribute('aria-expanded', 'false')
+    expandBtn.textContent = t('chat:a2ui.sandboxExpand') || 'Expand'
+    if (restoreFocus && expandBtn.isConnected && typeof expandBtn.focus === 'function') {
+      expandBtn.focus()
+    }
+  }
+
+  const openExpandModal = () => {
+    if (activeModal || !document.body) return
+
+    const overlay = document.createElement('div')
+    overlay.className = 'modal-overlay is-visible a2ui-expand-overlay'
+    overlay.setAttribute('role', 'dialog')
+    overlay.setAttribute('aria-modal', 'true')
+    overlay.setAttribute('aria-label', displayTitle)
+
+    const dialog = document.createElement('div')
+    dialog.className = 'a2ui-expand-dialog'
+
+    const modalHeader = document.createElement('div')
+    modalHeader.className = 'a2ui-expand-header'
+
+    const modalTitle = document.createElement('h3')
+    modalTitle.className = 'a2ui-expand-title'
+    modalTitle.textContent = displayTitle
+
+    const modalControls = document.createElement('div')
+    modalControls.className = 'a2ui-sandbox-controls'
+
+    let modalResetBtn = null
+    if (hasInteractiveScript) {
+      modalResetBtn = document.createElement('button')
+      modalResetBtn.type = 'button'
+      modalResetBtn.className = 'a2ui-sandbox-btn'
+      modalResetBtn.textContent = t('chat:a2ui.sandboxReset') || 'Reset'
+      modalControls.append(modalResetBtn)
+    }
+
+    const closeBtn = document.createElement('button')
+    closeBtn.type = 'button'
+    closeBtn.className = 'a2ui-sandbox-btn a2ui-expand-close-btn'
+    closeBtn.textContent = t('chat:a2ui.sandboxCollapse') || 'Compact'
+    modalControls.append(closeBtn)
+
+    modalHeader.append(modalTitle, modalControls)
+    dialog.appendChild(modalHeader)
+
+    const modalError = document.createElement('div')
+    modalError.className = 'a2ui-sandbox-error hidden'
+    dialog.appendChild(modalError)
+
+    const modalBody = document.createElement('div')
+    modalBody.className = 'a2ui-expand-body'
+
+    const modalIframe = document.createElement('iframe')
+    modalIframe.className = 'a2ui-sandbox-frame a2ui-sandbox-frame--expanded'
+    modalIframe.setAttribute('sandbox', 'allow-scripts')
+    modalIframe.setAttribute('referrerpolicy', 'no-referrer')
+    modalIframe.setAttribute('loading', 'eager')
+    modalIframe.setAttribute('title', displayTitle)
+    modalBody.appendChild(modalIframe)
+    dialog.appendChild(modalBody)
+
+    if (component.caption) {
+      const modalCap = document.createElement('div')
+      modalCap.className = 'a2ui-sandbox-caption a2ui-expand-caption'
+      modalCap.textContent = component.caption
+      dialog.appendChild(modalCap)
+    }
+
+    overlay.appendChild(dialog)
+    document.body.appendChild(overlay)
+
+    const modalController = mountSandboxFrameController(modalIframe, component, {
+      expanded: true,
+      errorBanner: modalError,
+      bridgeContext,
+      onAction: (act) => {
+        if (typeof onAction === 'function') onAction(act)
+        if (act?.name === 'jump_page') {
+          closeExpandModal({ restoreFocus: false })
+        }
+      },
+      t,
+    })
+
+    if (modalResetBtn) {
+      modalResetBtn.addEventListener('click', () => {
+        modalController.reset()
+      })
+    }
+
+    closeBtn.addEventListener('click', () => {
+      closeExpandModal({ restoreFocus: true })
+    })
+
+    overlay.addEventListener('click', (ev) => {
+      if (ev.target === overlay) {
+        closeExpandModal({ restoreFocus: true })
+      }
+    })
+
+    const onKeyDown = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault()
+        if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation()
+        else if (typeof ev.stopPropagation === 'function') ev.stopPropagation()
+        closeExpandModal({ restoreFocus: true })
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+
+    activeModal = { overlay, controller: modalController, onKeyDown }
+    expandBtn.setAttribute('aria-expanded', 'true')
+    expandBtn.textContent = t('chat:a2ui.sandboxCollapse') || 'Compact'
+    if (typeof closeBtn.focus === 'function') closeBtn.focus()
   }
 
   expandBtn.addEventListener('click', () => {
-    expanded = !expanded
-    const expandedHeight = Math.min(Math.max(measuredHeight, baseHeight, 520), 960)
-    iframe.style.height = `${expanded ? expandedHeight : baseHeight}px`
-    expandBtn.textContent = expanded
-      ? (t('chat:a2ui.sandboxCollapse') || 'Compact')
-      : (t('chat:a2ui.sandboxExpand') || 'Expand')
+    if (activeModal) closeExpandModal({ restoreFocus: true })
+    else openExpandModal()
   })
 
-  const onMessage = (event) => {
-    if (!iframe.isConnected) {
-      cleanup()
-      return
-    }
-    if (!isValidSandboxMessage(event, iframe.contentWindow, channelToken)) return
-    const msg = event.data
-    if (msg.type === 'ep:resize') {
-      const rawH = Number(msg.height)
-      if (Number.isFinite(rawH) && rawH > 0) {
-        measuredHeight = Math.round(rawH)
-      }
-      baseHeight = clampSandboxHeight(msg.height, maxHeight)
-      if (!expanded) {
-        iframe.style.height = `${baseHeight}px`
-      } else {
-        iframe.style.height = `${Math.min(Math.max(measuredHeight, baseHeight, 520), 960)}px`
-      }
-    } else if (msg.type === 'ep:action' && msg.action && typeof onAction === 'function') {
-      const userActive = Boolean(navigator?.userActivation?.isActive)
-      const sanitized = sanitizeSandboxBridgeAction(msg.action, {
-        ...bridgeContext,
-        userActive,
-      })
-      if (!sanitized) return
-      if (sanitized.scope === 'agent') {
-        const now = Date.now()
-        if (now - lastAgentDispatchAt < SANDBOX_AGENT_COOLDOWN_MS) return
-        lastAgentDispatchAt = now
-      }
-      onAction(sanitized)
-    } else if (msg.type === 'ep:error') {
-      showError()
-    }
-  }
-
-  let themeObserver = null
-  if (typeof MutationObserver !== 'undefined' && document.body) {
-    themeObserver = new MutationObserver(() => {
-      if (!iframe.isConnected) {
-        cleanup()
-        return
-      }
-      try {
-        const themeTokens = readEasyPaperThemeTokens()
-        iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
-        iframe.contentWindow?.postMessage(
-          { token: channelToken, type: 'ep:theme', tokens: themeTokens },
-          '*',
-        )
-      } catch { /* ignore */ }
-    })
-    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-theme-id', 'class', 'style'] })
-  }
-
   const cleanup = () => {
-    window.removeEventListener('message', onMessage)
-    if (themeObserver) {
-      themeObserver.disconnect()
-      themeObserver = null
-    }
+    closeExpandModal({ restoreFocus: false })
+    inlineController.cleanup()
   }
 
-  window.addEventListener('message', onMessage)
   wrap._a2uiCleanup = cleanup
   return wrap
 }
