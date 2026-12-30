@@ -4,9 +4,45 @@ import { computePosition, offset, flip, shift } from '@floating-ui/dom'
 
 const autoAnimatedElements = new WeakMap()
 const slidingIndicators = new WeakMap()
+const layoutObservers = new WeakMap()
 const revealAnimations = new WeakMap()
 const iconPopAnimations = new WeakMap()
 const floatingAnimations = new WeakMap()
+
+function getBodyLayoutKey(body) {
+  if (!body) return ''
+  const layout = body.dataset?.uiLayout || ''
+  const minimal = body.classList?.contains?.('minimal-ui') ? '1' : '0'
+  const dockDocs = body.classList?.contains?.('dock-has-doc-tabs') ? '1' : '0'
+  return `${layout}|${minimal}|${dockDocs}`
+}
+
+function subscribeBodyLayoutChange(doc, listener) {
+  const body = doc?.body
+  if (!body || typeof MutationObserver !== 'function') return () => {}
+  let entry = layoutObservers.get(doc)
+  if (!entry) {
+    const listeners = new Set()
+    let lastKey = getBodyLayoutKey(body)
+    const observer = new MutationObserver(() => {
+      const nextKey = getBodyLayoutKey(body)
+      if (nextKey === lastKey) return
+      lastKey = nextKey
+      for (const fn of [...listeners]) fn()
+    })
+    observer.observe(body, { attributes: true, attributeFilter: ['data-ui-layout', 'class'] })
+    entry = { observer, listeners }
+    layoutObservers.set(doc, entry)
+  }
+  entry.listeners.add(listener)
+  return () => {
+    entry.listeners.delete(listener)
+    if (entry.listeners.size === 0) {
+      entry.observer.disconnect()
+      layoutObservers.delete(doc)
+    }
+  }
+}
 
 export function prefersReducedMotion() {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
@@ -187,25 +223,35 @@ export function flipChildrenMove(container, renderFn, {
   if (!container || prefersReducedMotion() || typeof container.querySelectorAll !== 'function') {
     return renderFn()
   }
-  const prevLefts = new Map()
+  const prevRects = new Map()
   for (const el of container.querySelectorAll(itemSelector)) {
     const key = el.getAttribute?.(keyAttr)
-    if (key && el.offsetWidth > 0) prevLefts.set(key, el.getBoundingClientRect().left)
+    if (key && el.offsetWidth > 0) {
+      const rect = el.getBoundingClientRect()
+      prevRects.set(key, { left: rect.left, top: rect.top })
+    }
   }
   const result = renderFn()
-  if (!prevLefts.size) return result
+  if (!prevRects.size) return result
   const scale = Number(globalThis.document?.documentElement?.style?.zoom) || 1
   const easing = 'cubic-bezier(0.16, 1, 0.3, 1)'
   for (const el of container.querySelectorAll(itemSelector)) {
     if (typeof el.animate !== 'function') continue
     const key = el.getAttribute?.(keyAttr)
     if (!key) continue
-    if (prevLefts.has(key)) {
-      const dx = (prevLefts.get(key) - el.getBoundingClientRect().left) / scale
-      if (Math.abs(dx) > 1) {
+    if (prevRects.has(key)) {
+      const prev = prevRects.get(key)
+      const next = el.getBoundingClientRect()
+      const rawDx = (prev.left - next.left) / scale
+      const rawDy = (prev.top - next.top) / scale
+      const dx = Math.abs(rawDx) > 1 ? rawDx : 0
+      const dy = Math.abs(rawDy) > 1 ? rawDy : 0
+      if (dx !== 0 || dy !== 0) {
+        const tx = dx ? `${dx}px` : '0'
+        const ty = dy ? `${dy}px` : '0'
         el.animate(
           [
-            { transform: `translate3d(${dx}px, 0, 0)` },
+            { transform: `translate3d(${tx}, ${ty}, 0)` },
             { transform: 'translate3d(0, 0, 0)' },
           ],
           { duration, easing, fill: 'none' }
@@ -263,6 +309,7 @@ export function bindSlidingIndicator(container, {
 
   let initialized = false
   let lastVisualRect = null
+  let lastTarget = null
   let activeAnim = null
   let syncing = false
 
@@ -286,8 +333,39 @@ export function bindSlidingIndicator(container, {
     }
   }
 
+  const resolveEffectiveMode = () => {
+    if (typeof globalThis.getComputedStyle === 'function') {
+      try {
+        const override = globalThis.getComputedStyle(container).getPropertyValue?.('--sliding-indicator-mode')?.trim()
+        if (override === 'pill' || override === 'underline') return override
+      } catch { /* ignore detached or mocked computedStyle errors */ }
+    }
+    return variant
+  }
+
+  const resolveCrossGroupMode = () => {
+    if (typeof globalThis.getComputedStyle === 'function') {
+      try {
+        return globalThis.getComputedStyle(container).getPropertyValue?.('--sliding-cross-group')?.trim() || 'slide'
+      } catch { /* ignore */ }
+    }
+    return 'slide'
+  }
+
+  const isMountHostHidden = () => {
+    if (typeof globalThis.getComputedStyle !== 'function') return false
+    try {
+      return globalThis.getComputedStyle(mountHost)?.display === 'none'
+    } catch {
+      return false
+    }
+  }
+
   const computeVisualRect = (bounds) => {
-    if (variant === 'tab') {
+    const effectiveMode = resolveEffectiveMode()
+    indicator.classList?.toggle?.('is-mode-pill', effectiveMode === 'pill')
+    indicator.classList?.toggle?.('is-mode-underline', effectiveMode === 'underline')
+    if (effectiveMode === 'tab') {
       const isEditorial = indicator.ownerDocument?.body?.dataset.uiStyle === 'editorial'
       const inset = Math.min(8, Math.max(0, (bounds.w - 16) / 2))
       return {
@@ -297,7 +375,7 @@ export function bindSlidingIndicator(container, {
         h: 2,
       }
     }
-    if (variant === 'underline') {
+    if (effectiveMode === 'underline') {
       return { x: bounds.x, y: bounds.y + bounds.h - 2, w: bounds.w, h: 2 }
     }
     return { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }
@@ -319,12 +397,20 @@ export function bindSlidingIndicator(container, {
       if (reattached) {
         mountHost.prepend(indicator)
       }
+      if (isMountHostHidden()) {
+        cancelActiveAnim()
+        indicator.style.opacity = '0'
+        lastVisualRect = null
+        lastTarget = null
+        return
+      }
       alignExternalHost()
       const target = findActiveControl(container, itemSelector, activePredicate)
       if (!target) {
         cancelActiveAnim()
         indicator.style.opacity = '0'
         lastVisualRect = null
+        lastTarget = null
         return
       }
       const rawBounds = measureBoundsInContainer(container, target)
@@ -332,6 +418,7 @@ export function bindSlidingIndicator(container, {
         cancelActiveAnim()
         indicator.style.opacity = '0'
         lastVisualRect = null
+        lastTarget = null
         return
       }
       const nextBounds = isExternalHost
@@ -352,7 +439,16 @@ export function bindSlidingIndicator(container, {
           Math.abs(nextRect.h - lastVisualRect.h) > 1)
       )
       const prevRect = lastVisualRect
+      const prevTarget = lastTarget
       const canAnimate = initialized && shouldAnimate && !prefersReducedMotion() && moved
+      const crossGroupFade = Boolean(
+        canAnimate &&
+        prevTarget &&
+        prevTarget.parentElement &&
+        target.parentElement &&
+        prevTarget.parentElement !== target.parentElement &&
+        resolveCrossGroupMode() === 'fade'
+      )
 
       if (initialized && shouldAnimate && !reattached && lastVisualRect && !moved) {
         return
@@ -362,20 +458,32 @@ export function bindSlidingIndicator(container, {
       applyVisualRect(nextRect)
 
       if (canAnimate && prevRect && nextRect.w > 0 && nextRect.h > 0 && typeof indicator.animate === 'function') {
-        const sx = prevRect.w / nextRect.w
-        const sy = prevRect.h / nextRect.h
-        const needsScale = Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005
-        const fromTransform = needsScale
-          ? `translate3d(${prevRect.x}px, ${prevRect.y}px, 0) scale(${sx}, ${sy})`
-          : `translate3d(${prevRect.x}px, ${prevRect.y}px, 0)`
-        const toTransform = needsScale
-          ? `translate3d(${nextRect.x}px, ${nextRect.y}px, 0) scale(1, 1)`
-          : `translate3d(${nextRect.x}px, ${nextRect.y}px, 0)`
-        indicator.style.willChange = 'transform'
+        let keyframes
+        let animDuration
+        if (crossGroupFade) {
+          keyframes = [
+            { opacity: 0, transform: `translate3d(${nextRect.x}px, ${nextRect.y}px, 0) scale(0.96)` },
+            { opacity: 1, transform: `translate3d(${nextRect.x}px, ${nextRect.y}px, 0) scale(1)` },
+          ]
+          animDuration = 160
+        } else {
+          const sx = prevRect.w / nextRect.w
+          const sy = prevRect.h / nextRect.h
+          const needsScale = Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005
+          const fromTransform = needsScale
+            ? `translate3d(${prevRect.x}px, ${prevRect.y}px, 0) scale(${sx}, ${sy})`
+            : `translate3d(${prevRect.x}px, ${prevRect.y}px, 0)`
+          const toTransform = needsScale
+            ? `translate3d(${nextRect.x}px, ${nextRect.y}px, 0) scale(1, 1)`
+            : `translate3d(${nextRect.x}px, ${nextRect.y}px, 0)`
+          keyframes = [{ transform: fromTransform }, { transform: toTransform }]
+          animDuration = Math.max(80, Math.round(duration * 1000))
+        }
+        indicator.style.willChange = crossGroupFade ? 'transform, opacity' : 'transform'
         const anim = indicator.animate(
-          [{ transform: fromTransform }, { transform: toTransform }],
+          keyframes,
           {
-            duration: Math.max(80, Math.round(duration * 1000)),
+            duration: animDuration,
             easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
             fill: 'none',
           },
@@ -397,10 +505,15 @@ export function bindSlidingIndicator(container, {
 
       initialized = true
       lastVisualRect = nextRect
+      lastTarget = target
     } finally {
       syncing = false
     }
   }
+
+  const unsubscribeLayout = subscribeBodyLayoutChange(indicator.ownerDocument || globalThis.document, () => {
+    sync(false)
+  })
 
   const mutationObserver = typeof MutationObserver === 'function'
     ? new MutationObserver(mutations => {
@@ -438,6 +551,7 @@ export function bindSlidingIndicator(container, {
     sync,
     destroy() {
       cancelActiveAnim()
+      unsubscribeLayout()
       mutationObserver?.disconnect()
       resizeObserver?.disconnect()
       if (isExternalHost) {

@@ -1,5 +1,6 @@
 import { icon } from './icons.js'
 import { t } from './i18n.js'
+import { bindSlidingIndicator, flipChildrenMove } from './interactiveUi.js'
 
 const BRAND_MARK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 9 Q12 13 16 13 Q12 13 12 17 Q12 13 8 13 Q12 13 12 9 Z" fill="currentColor" stroke="none"/></svg>'
 
@@ -98,6 +99,23 @@ export function installWorkspaceLayoutChrome({
   dockTrack.append(dockNavCluster, controls)
   if (topnavActions) topnav.insertBefore(dockRightUtils, topnavActions)
   else topnav.append(dockRightUtils)
+
+  const dockNavIndicator = bindSlidingIndicator(dockNavCluster, {
+    itemSelector: '.dock-nav-item',
+    variant: 'pill',
+    duration: 0.26,
+  })
+  const dockModePill = dockBrand.querySelector('.dock-mode-pill')
+  const dockModeIndicator = bindSlidingIndicator(dockModePill, {
+    itemSelector: '[data-dock-mode]',
+    variant: 'pill',
+    duration: 0.22,
+  })
+  dockNavCluster.addEventListener('transitionend', event => {
+    if (event.target === dockNavCluster && (event.propertyName === 'left' || event.propertyName === 'padding-left')) {
+      dockNavIndicator?.sync(false)
+    }
+  })
 
   let studioCloseTimer = null
   let lastStudioPage = loadLastStudioPage()
@@ -225,6 +243,7 @@ export function installWorkspaceLayoutChrome({
         <span class="dock-nav-tip" aria-hidden="true">${item.tip}</span>
       </button>
     `).join('')
+    dockNavIndicator?.sync(false)
   }
 
   dockNavCluster.addEventListener('click', event => {
@@ -292,6 +311,13 @@ export function installWorkspaceLayoutChrome({
     <div class="arc-section-heading arc-open-docs-heading"></div>
     <div class="arc-open-docs-list" role="tablist"></div>
   `
+  const arcOpenDocsList = arcOpenDocs.querySelector('.arc-open-docs-list')
+  const arcDocsIndicator = bindSlidingIndicator(arcOpenDocsList, {
+    itemSelector: '.arc-doc-tab',
+    variant: 'pill',
+    indicatorClass: 'ui-sliding-arc-doc',
+    duration: 0.22,
+  })
 
   const sidebarNav = sidebar.querySelector('#app-sidebar-nav')
   if (sidebarNav) {
@@ -373,6 +399,7 @@ export function installWorkspaceLayoutChrome({
     dockBrand.querySelectorAll('[data-dock-mode]').forEach(btn => {
       btn.setAttribute('aria-selected', String(btn.dataset.dockMode === currentMode))
     })
+    dockModeIndicator?.sync(true)
     const studioHeading = sidebar.querySelector('[data-arc-section="studio"]')
     if (studioHeading) studioHeading.hidden = currentMode === 'general'
   }
@@ -395,6 +422,7 @@ export function installWorkspaceLayoutChrome({
       }
     }
 
+    const hadDocTabs = document.body.classList.contains('dock-has-doc-tabs')
     document.body.classList.toggle('dock-has-doc-tabs', hasDocTabs)
     shell.classList.toggle('dock-has-doc-tabs', hasDocTabs)
 
@@ -406,15 +434,15 @@ export function installWorkspaceLayoutChrome({
     if (studioBtn) {
       studioBtn.classList.toggle('active', !lastActiveIsDocument && STUDIO_PAGES.includes(lastActivePage))
     }
+    dockNavIndicator?.sync(hadDocTabs === hasDocTabs)
+    if (hadDocTabs !== hasDocTabs) dockModeIndicator?.sync(false)
 
     arcOpenDocs.hidden = !hasDocTabs
-    const arcList = arcOpenDocs.querySelector('.arc-open-docs-list')
+    const arcList = arcOpenDocsList
     if (arcList) {
-      arcList.replaceChildren()
-      for (const tab of docTabs) {
-        const isActive = tab.id === activeTabId
-        const pane = split ? (split.left?.activeTabId === tab.id ? 'L' : split.right?.activeTabId === tab.id ? 'R' : '') : ''
-        const row = document.createElement('div')
+      const existingRows = [...arcList.querySelectorAll('.arc-doc-tab')]
+      const sameOrder = existingRows.length === docTabs.length && existingRows.every((el, idx) => el.dataset.arcTab === docTabs[idx].id)
+      const renderArcRowContent = (row, tab, isActive, pane) => {
         row.className = `arc-doc-tab ${isActive ? 'active' : ''}`
         row.dataset.arcTab = tab.id
         row.title = tab.title
@@ -426,8 +454,35 @@ export function installWorkspaceLayoutChrome({
           <button type="button" class="arc-doc-close" data-arc-close-tab="${tab.id}" aria-label="${t('navigation:tabs.close', { title: tab.title })}">×</button>
         `
         row.querySelector('.arc-doc-title').textContent = tab.title
-        arcList.append(row)
       }
+      if (sameOrder) {
+        docTabs.forEach((tab, idx) => {
+          const row = existingRows[idx]
+          const isActive = tab.id === activeTabId
+          const pane = split ? (split.left?.activeTabId === tab.id ? 'L' : split.right?.activeTabId === tab.id ? 'R' : '') : ''
+          const statusEl = row.querySelector('.workspace-tab-status')
+          const statusMatches = statusEl ? Boolean(tab.status && statusEl.classList.contains(tab.status)) : !tab.status
+          const paneEl = row.querySelector('.arc-doc-pane')
+          const paneMatches = (paneEl?.textContent || '') === pane
+          if (!statusMatches || !paneMatches || row.title !== tab.title) {
+            renderArcRowContent(row, tab, isActive, pane)
+          } else {
+            row.classList.toggle('active', isActive)
+          }
+        })
+      } else {
+        flipChildrenMove(arcList, () => {
+          existingRows.forEach(el => el.remove())
+          for (const tab of docTabs) {
+            const isActive = tab.id === activeTabId
+            const pane = split ? (split.left?.activeTabId === tab.id ? 'L' : split.right?.activeTabId === tab.id ? 'R' : '') : ''
+            const row = document.createElement('div')
+            renderArcRowContent(row, tab, isActive, pane)
+            arcList.append(row)
+          }
+        }, { itemSelector: '.arc-doc-tab', keyAttr: 'data-arc-tab', enterNew: true, duration: 200 })
+      }
+      arcDocsIndicator?.sync(sameOrder)
     }
 
     const aiToggle = document.getElementById('ai-panel-toggle')

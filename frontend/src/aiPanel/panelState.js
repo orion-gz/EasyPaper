@@ -74,6 +74,7 @@ export function createPanelVisibilityController({
             anim &&
             anim.playState === 'running' &&
             (anim.animationName === 'ui-slide-out-right' ||
+              anim.animationName === 'dock-slide-out-right' ||
               anim.animationName === 'ui-fade-out-reduced' ||
               (anim.animationName === undefined && anim.effect?.target === root)),
         )

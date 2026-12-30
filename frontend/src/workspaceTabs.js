@@ -1158,7 +1158,13 @@ export function createWorkspaceTabs(adapter) {
         const targetEl = tab.kind === 'document'
           ? frames.get(nextId)?.slot
           : document.getElementById(`page-${tab.target}`)
-        animateDirectionalReveal(targetEl, { direction, axis: 'x', distance: 16, duration: 240 })
+        const layout = document.body?.dataset?.uiLayout
+        const revealOpts = layout === 'arc'
+          ? { distance: 12, duration: 200 }
+          : layout === 'classic'
+            ? { distance: 14, duration: 220 }
+            : { distance: 16, duration: 240 }
+        animateDirectionalReveal(targetEl, { direction, axis: 'x', ...revealOpts })
       }
     }
 

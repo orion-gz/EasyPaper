@@ -6,6 +6,7 @@ import { replayBackgroundJobEventsAPI, streamEvents } from '../api.js'
 import { copyActionIconHtml, copyTextWithFeedback, formatCiteCommand, triggerBlobDownload } from '../citationCopy.js'
 import { getLocale, t } from '../i18n.js'
 import { icon } from '../icons.js'
+import { animateDirectionalReveal, bindSlidingIndicator } from '../interactiveUi.js'
 import { fetchLibrary } from '../library.js'
 import { skeletonLines } from '../statusState.js'
 import { draftParagraphs, formatDraft, formatSentence } from '../writingFormat.js'
@@ -358,7 +359,8 @@ function shellHtml() {
   </div>`
 }
 
-function selectTool(tool, { focus = false } = {}) {
+function selectTool(tool, { focus = false, animate = false } = {}) {
+  const prevTool = state.tool
   state.tool = tool
   for (const name of TOOLS) {
     const tab = part(`#wr-tab-${name}`)
@@ -366,11 +368,17 @@ function selectTool(tool, { focus = false } = {}) {
     tab.tabIndex = name === tool ? 0 : -1
     part(`#wr-panel-${name}`).hidden = name !== tool
   }
+  if (animate && prevTool && prevTool !== tool) {
+    const prevIdx = TOOLS.indexOf(prevTool)
+    const nextIdx = TOOLS.indexOf(tool)
+    const direction = prevIdx >= 0 && nextIdx >= 0 ? Math.sign(nextIdx - prevIdx) : 0
+    animateDirectionalReveal(part(`#wr-panel-${tool}`), { direction, axis: 'x', distance: 12, duration: 210 })
+  }
   if (focus) part(`#wr-tab-${tool}`).focus()
 }
 
 const ACTIONS = {
-  tool: button => selectTool(button.dataset.tool),
+  tool: button => selectTool(button.dataset.tool, { animate: true }),
   open: button => host.openDocumentPage?.(button.dataset.doc, button.dataset.pageNum),
   cite: button => copy(formatCiteCommand([button.dataset.key]), button),
   sentence: button => {
@@ -465,6 +473,7 @@ export async function renderWritingPage(nextHost = {}) {
     root.dataset.locale = getLocale()
     root.innerHTML = shellHtml()
     selectTool(state.tool)
+    bindSlidingIndicator(part('.wr-tabs'), { itemSelector: '.wr-tab', variant: 'pill', duration: 0.24 })
     TOOLS.forEach(renderResults)
     renderPaperList()
   }
