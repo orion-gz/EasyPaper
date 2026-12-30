@@ -1425,7 +1425,9 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
 .rg-hud-search .rg-search-input {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   border: none;
+  border-radius: 0;
   background: transparent;
   padding: 0;
   height: 100%;

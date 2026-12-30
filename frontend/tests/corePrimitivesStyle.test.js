@@ -82,3 +82,28 @@ test('syncRangeInputProgress computes and clamps --range-pct accurately', () => 
   syncRangeInputProgress(zeroSpan)
   assert.equal(zeroSpan.props.get('--range-pct'), '0%')
 })
+
+test('global textfield defaults stay zero-specificity so embedded and compact inputs are never clipped or double-pilled', () => {
+  const componentsCss = readSrc('styles/components.css')
+  assert.match(componentsCss, /:where\(\s*:is\(\s*input:not\(\[type\]\),[\s\S]*?\):not\([\s\S]*?#reader-command-dialog input[\s\S]*?\)\s*\)\s*\{\s*background-color:\s*var\(--field-bg\);/)
+  assert.match(componentsCss, /:where\(\s*:is\(\s*input:not\(\[type\]\),[\s\S]*?\):not\([\s\S]*?#reader-command-dialog input[\s\S]*?\)\s*\)\s*\{\s*min-height:\s*var\(--field-h\);\s*padding:\s*0\s+var\(--field-pad-x,\s*14px\);/)
+  assert.match(componentsCss, /:where\(\s*:is\([\s\S]*?\):not\([\s\S]*?\):not\(:disabled\):hover\s*\)\s*\{\s*background-color:\s*var\(--field-bg-hover\);/)
+  assert.match(componentsCss, /:where\(\s*:is\([\s\S]*?\):not\([\s\S]*?\):not\(:disabled\):focus\s*\)\s*\{\s*background-color:\s*var\(--field-bg-focus\);/)
+
+  const layoutsCss = readSrc('styles/workspace-layouts.css')
+  for (const layout of ['dock', 'arc', 'classic']) {
+    assert.match(layoutsCss, new RegExp(`:where\\(body\\[data-ui-layout="${layout}"\\]:not\\(\\.minimal-ui\\) :is\\(input\\[type="`))
+  }
+
+  const whiteboardCss = readSrc('styles/whiteboard.css')
+  for (const cls of ['.wb-stepper-input', '.wb-drawer-search-input', '.wb-board-search-input', '.wb-group-n-input']) {
+    const escaped = cls.replace('.', '\\.')
+    assert.match(whiteboardCss, new RegExp(`${escaped}\\s*\\{[\\s\\S]*?min-height:\\s*0;[\\s\\S]*?border-radius:\\s*0;[\\s\\S]*?background:\\s*transparent;`))
+  }
+
+  const p2cCss = readSrc('styles/paper2code.css')
+  assert.match(p2cCss, /\.p2c-paper-search-input\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?padding:\s*0;[\s\S]*?border-radius:\s*0;[\s\S]*?background:\s*transparent;/)
+
+  const rgCss = readSrc('styles/research-graph.css')
+  assert.match(rgCss, /\.rg-hud-search \.rg-search-input\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?border-radius:\s*0;[\s\S]*?background:\s*transparent;/)
+})
