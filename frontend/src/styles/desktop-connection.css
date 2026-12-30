@@ -38,7 +38,8 @@
 .desktop-mode-options strong { display: block; font-weight: 600; font-size: 13px; }
 .desktop-mode-options small { display: block; margin-top: 6px; font-size: 12px; color: var(--text-subtle-readable, var(--text-secondary, #bdbdcc)); }
 .desktop-connection-dialog input[type=radio], .desktop-connection-dialog input[type=checkbox] { flex-shrink: 0; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--connection-accent); }
-.desktop-connection-dialog input[type=url], .desktop-connection-dialog select { box-sizing: border-box; width: 100%; height: var(--field-h, 36px); padding: 0 12px; background-color: var(--field-bg, var(--bg-elevated, #242430)); color: inherit; border: 1px solid var(--field-border, var(--border-control, #454552)); border-radius: var(--field-radius, var(--radius-md)); font: inherit; }
+.desktop-connection-dialog input[type=url] { box-sizing: border-box; width: 100%; height: var(--field-h, 36px); padding: 0 12px; background-color: var(--field-bg, var(--bg-elevated, #242430)); color: inherit; border: 0; border-radius: var(--field-radius, var(--radius-md)); font: inherit; outline: none; box-shadow: none; }
+.desktop-connection-dialog select { box-sizing: border-box; width: 100%; height: var(--field-h, 36px); padding: 0 12px; background-color: var(--field-bg, var(--bg-elevated, #242430)); color: inherit; border: 1px solid var(--border-strong, var(--border-control, #454552)); border-radius: var(--field-radius, var(--radius-md)); font: inherit; }
 .desktop-connection-dialog button:not(:where(.provider-picker *)) { cursor: pointer; min-height: 40px; padding: 10px 14px; border: 1px solid var(--border-control, var(--border, #454552)); border-radius: var(--radius-md); background: var(--bg-elevated, #242430); color: var(--text-primary, #eeeef4); font: inherit; }
 .desktop-connection-dialog button:not(:where(.provider-picker *)):hover:not(:disabled) { filter: brightness(1.08); }
 .desktop-connection-dialog button:disabled, .desktop-connection-dialog input:disabled, .desktop-connection-dialog select:disabled { opacity: .5; cursor: not-allowed; }
@@ -84,4 +85,4 @@
   .desktop-preview-actions button { width: 100%; }
 }
 
-.desktop-connection-dialog input[type=url]:focus, .desktop-connection-dialog select:focus { border-color: var(--focus-ring, var(--connection-accent)); outline: 2px solid var(--focus-ring, var(--connection-accent)); outline-offset: 2px; }
+.desktop-connection-dialog select:focus { border-color: var(--focus-ring, var(--connection-accent)); outline: 2px solid var(--focus-ring, var(--connection-accent)); outline-offset: 2px; }

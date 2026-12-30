@@ -1776,7 +1776,6 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
 
 .rg-slider-row input[type="range"] {
   width: 100%;
-  accent-color: var(--control-accent);
   cursor: pointer;
   margin: 0;
 }

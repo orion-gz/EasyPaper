@@ -68,15 +68,16 @@
   height: var(--field-h-sm);
   padding: 0 10px 0 36px;
   border-radius: var(--field-radius);
-  border: 1px solid var(--field-border);
+  border: 0;
   background: var(--field-bg);
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: var(--control-font);
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: none;
+  transition: background-color 0.15s ease;
 }
-.notes-search-input:focus { border-color: var(--control-accent); box-shadow: var(--field-focus-ring); }
+.notes-search-input:focus { background: var(--field-bg-focus); border: 0; outline: none; box-shadow: none; }
 .notes-search-input::placeholder { color: var(--text-muted); }
 
 .notes-sort-select,

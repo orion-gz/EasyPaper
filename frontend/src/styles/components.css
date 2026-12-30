@@ -44,14 +44,35 @@ body {
   --seg-active-border: var(--border-strong);
   --seg-active-fg: var(--text-primary);
 
-  /* Fields: search, select, text input */
+  /* Fields: search, select, text input — strictly borderless tonal fill */
   --field-h: var(--control-h-lg);
   --field-h-sm: var(--control-h);
-  --field-bg: var(--bg-elevated);
-  --field-border: var(--border-strong);
+  --field-bg: color-mix(in srgb, var(--text-primary) 6%, var(--bg-surface));
+  --field-bg-hover: color-mix(in srgb, var(--text-primary) 9%, var(--bg-surface));
+  --field-bg-focus: color-mix(in srgb, var(--text-primary) 11.5%, var(--bg-surface));
+  --field-border: transparent;
   --field-radius: var(--radius-md);
   --field-font: 13px;
-  --field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--control-accent) 24%, transparent);
+  --field-focus-ring: none;
+
+  /* Core primitive geometry & surface tokens (overridden per layout in workspace-layouts.css) */
+  --kbd-radius: 5px;
+  --effort-badge-radius: 6px;
+  --check-radius: 4px;
+  --check-active-bg: var(--control-accent);
+  --check-active-fg: var(--on-accent, #ffffff);
+
+  /* Custom Range Slider tokens */
+  --slider-track-h: 4px;
+  --slider-track-radius: 999px;
+  --slider-track-bg: color-mix(in srgb, var(--text-primary) 13%, transparent);
+  --slider-fill-bg: var(--control-accent);
+  --slider-thumb-w: 15px;
+  --slider-thumb-h: 15px;
+  --slider-thumb-radius: 999px;
+  --slider-thumb-bg: var(--bg-surface);
+  --slider-thumb-border: 1.5px solid var(--slider-fill-bg);
+  --slider-thumb-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 
   /* Modal layer */
   --overlay-backdrop: rgba(14, 15, 17, 0.56);
@@ -73,17 +94,379 @@ body {
 
 body.light-theme {
   --overlay-backdrop: rgba(15, 23, 42, 0.38);
+  --field-bg: color-mix(in srgb, var(--text-primary) 5%, var(--bg-surface));
+  --field-bg-hover: color-mix(in srgb, var(--text-primary) 7.5%, var(--bg-surface));
+  --field-bg-focus: color-mix(in srgb, var(--text-primary) 9.5%, var(--bg-surface));
+  --slider-track-bg: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  --slider-thumb-shadow: 0 1px 3px rgba(16, 17, 20, 0.16), 0 0 0 0.5px rgba(16, 17, 20, 0.08);
+}
+
+/* ── Global Borderless Text Field Contract ──
+   Zero static borders, zero focus outlines, zero focus box-shadows on every text field. */
+:is(
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  input[type="email"],
+  input[type="url"],
+  input[type="number"],
+  textarea
+) {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  color: var(--text-primary);
+}
+:is(
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  input[type="email"],
+  input[type="url"],
+  input[type="number"],
+  textarea
+):is(:hover, :focus, :focus-visible) {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+:is(
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  input[type="email"],
+  input[type="url"],
+  input[type="number"],
+  textarea
+):not(
+  #reader-command-dialog input,
+  .document-search input,
+  .chat-input-textarea,
+  .floating-memo-textarea,
+  .wb-md-textarea,
+  .wb-sticky-textarea,
+  .wb-md-card-textarea,
+  .doc-title-input,
+  #page-input
+) {
+  background-color: var(--field-bg);
+  transition: background-color var(--dur-fast, 140ms) var(--ease-ui), color var(--dur-fast, 140ms) var(--ease-ui);
+}
+:where(
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  input[type="email"],
+  input[type="url"],
+  input[type="number"]
+):not(
+  #reader-command-dialog input,
+  .document-search input,
+  .library-search-input,
+  .notes-search-input,
+  .doc-title-input,
+  #page-input
+) {
+  min-height: var(--field-h);
+  padding: 0 var(--field-pad-x, 14px);
+  box-sizing: border-box;
+}
+:where(textarea):not(
+  .chat-input-textarea,
+  .floating-memo-textarea,
+  .wb-md-textarea,
+  .wb-sticky-textarea,
+  .wb-md-card-textarea
+) {
+  padding: var(--field-pad-y, 11px) var(--field-pad-x, 14px);
+  line-height: 1.55;
+  box-sizing: border-box;
+}
+:is(
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  input[type="email"],
+  input[type="url"],
+  input[type="number"],
+  textarea
+):not(
+  #reader-command-dialog input,
+  .document-search input,
+  .chat-input-textarea,
+  .floating-memo-textarea,
+  .wb-md-textarea,
+  .wb-sticky-textarea,
+  .wb-md-card-textarea,
+  .doc-title-input
+):not(:disabled):hover {
+  background-color: var(--field-bg-hover);
+}
+:is(
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  input[type="email"],
+  input[type="url"],
+  input[type="number"],
+  textarea
+):not(
+  #reader-command-dialog input,
+  .document-search input,
+  .chat-input-textarea,
+  .floating-memo-textarea,
+  .wb-md-textarea,
+  .wb-sticky-textarea,
+  .wb-md-card-textarea,
+  .doc-title-input
+):not(:disabled):focus {
+  background-color: var(--field-bg-focus);
+}
+:is(
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  input[type="email"],
+  input[type="url"],
+  input[type="number"],
+  textarea
+)[aria-invalid="true"] {
+  background-color: color-mix(in srgb, var(--error) 10%, var(--field-bg));
+}
+
+/* ── Global Custom Range Slider Contract ──
+   Replaces browser-default range chrome everywhere with a layout-aware track & thumb. */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+input[type="range"]:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: var(--slider-track-h);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: linear-gradient(
+    to right,
+    var(--slider-fill-bg) 0%,
+    var(--slider-fill-bg) var(--range-pct, 50%),
+    var(--slider-track-bg) var(--range-pct, 50%),
+    var(--slider-track-bg) 100%
+  );
+  transition: background-color var(--dur-fast, 140ms) var(--ease-ui);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: var(--slider-thumb-w);
+  height: var(--slider-thumb-h);
+  margin-top: calc((var(--slider-track-h) - var(--slider-thumb-h)) / 2);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-bg);
+  border: var(--slider-thumb-border);
+  box-shadow: var(--slider-thumb-shadow);
+  transition: transform var(--dur-fast, 140ms) var(--ease-ui), box-shadow var(--dur-fast, 140ms) var(--ease-ui), border-color var(--dur-fast, 140ms) var(--ease-ui);
+}
+input[type="range"]:not(:disabled):hover::-webkit-slider-thumb {
+  transform: scale(1.1);
+}
+input[type="range"]:not(:disabled):active::-webkit-slider-thumb {
+  transform: scale(0.96);
+}
+input[type="range"]:focus-visible {
+  outline: none;
+}
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--slider-thumb-shadow), 0 0 0 3px color-mix(in srgb, var(--slider-fill-bg) 26%, transparent);
+}
+input[type="range"]::-moz-range-track {
+  height: var(--slider-track-h);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-track-bg);
+}
+input[type="range"]::-moz-range-progress {
+  height: var(--slider-track-h);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-fill-bg);
+}
+input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--slider-thumb-w);
+  height: var(--slider-thumb-h);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-bg);
+  border: var(--slider-thumb-border);
+  box-shadow: var(--slider-thumb-shadow);
+  transition: transform var(--dur-fast, 140ms) var(--ease-ui), box-shadow var(--dur-fast, 140ms) var(--ease-ui);
+}
+input[type="range"]:not(:disabled):hover::-moz-range-thumb {
+  transform: scale(1.1);
+}
+input[type="range"]:not(:disabled):active::-moz-range-thumb {
+  transform: scale(0.96);
+}
+input[type="range"]:focus-visible::-moz-range-thumb {
+  box-shadow: var(--slider-thumb-shadow), 0 0 0 3px color-mix(in srgb, var(--slider-fill-bg) 26%, transparent);
+}
+
+/* ── Global Custom Checkboxes & Radios (excluding visually hidden toggle-switch inputs) ── */
+input[type="checkbox"]:not(.toggle-switch input) {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--check-radius);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: background-color var(--dur-fast, 140ms) var(--ease-ui), border-color var(--dur-fast, 140ms) var(--ease-ui), transform var(--dur-press, 80ms) var(--ease-ui);
+}
+input[type="checkbox"]:not(.toggle-switch input):hover:not(:disabled) {
+  border-color: var(--text-secondary);
+}
+input[type="checkbox"]:not(.toggle-switch input):checked {
+  background: var(--check-active-bg);
+  border-color: var(--check-active-bg);
+}
+input[type="checkbox"]:not(.toggle-switch input)::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: var(--check-active-fg);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4 6.5 11.7 12.8 4.6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4 6.5 11.7 12.8 4.6'/%3E%3C/svg%3E") center / contain no-repeat;
+  transform: scale(0);
+  opacity: 0;
+  transition: transform 140ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), opacity 110ms ease;
+}
+input[type="checkbox"]:not(.toggle-switch input):checked::after {
+  transform: scale(1);
+  opacity: 1;
+}
+input[type="checkbox"]:not(.toggle-switch input):disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+input[type="radio"] {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: background-color var(--dur-fast, 140ms) var(--ease-ui), border-color var(--dur-fast, 140ms) var(--ease-ui);
+}
+input[type="radio"]:hover:not(:disabled) {
+  border-color: var(--text-secondary);
+}
+input[type="radio"]:checked {
+  border-color: var(--check-active-bg);
+  background: var(--check-active-bg);
+}
+input[type="radio"]::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--check-active-fg);
+  transform: scale(0);
+  opacity: 0;
+  transition: transform 140ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), opacity 110ms ease;
+}
+input[type="radio"]:checked::after {
+  transform: scale(1);
+  opacity: 1;
+}
+input[type="radio"]:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* ── Refined Toggle Switch ── */
+.toggle-switch-track {
+  width: 36px;
+  height: 20px;
+  background: var(--slider-track-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  transition: background-color 180ms var(--ease-ui), border-color 180ms var(--ease-ui);
+}
+.toggle-switch:hover .toggle-switch-track {
+  border-color: var(--border-strong);
+}
+.toggle-switch-thumb {
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: transform 200ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)), background-color 160ms ease;
+}
+.toggle-switch input:checked + .toggle-switch-track {
+  background: var(--check-active-bg);
+  border-color: transparent;
+}
+.toggle-switch input:checked + .toggle-switch-track .toggle-switch-thumb {
+  transform: translateX(16px);
+  background: var(--check-active-fg);
+}
+.toggle-switch input:focus-visible + .toggle-switch-track {
+  outline: 2px solid color-mix(in srgb, var(--check-active-bg) 60%, transparent);
+  outline-offset: 2px;
+  box-shadow: none;
 }
 
 /* ── Icon button: borderless everywhere; pressed state is a tint, never a border ── */
 .icon-btn {
   border-color: transparent;
   background: transparent;
-  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-press, 80ms) var(--ease-ui);
 }
 .icon-btn:hover {
   border-color: transparent;
   transform: none;
+}
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
 }
 .icon-btn.active,
 .icon-btn[aria-pressed="true"] {
@@ -102,11 +485,22 @@ body.light-theme {
   padding: 0 16px;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
 }
 :is(.btn, .ai-action-btn)[hidden] { display: none; }
 .btn-secondary {
-  background: transparent;
+  background: var(--bg-surface);
   color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--text-primary) 22%, transparent);
+}
+.btn:active:not(:disabled),
+.ai-action-btn:active:not(:disabled) {
+  transform: scale(0.975);
 }
 
 /* ── AI action button: quiet tactile surface, no glowing blue pill chrome ── */
