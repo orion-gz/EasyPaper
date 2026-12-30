@@ -749,7 +749,10 @@ function mountSandboxFrameController(iframe, component, {
         )
       } catch { /* ignore */ }
     })
-    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-theme-id', 'class', 'style'] })
+    themeObserver.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['data-theme-id', 'data-ui-layout', 'data-ui-style', 'class', 'style'],
+    })
   }
 
   const cleanup = () => {

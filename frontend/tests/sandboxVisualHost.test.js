@@ -564,4 +564,35 @@ test('SandboxVisual renders viewport expand button even with maxHeight (Brief mo
   }
 })
 
+test('SandboxVisual theme observer watches data-ui-layout and data-ui-style for live 3-design switching', () => {
+  const { doc, win } = createMiniDom()
+  const observedFilters = []
+  class FakeMutationObserver {
+    observe(_target, opts) { observedFilters.push(opts?.attributeFilter || []) }
+    disconnect() {}
+  }
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = FakeMutationObserver
+
+  try {
+    const wrap = createSandboxVisualElement(
+      { id: 'v_layout', type: 'SandboxVisual', title: 'Layout sync', height: 220, html: '<div>Hi</div>', css: '', js: '' },
+      { bridgeContext: { allowedDocIds: new Set(['d1']), defaultDocId: 'd1' } },
+    )
+    doc.body.appendChild(wrap)
+    assert.ok(observedFilters.length >= 1)
+    assert.ok(observedFilters[0].includes('data-ui-layout'), 'Expected MutationObserver to watch data-ui-layout')
+    assert.ok(observedFilters[0].includes('data-ui-style'), 'Expected MutationObserver to watch data-ui-style')
+    wrap._a2uiCleanup()
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+  }
+})
+
 

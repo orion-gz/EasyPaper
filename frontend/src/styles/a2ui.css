@@ -1971,6 +1971,28 @@ body.light-theme .a2ui-heatmap-cell.is-high,
   border-color: var(--a2ui-border);
   font-weight: 550;
 }
+body[data-ui-layout="dock"]:not(.minimal-ui) .a2ui-expand-dialog {
+  border-radius: 22px;
+  background: var(--dock-pill-bg, color-mix(in srgb, var(--bg-surface) 96%, transparent));
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  box-shadow: var(--dock-pill-sh, var(--modal-shadow));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .a2ui-expand-dialog .a2ui-sandbox-btn {
+  border-radius: 999px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-expand-dialog {
+  border-radius: 10px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-expand-dialog .a2ui-sandbox-btn {
+  border-radius: 6px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .a2ui-expand-dialog {
+  border-radius: 6px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .a2ui-expand-dialog .a2ui-sandbox-btn {
+  border-radius: 4px;
+}
 .a2ui-sandbox-caption {
   padding: 7px 13px;
   border-top: 1px solid var(--a2ui-border-subtle);
