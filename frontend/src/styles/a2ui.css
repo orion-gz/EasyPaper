@@ -873,8 +873,7 @@
 .a2ui-arch-node.is-active-step .a2ui-arch-node-rect {
   stroke: var(--a2ui-accent);
   stroke-width: 2;
-  fill: color-mix(in srgb, var(--a2ui-accent) 15%, var(--a2ui-surface));
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--a2ui-accent) 35%, transparent));
+  fill: color-mix(in srgb, var(--a2ui-accent) 13%, var(--a2ui-surface));
 }
 .a2ui-arch-node.is-visited-step .a2ui-arch-node-rect {
   stroke: color-mix(in srgb, var(--a2ui-accent) 48%, var(--a2ui-border));
@@ -967,6 +966,161 @@
   display: grid;
   place-items: center;
   padding: 28px 24px;
+}
+
+/* ── EasyPaper 3-Design System Parity for A2UI & Visual Chrome (dock / arc / classic) ── */
+
+/* 1. Floating Dock ("dock") — 999px capsules, squircle containers, monochrome ink active states */
+body[data-ui-layout="dock"]:not(.minimal-ui) :is(.a2ui-card, .a2ui-arch, .a2ui-sandbox-wrap, .a2ui-collapsible) {
+  border-radius: 16px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) :is(.a2ui-card .a2ui-card, .a2ui-citation-chip, .a2ui-choice-option, .a2ui-sandbox-disabled) {
+  border-radius: 12px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) :is(
+  .a2ui-btn,
+  .a2ui-sandbox-btn,
+  .a2ui-arch-ctrl-btn,
+  .a2ui-algo-nav-btn,
+  .a2ui-formula-ask-btn,
+  .a2ui-citation-memo-btn,
+  .a2ui-page-pill,
+  .a2ui-badge,
+  .a2ui-arch-step-badge,
+  .a2ui-algo-step-pill,
+  .a2ui-algo-state-chip
+) {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .a2ui-arch-segmented {
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+  background: var(--a2ui-well);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .a2ui-arch-seg-btn {
+  border-radius: 999px;
+  border-left: 0;
+  padding: 2px 9px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) :is(.a2ui-arch-seg-btn.is-active, .a2ui-arch-ctrl-btn.is-active, .a2ui-btn--primary) {
+  background: var(--ink-btn-bg, var(--text-primary));
+  border-color: transparent;
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .a2ui-btn--primary:hover {
+  background: var(--ink-btn-hover, var(--ink-btn-bg, var(--text-primary)));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) :is(.a2ui-input, .a2ui-select) {
+  border-radius: 12px;
+  border: 0;
+  background: var(--field-bg);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) :is(.a2ui-input, .a2ui-select):hover { background: var(--field-bg-hover); }
+body[data-ui-layout="dock"]:not(.minimal-ui) :is(.a2ui-input, .a2ui-select):focus { background: var(--field-bg-focus); }
+body[data-ui-layout="dock"]:not(.minimal-ui) .a2ui-arch--modal {
+  border-radius: 22px;
+  background: var(--dock-pill-bg, color-mix(in srgb, var(--bg-surface) 96%, transparent));
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  box-shadow: var(--dock-pill-sh, var(--modal-shadow));
+}
+
+/* 2. Arc Rail ("arc") — 6px soft-square matte controls, 5px chips, 8px segmented tracks */
+body[data-ui-layout="arc"]:not(.minimal-ui) :is(.a2ui-card, .a2ui-arch, .a2ui-sandbox-wrap, .a2ui-collapsible) {
+  border-radius: 10px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) :is(.a2ui-card .a2ui-card, .a2ui-citation-chip, .a2ui-choice-option, .a2ui-sandbox-disabled) {
+  border-radius: 7px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) :is(
+  .a2ui-btn,
+  .a2ui-sandbox-btn,
+  .a2ui-arch-ctrl-btn,
+  .a2ui-algo-nav-btn,
+  .a2ui-formula-ask-btn,
+  .a2ui-citation-memo-btn
+) {
+  border-radius: 6px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) :is(.a2ui-page-pill, .a2ui-badge, .a2ui-arch-step-badge, .a2ui-algo-step-pill, .a2ui-algo-state-chip) {
+  border-radius: 5px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-arch-segmented {
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+  background: var(--seg-bg, var(--bg-elevated));
+  border-color: var(--seg-border, var(--a2ui-border));
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-arch-seg-btn {
+  border-radius: 6px;
+  border-left: 0;
+  padding: 2px 8px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-arch-seg-btn.is-active {
+  background: var(--seg-active-bg, var(--bg-surface));
+  border: 1px solid var(--seg-active-border, var(--border-strong));
+  color: var(--seg-active-fg, var(--text-primary));
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) :is(.a2ui-input, .a2ui-select) {
+  border-radius: 6px;
+  border: 0;
+  background: var(--field-bg);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) :is(.a2ui-input, .a2ui-select):hover { background: var(--field-bg-hover); }
+body[data-ui-layout="arc"]:not(.minimal-ui) :is(.a2ui-input, .a2ui-select):focus { background: var(--field-bg-focus); }
+body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-arch--modal {
+  border-radius: 10px;
+}
+
+/* 3. Classic ("classic") — crisp 4px rectilinear desktop buttons, 3px archival chips, zero shadow */
+body[data-ui-layout="classic"]:not(.minimal-ui) :is(.a2ui-card, .a2ui-arch, .a2ui-sandbox-wrap, .a2ui-collapsible) {
+  border-radius: 5px;
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) :is(.a2ui-card .a2ui-card, .a2ui-citation-chip, .a2ui-choice-option, .a2ui-sandbox-disabled) {
+  border-radius: 4px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) :is(
+  .a2ui-btn,
+  .a2ui-sandbox-btn,
+  .a2ui-arch-ctrl-btn,
+  .a2ui-algo-nav-btn,
+  .a2ui-formula-ask-btn,
+  .a2ui-citation-memo-btn
+) {
+  border-radius: 4px;
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) :is(.a2ui-page-pill, .a2ui-badge, .a2ui-arch-step-badge, .a2ui-algo-step-pill, .a2ui-algo-state-chip) {
+  border-radius: 3px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .a2ui-arch-segmented {
+  border-radius: 5px;
+  padding: 2px;
+  gap: 2px;
+  background: transparent;
+  border-color: var(--border-strong, var(--a2ui-border));
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .a2ui-arch-seg-btn {
+  border-radius: 4px;
+  border-left: 0;
+  padding: 2px 8px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .a2ui-arch-seg-btn.is-active {
+  background: var(--seg-active-bg, var(--bg-hover));
+  color: var(--seg-active-fg, var(--text-primary));
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) :is(.a2ui-input, .a2ui-select) {
+  border-radius: 4px;
+  border: 0;
+  background: var(--field-bg);
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) :is(.a2ui-input, .a2ui-select):hover { background: var(--field-bg-hover); }
+body[data-ui-layout="classic"]:not(.minimal-ui) :is(.a2ui-input, .a2ui-select):focus { background: var(--field-bg-focus); }
+body[data-ui-layout="classic"]:not(.minimal-ui) .a2ui-arch--modal {
+  border-radius: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2120,11 +2274,18 @@ body.light-theme .a2ui-heatmap-cell.is-high,
   font-size: 11px;
 }
 .a2ui-btn--primary {
-  border: 1px solid var(--a2ui-accent);
-  background: var(--a2ui-accent);
-  color: var(--on-accent, #ffffff);
+  border: 1px solid transparent;
+  background: var(--ink-btn-bg, var(--a2ui-accent));
+  color: var(--ink-btn-fg, var(--on-accent, #ffffff));
 }
-.a2ui-btn--primary:hover { filter: brightness(1.06); }
+.a2ui-btn--primary:hover {
+  background: var(--ink-btn-hover, var(--ink-btn-bg, var(--a2ui-accent)));
+}
+.a2ui-btn:active:not(:disabled),
+.a2ui-sandbox-btn:active:not(:disabled),
+.a2ui-arch-ctrl-btn:active:not(:disabled) {
+  transform: scale(0.975);
+}
 .a2ui-btn--secondary {
   border: 1px solid var(--a2ui-border);
   background: var(--a2ui-surface);

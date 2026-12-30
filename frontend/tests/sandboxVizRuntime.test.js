@@ -1,8 +1,63 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildSandboxSrcdoc } from '../src/a2ui/sandboxVisualHost.js'
+import { buildSandboxSrcdoc, resolveLayoutPrimitiveTokens } from '../src/a2ui/sandboxVisualHost.js'
 
-test('buildSandboxSrcdoc injects unopinionated canvas/SVG/theme viz helpers and valid bridge JS', () => {
+test('resolveLayoutPrimitiveTokens maps EasyPaper 3 design layouts (dock, arc, classic) faithfully', () => {
+  const dockDark = resolveLayoutPrimitiveTokens('dock', {
+    isLight: false, surface: '#15171a', elevated: '#1d2025', hover: '#252930',
+    text: '#eceef0', textSecondary: '#9ea4ae', border: 'rgba(236,238,240,0.14)',
+    borderStrong: 'rgba(236,238,240,0.22)', accent: '#6b96e6', onAccent: '#ffffff',
+    inkBg: '#eceef0', inkFg: '#0e0f11',
+  })
+  assert.equal(dockDark['--ep-btn-radius'], '999px')
+  assert.equal(dockDark['--ep-seg-radius'], '999px')
+  assert.equal(dockDark['--ep-seg-active-bg'], '#eceef0')
+  assert.equal(dockDark['--ep-seg-active-fg'], '#0e0f11')
+  assert.equal(dockDark['--ep-chip-radius'], '999px')
+  assert.equal(dockDark['--ep-field-radius'], '12px')
+  assert.equal(dockDark['--ep-check-radius'], '6px')
+  assert.equal(dockDark['--ep-slider-track-h'], '5px')
+  assert.equal(dockDark['--ep-slider-thumb-w'], '16px')
+  assert.equal(dockDark['--ep-slider-thumb-radius'], '999px')
+
+  const arcLight = resolveLayoutPrimitiveTokens('arc', {
+    isLight: true, surface: '#ffffff', elevated: '#f6f6f3', hover: '#eaeae4',
+    text: '#17181a', textSecondary: '#52565e', border: 'rgba(23,24,26,0.12)',
+    borderStrong: 'rgba(23,24,26,0.2)', accent: '#264b8a', onAccent: '#ffffff',
+    inkBg: '#17181a', inkFg: '#ffffff',
+  })
+  assert.equal(arcLight['--ep-btn-radius'], '6px')
+  assert.equal(arcLight['--ep-seg-radius'], '8px')
+  assert.equal(arcLight['--ep-seg-item-radius'], '6px')
+  assert.equal(arcLight['--ep-chip-radius'], '5px')
+  assert.equal(arcLight['--ep-field-radius'], '6px')
+  assert.equal(arcLight['--ep-check-radius'], '4px')
+  assert.equal(arcLight['--ep-slider-track-h'], '4px')
+  assert.equal(arcLight['--ep-slider-thumb-w'], '11px')
+  assert.equal(arcLight['--ep-slider-thumb-h'], '16px')
+  assert.equal(arcLight['--ep-slider-thumb-radius'], '4px')
+
+  const classicDark = resolveLayoutPrimitiveTokens('classic', {
+    isLight: false, surface: '#15171a', elevated: '#1d2025', hover: '#252930',
+    text: '#eceef0', textSecondary: '#9ea4ae', border: 'rgba(236,238,240,0.14)',
+    borderStrong: 'rgba(236,238,240,0.22)', accent: '#6b96e6', onAccent: '#ffffff',
+    inkBg: '#eceef0', inkFg: '#0e0f11',
+  })
+  assert.equal(classicDark['--ep-btn-radius'], '4px')
+  assert.equal(classicDark['--ep-seg-radius'], '5px')
+  assert.equal(classicDark['--ep-seg-item-radius'], '4px')
+  assert.equal(classicDark['--ep-seg-bg'], 'transparent')
+  assert.equal(classicDark['--ep-chip-radius'], '3px')
+  assert.equal(classicDark['--ep-field-radius'], '4px')
+  assert.equal(classicDark['--ep-check-radius'], '3px')
+  assert.equal(classicDark['--ep-slider-track-h'], '3px')
+  assert.equal(classicDark['--ep-slider-track-radius'], '2px')
+  assert.equal(classicDark['--ep-slider-thumb-w'], '13px')
+  assert.equal(classicDark['--ep-slider-thumb-h'], '13px')
+  assert.equal(classicDark['--ep-slider-thumb-radius'], '3px')
+})
+
+test('buildSandboxSrcdoc injects unopinionated canvas/SVG/theme viz helpers, 3-design control primitives, and valid bridge JS', () => {
   const doc = buildSandboxSrcdoc({
     html: '<div class="ep-stage"><canvas id="c"></canvas></div>',
     css: '.ep-stage { min-height: 240px; }',
@@ -27,6 +82,17 @@ test('buildSandboxSrcdoc injects unopinionated canvas/SVG/theme viz helpers and 
   assert.match(doc, /\.ep-edge-flow\s*\{/)
   assert.match(doc, /@keyframes\s+ep-dash-flow/)
   assert.ok(doc.indexOf('.ep-stage {') < doc.indexOf('.ep-stage { min-height: 240px; }'))
+
+  // Custom 3-design slider, checkbox/radio, borderless tonal fields, and --range-pct live sync
+  assert.match(doc, /input\[type="range"\]::-webkit-slider-runnable-track/)
+  assert.match(doc, /var\(--ep-slider-thumb-w/)
+  assert.match(doc, /input\[type="checkbox"\][\s\S]*appearance:\s*none/)
+  assert.match(doc, /var\(--ep-field-bg/)
+  assert.match(doc, /var\(--ep-btn-radius/)
+  assert.match(doc, /var\(--ep-chip-radius/)
+  assert.match(doc, /--range-pct/)
+  assert.match(doc, /word-break:\s*keep-all/)
+  assert.match(doc, /::selection/)
 
   // Built-in unopinionated helpers exposed on window.easypaper.viz (no rigid 3D box template)
   assert.match(doc, /setupCanvas\s*:/)
