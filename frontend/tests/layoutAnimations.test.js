@@ -505,3 +505,26 @@ test('workspace-layouts.css restores all 6 sliding indicators, fixes Classic dou
     assert.ok(reduced.includes(selector), `expected ${selector} in workspace-layouts.css @media (prefers-reduced-motion: reduce)`)
   }
 })
+
+test('workspace-layouts.css and workspaceLayoutChrome.js style and wire multi-layout bound split pairs (Dock + Arc expanded/collapsed + context menu)', () => {
+  const css = readFrontend('src/styles/workspace-layouts.css')
+  const clean = stripCssComments(css)
+  const chrome = readFrontend('src/workspaceLayoutChrome.js')
+
+  assert.match(clean, /body\[data-ui-layout="dock"\]:not\(\.minimal-ui\)\s+\.workspace-split-pair\b/)
+  assert.match(clean, /body\[data-ui-layout="dock"\]:not\(\.minimal-ui\)\s+\.workspace-split-half\b/)
+  assert.match(clean, /\.arc-split-pair\b/)
+  assert.match(clean, /\.app-sidebar\.collapsed\s+\.arc-split-pair\b/)
+  assert.match(clean, /\.workspace-tab-context-menu\b/)
+  assert.match(clean, /\.dock-studio-menu\.is-drag-hidden\b/)
+
+  const reduced = extractMediaBlock(css, 'prefers-reduced-motion: reduce')
+  for (const selector of ['.workspace-split-pair', '.workspace-split-half', '.arc-split-pair', '.arc-split-half']) {
+    assert.ok(reduced.includes(selector), `expected ${selector} in @media (prefers-reduced-motion: reduce)`)
+  }
+
+  assert.match(chrome, /buildVisualTabEntries\(/)
+  assert.match(chrome, /classifyVerticalTabDrop\(/)
+  assert.match(chrome, /arc-split-pair/)
+  assert.match(chrome, /is-drag-hidden/)
+})
