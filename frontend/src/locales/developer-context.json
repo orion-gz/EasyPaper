@@ -10746,6 +10746,12 @@
   "navigation:dockStudio": {
     "description": "Short label for the Studio tools popover button in the floating top dock."
   },
+  "navigation:dockSwitchToGeneral": {
+    "description": "Tooltip and accessible label on the compact floating dock brand button when clicking it switches from Research mode to General documents mode."
+  },
+  "navigation:dockSwitchToResearch": {
+    "description": "Tooltip and accessible label on the compact floating dock brand button when clicking it switches from General documents mode to Research mode."
+  },
   "navigation:arcOpenDocs": {
     "description": "Section heading for open document tabs inside the Arc sidebar rail."
   },
