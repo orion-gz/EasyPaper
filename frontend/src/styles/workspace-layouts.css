@@ -5912,13 +5912,13 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .btn-secondary:hover:not(:disabled)
 }
 
 /* Dock Text Fields: capsule single-line search, 12px squircle form inputs, 14px textareas (zero border) */
-body[data-ui-layout="dock"]:not(.minimal-ui) :is(input[type="text"], input[type="password"], input[type="email"], input[type="url"], input[type="number"]) {
+:where(body[data-ui-layout="dock"]:not(.minimal-ui) :is(input[type="text"], input[type="password"], input[type="email"], input[type="url"], input[type="number"])) {
   border-radius: 12px;
 }
-body[data-ui-layout="dock"]:not(.minimal-ui) :is(input[type="search"], .library-search-input, .notes-search-input) {
+:where(body[data-ui-layout="dock"]:not(.minimal-ui) :is(input[type="search"], .library-search-input, .notes-search-input)) {
   border-radius: 999px;
 }
-body[data-ui-layout="dock"]:not(.minimal-ui) textarea {
+:where(body[data-ui-layout="dock"]:not(.minimal-ui) textarea) {
   border-radius: 14px;
 }
 body[data-ui-layout="dock"]:not(.minimal-ui) :is(.settings-input, .form-group input, .p2c-text-input, .wr-input) {
@@ -6089,7 +6089,7 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .btn-secondary:hover:not(:disabled) 
 }
 
 /* Arc Text Fields: 6px soft-square matte tonal wells (zero border) */
-body[data-ui-layout="arc"]:not(.minimal-ui) :is(input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="url"], input[type="number"], textarea) {
+:where(body[data-ui-layout="arc"]:not(.minimal-ui) :is(input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="url"], input[type="number"], textarea)) {
   border-radius: 6px;
 }
 body[data-ui-layout="arc"]:not(.minimal-ui) :is(.settings-input, .form-group input, .p2c-text-input, .wr-input) {
@@ -6225,7 +6225,7 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .btn-secondary:hover:not(:disabl
 }
 
 /* Classic Text Fields: crisp rectilinear 4px recessed fill (zero border) */
-body[data-ui-layout="classic"]:not(.minimal-ui) :is(input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="url"], input[type="number"], textarea) {
+:where(body[data-ui-layout="classic"]:not(.minimal-ui) :is(input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="url"], input[type="number"], textarea)) {
   border-radius: 4px;
 }
 body[data-ui-layout="classic"]:not(.minimal-ui) :is(.settings-input, .form-group input, .p2c-text-input, .wr-input) {

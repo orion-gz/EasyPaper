@@ -132,112 +132,124 @@ body.light-theme {
   outline: none !important;
   box-shadow: none !important;
 }
-:is(
-  input:not([type]),
-  input[type="text"],
-  input[type="search"],
-  input[type="password"],
-  input[type="email"],
-  input[type="url"],
-  input[type="number"],
-  textarea
-):not(
-  #reader-command-dialog input,
-  .document-search input,
-  .chat-input-textarea,
-  .floating-memo-textarea,
-  .wb-md-textarea,
-  .wb-sticky-textarea,
-  .wb-md-card-textarea,
-  .doc-title-input,
-  #page-input
+:where(
+  :is(
+    input:not([type]),
+    input[type="text"],
+    input[type="search"],
+    input[type="password"],
+    input[type="email"],
+    input[type="url"],
+    input[type="number"],
+    textarea
+  ):not(
+    #reader-command-dialog input,
+    .document-search input,
+    .chat-input-textarea,
+    .floating-memo-textarea,
+    .wb-md-textarea,
+    .wb-sticky-textarea,
+    .wb-md-card-textarea,
+    .doc-title-input,
+    #page-input
+  )
 ) {
   background-color: var(--field-bg);
   transition: background-color var(--dur-fast, 140ms) var(--ease-ui), color var(--dur-fast, 140ms) var(--ease-ui);
 }
 :where(
-  input:not([type]),
-  input[type="text"],
-  input[type="search"],
-  input[type="password"],
-  input[type="email"],
-  input[type="url"],
-  input[type="number"]
-):not(
-  #reader-command-dialog input,
-  .document-search input,
-  .library-search-input,
-  .notes-search-input,
-  .doc-title-input,
-  #page-input
+  :is(
+    input:not([type]),
+    input[type="text"],
+    input[type="search"],
+    input[type="password"],
+    input[type="email"],
+    input[type="url"],
+    input[type="number"]
+  ):not(
+    #reader-command-dialog input,
+    .document-search input,
+    .library-search-input,
+    .notes-search-input,
+    .doc-title-input,
+    #page-input
+  )
 ) {
   min-height: var(--field-h);
   padding: 0 var(--field-pad-x, 14px);
   box-sizing: border-box;
 }
-:where(textarea):not(
-  .chat-input-textarea,
-  .floating-memo-textarea,
-  .wb-md-textarea,
-  .wb-sticky-textarea,
-  .wb-md-card-textarea
+:where(
+  textarea:not(
+    .chat-input-textarea,
+    .floating-memo-textarea,
+    .wb-md-textarea,
+    .wb-sticky-textarea,
+    .wb-md-card-textarea
+  )
 ) {
   padding: var(--field-pad-y, 11px) var(--field-pad-x, 14px);
   line-height: 1.55;
   box-sizing: border-box;
 }
-:is(
-  input:not([type]),
-  input[type="text"],
-  input[type="search"],
-  input[type="password"],
-  input[type="email"],
-  input[type="url"],
-  input[type="number"],
-  textarea
-):not(
-  #reader-command-dialog input,
-  .document-search input,
-  .chat-input-textarea,
-  .floating-memo-textarea,
-  .wb-md-textarea,
-  .wb-sticky-textarea,
-  .wb-md-card-textarea,
-  .doc-title-input
-):not(:disabled):hover {
+:where(
+  :is(
+    input:not([type]),
+    input[type="text"],
+    input[type="search"],
+    input[type="password"],
+    input[type="email"],
+    input[type="url"],
+    input[type="number"],
+    textarea
+  ):not(
+    #reader-command-dialog input,
+    .document-search input,
+    .chat-input-textarea,
+    .floating-memo-textarea,
+    .wb-md-textarea,
+    .wb-sticky-textarea,
+    .wb-md-card-textarea,
+    .doc-title-input
+  ):not(:disabled):hover
+) {
   background-color: var(--field-bg-hover);
 }
-:is(
-  input:not([type]),
-  input[type="text"],
-  input[type="search"],
-  input[type="password"],
-  input[type="email"],
-  input[type="url"],
-  input[type="number"],
-  textarea
-):not(
-  #reader-command-dialog input,
-  .document-search input,
-  .chat-input-textarea,
-  .floating-memo-textarea,
-  .wb-md-textarea,
-  .wb-sticky-textarea,
-  .wb-md-card-textarea,
-  .doc-title-input
-):not(:disabled):focus {
+:where(
+  :is(
+    input:not([type]),
+    input[type="text"],
+    input[type="search"],
+    input[type="password"],
+    input[type="email"],
+    input[type="url"],
+    input[type="number"],
+    textarea
+  ):not(
+    #reader-command-dialog input,
+    .document-search input,
+    .chat-input-textarea,
+    .floating-memo-textarea,
+    .wb-md-textarea,
+    .wb-sticky-textarea,
+    .wb-md-card-textarea,
+    .doc-title-input
+  ):not(:disabled):focus
+) {
   background-color: var(--field-bg-focus);
 }
-:is(
-  input:not([type]),
-  input[type="text"],
-  input[type="search"],
-  input[type="password"],
-  input[type="email"],
-  input[type="url"],
-  input[type="number"],
-  textarea
-)[aria-invalid="true"] {
+:where(
+  :is(
+    input:not([type]),
+    input[type="text"],
+    input[type="search"],
+    input[type="password"],
+    input[type="email"],
+    input[type="url"],
+    input[type="number"],
+    textarea
+  )[aria-invalid="true"]
+) {
   background-color: color-mix(in srgb, var(--error) 10%, var(--field-bg));
 }
 
