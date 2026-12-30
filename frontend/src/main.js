@@ -2403,6 +2403,10 @@ function showLogin() {
   state.username = null
   notifyWorkspace('auth-expired')
   stopLibraryPolling()
+  if (settingsModal && (!settingsModal.classList.contains('hidden') || settingsModal.classList.contains('is-visible'))) {
+    clearParserInlineProgress()
+    closeOverlayModal(settingsModal)
+  }
   viewerScreen.classList.remove('active')
   libraryScreen.classList.remove('active')
   loginScreen.classList.add('active')
@@ -8921,7 +8925,9 @@ if (sidebarNav) {
 // 재사용한다 - 새 UI 진입점만 추가하고 동작 자체는 기존 global-settings-btn/
 // global-logout-btn 클릭 핸들러에 위임한다.
 if (sidebarSettingsBtn) sidebarSettingsBtn.addEventListener('click', () => globalSettingsBtn?.click())
+const accountLogoutBtn = $('account-logout-btn')
 if (sidebarLogoutBtn) sidebarLogoutBtn.addEventListener('click', () => globalLogoutBtn?.click())
+if (accountLogoutBtn) accountLogoutBtn.addEventListener('click', () => globalLogoutBtn?.click())
 
 let activeCategoryFilter = 'ALL'
 let activeUserTagFilter = null

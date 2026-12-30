@@ -163,6 +163,7 @@
   "memory.counts": "Questions: {{question}}, briefings: {{brief}}, summaries: {{summary}}, code: {{code}}, whiteboards: {{whiteboard}}, paper memos: {{memo}}",
   "memory.availableNote": "It reads the originals. When you delete one, it is gone from memory too.",
   "categoryAccountDescription": "Manage account details and sign-in security policies.",
+  "accountLogoutDescription": "Sign out of the current account in this browser.",
   "categoryDataSystemDescription": "Export or restore user data and clear caches.",
   "categoryInfoDescription": "View EasyPaper project and version information and update the server or desktop app.",
   "versionHistoryTitle": "Version and changelog",

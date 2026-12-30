@@ -180,6 +180,9 @@ export function installWorkspaceLayoutChrome({
     <button type="button" class="dock-util-btn dock-util-icon" data-dock-settings>
       ${icon('settings', 15, 'aria-hidden="true"')}
     </button>
+    <button type="button" class="dock-util-btn dock-util-icon" data-dock-logout>
+      ${icon('logOut', 15, 'aria-hidden="true"')}
+    </button>
   `
 
   // Wrap dockNavCluster + existing workspace-tab-controls inside a shared morph track
@@ -606,6 +609,9 @@ export function installWorkspaceLayoutChrome({
   dockRightUtils.querySelector('[data-dock-settings]')?.addEventListener('click', () => {
     document.getElementById('sidebar-settings-btn')?.click()
   })
+  dockRightUtils.querySelector('[data-dock-logout]')?.addEventListener('click', () => {
+    document.getElementById('sidebar-logout-btn')?.click()
+  })
 
   // ── 2. Arc Spatial Rail Chrome (data-ui-layout="arc") ───────
   const arcCmdBtn = document.createElement('button')
@@ -688,6 +694,11 @@ export function installWorkspaceLayoutChrome({
     dockRightUtils.querySelector('[data-dock-theme]').setAttribute('aria-label', t('navigation:theme'))
     dockRightUtils.querySelector('[data-dock-settings]').title = t('navigation:settings')
     dockRightUtils.querySelector('[data-dock-settings]').setAttribute('aria-label', t('navigation:settings'))
+    const dockLogoutBtn = dockRightUtils.querySelector('[data-dock-logout]')
+    if (dockLogoutBtn) {
+      dockLogoutBtn.title = t('navigation:logout')
+      dockLogoutBtn.setAttribute('aria-label', t('navigation:logout'))
+    }
     dockBrand.querySelector('.dock-mode-pill').setAttribute('aria-label', t('navigation:workspaceMode'))
     dockBrand.querySelector('[data-dock-mode="research"]').textContent = t('navigation:research')
     dockBrand.querySelector('[data-dock-mode="general"]').textContent = t('navigation:generalDocuments')

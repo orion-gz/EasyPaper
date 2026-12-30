@@ -163,6 +163,7 @@
   "memory.counts": "質問と回答 {{question}} 件、ブリーフィング {{brief}} 件、要約 {{summary}} 件、コード {{code}} 件、ホワイトボード {{whiteboard}} 件、論文メモ {{memo}} 件",
   "memory.availableNote": "元のデータをそのまま読みます。元のデータを削除すると、メモリからも消えます。",
   "categoryAccountDescription": "アカウント情報とサインインのセキュリティポリシーを管理します。",
+  "accountLogoutDescription": "このブラウザで現在のアカウントからサインアウトします。",
   "categoryDataSystemDescription": "ユーザーデータのエクスポート・復元やキャッシュのクリアを行います。",
   "categoryInfoDescription": "EasyPaperのプロジェクト情報とバージョンを確認し、サーバーやデスクトップアプリを更新します。",
   "versionHistoryTitle": "バージョンと変更履歴",
