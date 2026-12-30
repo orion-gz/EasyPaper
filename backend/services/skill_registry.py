@@ -513,9 +513,8 @@ def render_a2ui_skill_prompt(
             )
         else:
             html_hint = (
-                f"For research document ({document_type}), build concrete node-and-edge visualizations with live 2D/3D animation: "
-                "use `window.easypaper.viz.create3DStage` for rotatable 3D tensor/layer architectures driven by interactive parameter sliders and Play/Pause forward-pass stepping, "
-                "or `window.easypaper.viz.animateSvgFlow` for animated 2D SVG graphs, attention arcs, and equation explorers — never plain vertical card stacks — with EasyPaper `--ep-*` tokens and `.ep-cite` page-jump buttons."
+                f"For research document ({document_type}), design a thesis-first interactive visual around the paper's actual claim, bottleneck, or mechanism: "
+                "use custom `<canvas>` (`window.easypaper.viz.setupCanvas` + `theme()`) or inline SVG (`animateSvgFlow`) to animate the domain's real signal/data transformation, baseline-vs-proposed contrast, or mathematical/physical/biological/economic dynamics — never flat vertical card stacks or repetitive generic box templates — with EasyPaper `--ep-*` tokens and `.ep-cite` page-jump buttons."
             )
         html_template = _load_builtin_html_visual_body()
         rendered_html = (

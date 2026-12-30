@@ -151,10 +151,9 @@ def test_render_a2ui_skill_prompt_and_compile_reasons():
     assert "var(--ep-accent)" in eph_html
     assert "data-ep-page" in eph_html
     assert "window.easypaper.jumpPage" in eph_html
-    assert "window.easypaper.viz.create3DStage" in eph_html
-    assert "kernelScan" in eph_html
-    assert "weightLinks" in eph_html
+    assert "window.easypaper.viz.setupCanvas" in eph_html
     assert "animateSvgFlow" in eph_html
+    assert "create3DStage" not in eph_html
     assert 'doc_id="doc1"' in eph_html
     assert "Korean (ko)" in eph_html
     assert "titles" in eph_html and "labels" in eph_html and "captions" in eph_html
@@ -162,7 +161,7 @@ def test_render_a2ui_skill_prompt_and_compile_reasons():
 
     visual_blocks = re.findall(r"^<visual\b[\s\S]*?^</visual>", eph_html, flags=re.IGNORECASE | re.MULTILINE)
     assert len(visual_blocks) >= 2
-    assert any("create3DStage" in vb for vb in visual_blocks)
+    assert any("setupCanvas" in vb for vb in visual_blocks)
     for idx, vblock in enumerate(visual_blocks):
         vsurf, vreason = compile_html_visual_surface_with_reason(
             vblock,

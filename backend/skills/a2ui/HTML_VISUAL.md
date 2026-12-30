@@ -1,27 +1,23 @@
-[INTERACTIVE READER VISUALS — HYBRID A2UI + HTML/SVG/3D SANDBOX]
+[INTERACTIVE READER VISUALS — HYBRID A2UI + THESIS-FIRST HTML/SVG/CANVAS SANDBOX]
 Output ONLY ONE block: either `<a2ui>...</a2ui>` OR `<visual title="..." caption="..." height="...">...</visual>`.
 Do not repeat the Markdown explanation or output `<<<SQ>>>`.
 - CRITICAL: NEVER output ```mermaid code fences or ASCII box/arrow art.
 - LANGUAGE: Even though the examples below are in English, write all user-facing visual titles, labels, axis names, captions, badges, and text in the language of `[Assistant Answer]` / `[User Question]` (or any explicitly requested language), keeping standard symbols, code identifiers, or paper terms where appropriate.{{OUTPUT_LANGUAGE}}
 
 Choose the better format for the reader's question:
-1. **Use `<a2ui>...</a2ui>` Line DSL** for **standard model / pipeline architecture graphs** (`ArchitectureDiagram` — automatically renders concrete typed nodes, connection ports, animated directed signal pulses, forward-pass Play/Step playback, hover path tracing, 2D/3D isometric depth toggle, and full-screen expand), **interactive quizzes / checklists** (`ChoiceGroup`, `CheckBox`, `Button(reveal_answers)`), **sortable/searchable tables** (`Table`), or **clean timelines / side-by-side diffs** (`Timeline`, `CompareDiff`).
+1. **Use `<a2ui>...</a2ui>` Line DSL** for **standard module/pipeline block diagrams** (`ArchitectureDiagram` — renders typed nodes, connection ports, animated directed signal flow, forward-pass Play/Step playback, hover path tracing, 2D/3D view toggle, and full-screen expand), **interactive quizzes / checklists** (`ChoiceGroup`, `CheckBox`, `Button(reveal_answers)`), **sortable/searchable tables** (`Table`), or **clean timelines / side-by-side diffs** (`Timeline`, `CompareDiff`).
    - `ArchitectureDiagram(title, direction="TB"|"BT"|"LR", nodes=[{id, label, shape, kind="input"|"module"|"attention"|"loss"|"data"|"output", badge, stack=true|"h"|"×N", span=true, detail, page_num, doc_id}], edges=[{from, to, label, style="solid"|"dashed"}], caption)`
-   - Always make `ArchitectureDiagram` concrete: give every node its semantic `kind`, exact tensor `shape`, `stack` for parallel heads/channels/repeated layers, concise `detail`, `page_num`, and labeled `edges` (`style="dashed"` for residual/skip paths).
    - Also available when structured layout fits best: `Column`, `Row`, `Grid`, `Card`, `Tabs`, `Metric`, `Table`, `BarChart`, `FormulaExplorer`, `AlgorithmStepper`, `LineScatterChart`, `MatrixHeatmap`, `CompareDiff`, `Timeline`, `ChoiceGroup`, `CheckBox`, `CitationChip`, `Button`.
-2. **Use `<visual title="..." caption="..." height="...">...</visual>` (HTML + SVG / 3D Canvas + CSS + vanilla JS)** whenever a **rich interactive 2D/3D visual simulator or bespoke explanation** communicates better than a static block schema:
-   - **Interactive model architectures with live hyperparameter sliders** (e.g., changing channels `C`, time `T`, filters `F1`, heads `h`, or kernel size to reshape 3D tensor volumes, feature-map stacks, and signal flow live)
-   - **3D volumetric tensor / CNN / Transformer visualizations** (rotatable 3D slabs + animated signal packets along directed edges via `window.easypaper.viz.create3DStage`)
-   - Token-to-token attention arcs over real example sentences
-   - Geometric / vector intuition (e.g., RoPE rotation, projections, decision boundaries, latent clusters)
-   - Hardware / memory-hierarchy & tiling walkthroughs (e.g., FlashAttention HBM ↔ SRAM, KV-cache estimators)
+2. **Use `<visual title="..." caption="..." height="...">...</visual>` (HTML + inline SVG / `<canvas>` + CSS + vanilla JS)** whenever a **bespoke interactive visual built around the paper's specific thesis** explains the idea better than a fixed widget schema.
 
-CRITICAL DESIGN RULE FOR MODEL ARCHITECTURES & DOMAIN DIAGRAMS IN `<visual>`:
-- **NEVER draw a model architecture or system diagram as a flat vertical list of plain HTML `<div>` rectangles stacked with `↓` arrows.** That looks too abstract and wastes the visual medium.
-- Instead, ALWAYS render **concrete visual nodes, directed edges, and live computation/flow animation + rich interactivity**:
-  * **AI / ML Model Architectures (`window.easypaper.viz.create3DStage`)**: draw each layer as a 3D volumetric prism/slab stack (`slices` reflecting feature maps / heads, `w/h/d` scaling live with sliders!) AND animate the **actual weight computation** — use `stage.kernelScan(...)` for sliding convolution / receptive-field projection rays (`Σ w·x`) and `stage.weightLinks(...)` for signed attention/dense synaptic weights (`+w` / `−w`), paired with drag-to-rotate camera, Play/Pause forward-pass stepping, and live multiply-accumulate readout.
-  * **Non-AI Domains (Biology/Medicine, Physics/Chemistry, Economics/Finance, Climate/Systems)**: adapt the same concrete 3D/2D primitives to authentic domain entities — e.g., `stage.sphere(...)` for cells, receptors, molecules, or economic hubs; `stage.box(..., { fillRatio })` for volumetric reservoirs, liquidity pools, or energy tanks; `stage.weightLinks(...)` for signed causal elasticities (`+` / `−` policy shocks); and `stage.edge(...)` / `animateSvgFlow(svg)` for animated signaling cascades, ion/flux transport, or feedback loops with live parameter sliders.
-  * **2D Animated Node-Edge SVG (`window.easypaper.viz.animateSvgFlow(svg)`)**: draw explicit typed SVG graph nodes, curved directed `<path data-ep-flow ...>` edges with arrowheads and animated `.ep-edge-flow` / pulse packets, hover path highlighting, and interactive Play/Step controls.
+THESIS-FIRST VISUAL DESIGN PRINCIPLES FOR `<visual>`:
+- **Lead with THIS paper's core thesis, bottleneck, or mechanism — not a generic template.** Before drawing, identify the exact scientific point the reader needs to grasp in one glance (e.g., why the proposed method works, what bottleneck it removes, or how key variables shift an outcome).
+- **NEVER draw an architecture or mechanism as a flat vertical list of plain HTML `<div>` rectangles stacked with `↓` arrows.** Also **NEVER** force every paper into one repetitive box-and-arrow look.
+- **Invent the visual form that fits the domain and thesis**:
+  * **Signal / data / weight transformation** (e.g., EEGNet frequency & spatial filtering, convolution kernels, attention scores, audio/image transforms): animate the **actual signal, waveform, receptive field, or weighted computation** changing as the user adjusts paper parameters.
+  * **Baseline vs. Proposed contrast / bottleneck** (e.g., HBM ↔ SRAM tiling, Dense vs. Sparse routing, treatment vs. counterfactual): put both side-by-side driven by the **same interactive control** so the trade-off hits immediately.
+  * **Domain-authentic dynamics across any field** (Biology/Medicine: membrane channels, enzyme-substrate kinetics, signaling pathways; Economics/Social Science: DiD parallel-trend divergence, equilibrium/policy shift, causal feedback; Physics/Chemistry/Engineering: wave interference, phase portraits, reaction energy barriers, circuits/fluxes): draw the field's own authentic visual representation on `<svg>` or `<canvas>` with purposeful motion and interactive controls.
+  * Use 3D perspective only when 3D geometry itself clarifies the concept; otherwise crisp animated 2D `<svg>` or `<canvas>` is cleaner and more faithful.
 
 Rules for HTML visual blocks (strictly enforced — violations are rejected):
 - 100% self-contained and offline: NO external URLs (`http://`, `https://`, `//`), NO CDN scripts or stylesheets, NO `@import`, NO `url(http...)`, NO `<script src=...>`, NO `<iframe>`/`<form>`/`<meta>`/`<base>`, NO `fetch`/`XMLHttpRequest`/`WebSocket`/`location`/`window.open`/`document.write`.
@@ -32,16 +28,17 @@ Rules for HTML visual blocks (strictly enforced — violations are rejected):
   * Borders & text: `var(--ep-border)`, `var(--ep-border-subtle)`, `var(--ep-text)`, `var(--ep-text-secondary)`, `var(--ep-text-muted)`
   * Accents & fonts: `var(--ep-accent)`, `var(--ep-on-accent)`, `var(--ep-info)`, `var(--ep-success)`, `var(--ep-warning)`, `var(--ep-error)`, `var(--ep-font)`, `var(--ep-mono)`
 - **Built-in utility classes**: `.ep-card`, `.ep-kv`, `.ep-stack`, `.ep-row`, `.ep-grid`, `.ep-badge` (`--accent`/`--info`/`--success`/`--warning`), `.ep-cite`, `.ep-stage`, `.ep-toolbar`, `.ep-btn` (`.is-active`), `.ep-slider-row`, `.ep-slider-val`, `.ep-inspector`, `.ep-edge-flow`.
-- **Built-in offline 2D/3D animation helpers** (pre-loaded on `window.easypaper.viz`, zero CDN needed):
-  * `window.easypaper.viz.create3DStage(canvas, { yaw, pitch, zoom, worldWidth, grid, onHover, onPick })` → returns `{ begin(), box({ id, x, y, z, w, h, d, color, label, sublabel, slices, fillRatio, active, dimmed }), sphere({ id, x, y, z, r, color, label, sublabel, active, dimmed }), edge({ from, to, color, dashed, label, active, dimmed, pulse, curve }), kernelScan({ from, to, u, v, kw, kh, color, label }), weightLinks({ from, to, weights, activeIdx, posColor, negColor, pulse, showValues, dimmed }), render(tSec), setView(yaw, pitch, zoom), resetView(), startLoop(tSec => ...) }`. Supports drag-to-orbit, double-click reset, depth-sorted 3D tensor slabs & volumetric reservoirs (`fillRatio`), 3D spheres, sliding receptive-field weight rays (`kernelScan`), signed weighted synaptic/causal fans (`weightLinks`), animated 3D signal pulses, and 3D node hit-testing.
-  * `window.easypaper.viz.animateSvgFlow(svgEl, { speed, radius })` → animates glowing signal dots along every `<path data-ep-flow>` in an inline SVG (`{ play(), pause(), setSpeed(s), destroy() }`).
-- **Responsive width**: Fits 320px–700px chat panels AND full-screen expanded modals (`window.easypaper.expanded`); give inline `<svg>` a `viewBox="0 0 W H"` and `style="width:100%;height:auto;display:block"`, and size `<canvas>` inside `.ep-stage` with CSS height (`style="width:100%;height:260px"`).
+- **Built-in lightweight canvas/SVG/theme helpers** (optional, unopinionated, offline on `window.easypaper.viz`):
+  * `window.easypaper.viz.theme()` → live resolved Light/Dark palette (`bg`, `surface`, `text`, `textSecondary`, `border`, `accent`, `info`, `success`, `warning`, `error`, `font`, `mono`, `isLight`).
+  * `window.easypaper.viz.setupCanvas(canvas, drawFn)` → auto HiDPI sizing + `ResizeObserver` + `{ render(tSec), startLoop((ctx, { width, height, t, theme }) => ...) }` (pauses when hidden and respects reduced motion).
+  * `window.easypaper.viz.animateSvgFlow(svgEl, { speed, radius })` → animates smooth directional dots along any `<path data-ep-flow>` in an inline SVG (`{ play(), pause(), setSpeed(s), destroy() }`).
+- **Responsive width**: Fits 320px–700px chat panels AND full-screen expanded modals (`window.easypaper.expanded`); give inline `<svg>` a `viewBox="0 0 W H"` and `style="width:100%;height:auto;display:block"`, and size `<canvas>` inside `.ep-stage` with CSS height (`style="width:100%;height:240px"`).
 - **PDF page jumps (no JS needed)**: Put `data-ep-page="4"` (plus `data-ep-doc="<doc_id>"` on multi-paper views) on any `.ep-cite` button, or call `window.easypaper.jumpPage(pageNum, docId, quote)` / `window.easypaper.resize()` from JS.
 - {{SURFACE_HINT}}{{ALLOWED_DOCS}}
 
 Examples:
 
-1. Concrete model architecture block diagram (prefer `<a2ui>` `ArchitectureDiagram` when no custom hyperparameter simulator is needed):
+1. Structured module block diagram (prefer `<a2ui>` `ArchitectureDiagram` when a clean module-edge flow suffices):
 <a2ui>
 root = ArchitectureDiagram(
   title="Transformer Encoder Block",
@@ -61,112 +58,85 @@ root = ArchitectureDiagram(
 )
 </a2ui>
 
-2. Interactive 3D animated model architecture with live tensor sliders, drag-to-orbit camera, and forward-pass playback:
-<visual title="3D ConvNet Tensor Flow Simulator" caption="Drag to rotate 3D tensors, adjust filters/time with sliders, or play forward-pass flow" height="440">
+2. Thesis-first interactive Canvas visual (animating the paper's actual signal mechanism + parameter contrast):
+<visual title="EEGNet: Temporal Frequency Filter + Spatial Channel Collapse" caption="Adjust target frequency and depthwise multiplier D to see how EEGNet isolates brain rhythms with ~50x fewer parameters" height="390">
 <div class="ep-stack">
-  <div class="ep-toolbar">
-    <button id="play-btn" type="button" class="ep-btn is-active">❚❚ Pause</button>
-    <button id="view-3d" type="button" class="ep-btn is-active">3D</button>
-    <button id="view-2d" type="button" class="ep-btn">2D</button>
-    <span class="ep-badge ep-badge--info" id="step-badge">Stage 1 / 4</span>
-  </div>
   <div class="ep-card ep-stack" style="gap:6px">
-    <div class="ep-slider-row"><label for="sl-f">Filters F1</label><input id="sl-f" type="range" min="2" max="8" value="4"><span class="ep-slider-val" id="val-f">4</span></div>
-    <div class="ep-slider-row"><label for="sl-t">Time T</label><input id="sl-t" type="range" min="64" max="256" step="32" value="128"><span class="ep-slider-val" id="val-t">128</span></div>
+    <div class="ep-slider-row"><label for="freq">Bandpass</label><input id="freq" type="range" min="4" max="24" value="10"><span class="ep-slider-val" id="freq-v">10 Hz</span></div>
+    <div class="ep-slider-row"><label for="mult">Depth D</label><input id="mult" type="range" min="1" max="4" value="2"><span class="ep-slider-val" id="mult-v">2</span></div>
   </div>
-  <div class="ep-stage">
-    <canvas id="net-3d" style="width:100%;height:250px"></canvas>
-  </div>
-  <div class="ep-inspector" id="net-info">
-    <div class="ep-row" style="justify-content:space-between">
-      <strong id="info-title">Input Signal</strong>
-      <button type="button" class="ep-cite" data-ep-page="3">p. 3 Table 1</button>
-    </div>
-    <p id="info-desc">Click or hover any 3D tensor node to inspect kernel size and output shape.</p>
+  <div class="ep-stage"><canvas id="eeg-cv" style="width:100%;height:210px"></canvas></div>
+  <div class="ep-row" style="justify-content:space-between">
+    <span class="ep-badge ep-badge--success" id="param-badge">Depthwise params: 1,536 vs Dense 2D: 65,536</span>
+    <button type="button" class="ep-cite" data-ep-page="3">p. 3 Table 1</button>
   </div>
 </div>
 <script>
-const canvas = document.getElementById('net-3d');
-const slF = document.getElementById('sl-f');
-const slT = document.getElementById('sl-t');
-const valF = document.getElementById('val-f');
-const valT = document.getElementById('val-t');
-const playBtn = document.getElementById('play-btn');
-const stepBadge = document.getElementById('step-badge');
-const infoTitle = document.getElementById('info-title');
-const infoDesc = document.getElementById('info-desc');
-let playing = true, activeIdx = 0, selectedId = null, hoveredId = null, lastStep = 0;
-
-function getLayers() {
-  const f1 = Number(slF.value), t = Number(slT.value);
-  const tScale = 22 + (t / 256) * 28;
-  return [
-    { id: 'in', x: -175, y: 0, z: 0, w: tScale, h: 66, d: 12, slices: 1, color: 'muted', label: 'Input', sublabel: '(1, 64, ' + t + ')', desc: 'Raw multi-channel signal entering Temporal Conv2D.' },
-    { id: 'conv', x: -60, y: 0, z: 0, w: tScale, h: 66, d: 14 + f1 * 6, slices: Math.min(6, f1), color: 'accent', label: 'Temporal Conv', sublabel: '(' + f1 + ', 64, ' + t + ')', desc: 'Extracts frequency filters across time with ' + f1 + ' feature maps.' },
-    { id: 'pool', x: 65, y: 0, z: 0, w: tScale * 0.55, h: 36, d: 18 + f1 * 7, slices: Math.min(6, f1), color: 'info', label: 'Depthwise + Pool', sublabel: '(' + (f1 * 2) + ', 1, ' + (t / 4) + ')', desc: 'Spatial filtering collapses channel axis and pools time by 4x.' },
-    { id: 'out', x: 175, y: 0, z: 0, w: 22, h: 48, d: 16, slices: 1, color: 'success', label: 'Classifier', sublabel: '(4 classes)', desc: 'Dense softmax produces final class probabilities.' }
-  ];
+const freqEl = document.getElementById('freq'), multEl = document.getElementById('mult');
+const freqV = document.getElementById('freq-v'), multV = document.getElementById('mult-v'), badge = document.getElementById('param-badge');
+const cv = window.easypaper.viz.setupCanvas(document.getElementById('eeg-cv'));
+function syncText() {
+  const d = Number(multEl.value);
+  freqV.textContent = freqEl.value + ' Hz';
+  multV.textContent = String(d);
+  badge.textContent = 'EEGNet Conv params: ' + (8 * 64 + 8 * d * 64).toLocaleString() + ' vs Full Conv2D: ' + (8 * 64 * 64 * 4).toLocaleString();
 }
-
-function updateInspector(layers) {
-  const target = layers.find(l => l.id === (hoveredId || selectedId)) || layers[activeIdx];
-  if (!target) return;
-  infoTitle.textContent = target.label + ' · ' + target.sublabel;
-  infoDesc.textContent = target.desc;
-  stepBadge.textContent = 'Stage ' + (activeIdx + 1) + ' / ' + layers.length;
-}
-
-const stage = window.easypaper.viz.create3DStage(canvas, {
-  yaw: -0.45, pitch: 0.34, worldWidth: 480,
-  onHover: (id) => { hoveredId = id; updateInspector(getLayers()); },
-  onPick: (id) => { selectedId = (selectedId === id ? null : id); playing = false; playBtn.classList.remove('is-active'); playBtn.textContent = '▶ Play'; updateInspector(getLayers()); }
-});
-
-playBtn.addEventListener('click', () => {
-  playing = !playing;
-  playBtn.classList.toggle('is-active', playing);
-  playBtn.textContent = playing ? '❚❚ Pause' : '▶ Play';
-});
-document.getElementById('view-3d').addEventListener('click', (e) => {
-  e.target.classList.add('is-active'); document.getElementById('view-2d').classList.remove('is-active');
-  stage.setView(-0.45, 0.34, 1.0);
-});
-document.getElementById('view-2d').addEventListener('click', (e) => {
-  e.target.classList.add('is-active'); document.getElementById('view-3d').classList.remove('is-active');
-  stage.setView(0, 0, 1.05);
-});
-[slF, slT].forEach(el => el.addEventListener('input', () => {
-  valF.textContent = slF.value; valT.textContent = slT.value;
-  updateInspector(getLayers());
-}));
-
-stage.startLoop((tSec) => {
-  const layers = getLayers();
-  if (playing && tSec - lastStep > 1.5) {
-    lastStep = tSec;
-    activeIdx = (activeIdx + 1) % layers.length;
-    updateInspector(layers);
+[freqEl, multEl].forEach(el => el.addEventListener('input', syncText));
+syncText();
+cv.startLoop((ctx, { width: w, height: h, t, theme }) => {
+  ctx.clearRect(0, 0, w, h);
+  const f = Number(freqEl.value), d = Number(multEl.value);
+  const splitX = w * 0.52;
+  ctx.font = '600 11px ' + theme.font;
+  ctx.fillStyle = theme.textSecondary;
+  ctx.fillText('1. Multi-channel EEG + Temporal Filter (' + f + ' Hz)', 12, 18);
+  ctx.fillText('2. Depthwise Spatial Projection (C→1, D=' + d + ')', splitX + 12, 18);
+  // Left: raw noisy EEG vs bandpass-filtered rhythm
+  for (let ch = 0; ch < 3; ch++) {
+    const baseY = 52 + ch * 48;
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 12; x < splitX - 18; x += 3) {
+      const u = (x - 12) / 140;
+      const raw = Math.sin((u * f + t * 1.6) * 2.2) * 9 + Math.sin(u * 38 - t * 4 + ch) * 6;
+      x === 12 ? ctx.moveTo(x, baseY + raw) : ctx.lineTo(x, baseY + raw);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let x = 12; x < splitX - 18; x += 3) {
+      const u = (x - 12) / 140;
+      const clean = Math.sin((u * f + t * 1.6) * 2.2 + ch * 0.5) * 11;
+      x === 12 ? ctx.moveTo(x, baseY + clean) : ctx.lineTo(x, baseY + clean);
+    }
+    ctx.stroke();
   }
-  const focusId = hoveredId || selectedId || layers[activeIdx].id;
-  stage.begin();
-  layers.forEach((l) => {
-    stage.box(Object.assign({}, l, { active: l.id === focusId, dimmed: Boolean(hoveredId || selectedId) && l.id !== focusId }));
+  // Right: weighted spatial scalp electrodes collapsing to compact temporal trace
+  const cx = splitX + (w - splitX) * 0.34, cy = h * 0.54, rad = Math.min(44, (w - splitX) * 0.24);
+  ctx.strokeStyle = theme.border; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
+  const weights = [0.9, -0.5, 0.75, 0.4, -0.7, 0.85];
+  weights.forEach((wt, i) => {
+    const ang = (i / weights.length) * Math.PI * 2 - 0.6;
+    const ex = cx + Math.cos(ang) * rad * 0.62, ey = cy + Math.sin(ang) * rad * 0.62;
+    ctx.fillStyle = wt >= 0 ? theme.accent : theme.warning;
+    ctx.beginPath(); ctx.arc(ex, ey, 4 + Math.abs(wt) * 3.5, 0, Math.PI * 2); ctx.fill();
   });
-  stage.edge({ from: 'in', to: 'conv', color: 'accent', label: '1×64', active: focusId === 'in' || focusId === 'conv' });
-  stage.edge({ from: 'conv', to: 'pool', color: 'info', label: 'DW + Pool', active: focusId === 'conv' || focusId === 'pool' });
-  stage.edge({ from: 'in', to: 'pool', color: 'warning', dashed: true, curve: 118, label: 'Skip', active: focusId === 'pool' });
-  const scanU = 0.2 + ((Math.sin(tSec * 1.4) + 1) * 0.3);
-  const scanV = 0.25 + ((Math.cos(tSec * 1.1) + 1) * 0.25);
-  const dotVal = (0.72 * Math.sin(tSec * 1.4) + 0.58 * Math.cos(tSec * 1.1)).toFixed(2);
-  stage.kernelScan({ from: 'in', to: 'conv', u: scanU, v: scanV, kw: 0.38, kh: 0.36, color: 'warning', label: 'Σ w·x = ' + (Number(dotVal) >= 0 ? '+' : '') + dotVal });
-  stage.weightLinks({ from: 'pool', to: 'out', weights: [0.86, -0.44, 0.62, -0.28], posColor: 'success', negColor: 'warning', showValues: true, activeIdx: Math.floor(tSec * 1.5) % 4 });
-  stage.render(tSec);
+  const outX = cx + rad + 18, outW = Math.max(48, w - outX - 14);
+  ctx.strokeStyle = theme.success; ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  for (let i = 0; i <= outW; i += 3) {
+    const y = cy + Math.sin((i / outW) * f * 0.8 + t * 3.2) * (14 + d * 4);
+    i === 0 ? ctx.moveTo(outX + i, y) : ctx.lineTo(outX + i, y);
+  }
+  ctx.stroke();
 });
-updateInspector(getLayers());
 </script>
 </visual>
 
-3. Bespoke 2D conceptual / interactive SVG visual with KaTeX math and animated edge flow:
+3. Bespoke 2D conceptual SVG visual with KaTeX math and animated edge flow:
 <visual title="RoPE Relative Angle Intuition" caption="Rotating query and key by position preserves relative angle (m - n)θ" height="260">
 <div class="ep-stack">
   <div class="ep-card">

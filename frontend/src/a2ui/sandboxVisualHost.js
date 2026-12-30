@@ -434,9 +434,7 @@ input[type="range"] { accent-color: var(--ep-accent, #2563eb); cursor: pointer; 
   position: relative;
   border: 1px solid var(--ep-border-subtle, var(--ep-border, rgba(148, 163, 184, 0.24)));
   border-radius: 9px;
-  background-color: var(--ep-well, rgba(148, 163, 184, 0.05));
-  background-image: radial-gradient(color-mix(in srgb, var(--ep-text, #94a3b8) 13%, transparent) 1px, transparent 1px);
-  background-size: 16px 16px;
+  background: var(--ep-well, rgba(148, 163, 184, 0.05));
   overflow: hidden;
   min-width: 0;
 }
@@ -576,77 +574,41 @@ ${safeCss}
       }
     }
 
-    function resolveColor(c) {
-      var map = {
-        accent: cssVar('--ep-accent', '#3b82f6'),
+    function theme() {
+      var scheme = cssVar('--ep-color-scheme', 'dark');
+      return {
+        isLight: scheme === 'light',
+        bg: cssVar('--ep-bg', scheme === 'light' ? '#f1f1ee' : '#0e0f11'),
+        surface: cssVar('--ep-surface', scheme === 'light' ? '#ffffff' : '#15171a'),
+        well: cssVar('--ep-well', 'rgba(148, 163, 184, 0.06)'),
+        text: cssVar('--ep-text', scheme === 'light' ? '#17181a' : '#eceef0'),
+        textSecondary: cssVar('--ep-text-secondary', scheme === 'light' ? '#52565e' : '#9ea4ae'),
+        textMuted: cssVar('--ep-text-muted', scheme === 'light' ? '#6e737d' : '#848b96'),
+        border: cssVar('--ep-border', 'rgba(148, 163, 184, 0.22)'),
+        accent: cssVar('--ep-accent', scheme === 'light' ? '#264b8a' : '#6b96e6'),
         info: cssVar('--ep-info', '#0ea5e9'),
         success: cssVar('--ep-success', '#10b981'),
         warning: cssVar('--ep-warning', '#f59e0b'),
         error: cssVar('--ep-error', '#ef4444'),
-        muted: cssVar('--ep-text-muted', '#64748b')
+        font: cssVar('--ep-font', 'system-ui, -apple-system, sans-serif'),
+        mono: cssVar('--ep-mono', 'ui-monospace, SFMono-Regular, Menlo, monospace')
       };
-      return map[c] || c || map.accent;
     }
 
-    function parseHexOrRgb(colorStr) {
-      var s = String(colorStr || '').trim();
-      var hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
-      if (hex) {
-        var h = hex[1];
-        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
-        return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-      }
-      var rgb = s.match(/rgba?\\(\\s*([\\d.]+)\\s*,\\s*([\\d.]+)\\s*,\\s*([\\d.]+)/i);
-      if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
-      return [59, 130, 246];
-    }
-
-    function shade(colorStr, factor, alpha) {
-      var rgb = parseHexOrRgb(resolveColor(colorStr));
-      var r = Math.max(0, Math.min(255, Math.round(rgb[0] * factor)));
-      var g = Math.max(0, Math.min(255, Math.round(rgb[1] * factor)));
-      var b = Math.max(0, Math.min(255, Math.round(rgb[2] * factor)));
-      return 'rgba(' + r + ',' + g + ',' + b + ',' + (alpha === undefined ? 1 : alpha) + ')';
-    }
-
-    function create3DStage(canvas, opts) {
-      opts = opts || {};
+    function setupCanvas(canvas, initialDraw) {
       var ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
-      var initYaw = typeof opts.yaw === 'number' ? opts.yaw : -0.46;
-      var initPitch = typeof opts.pitch === 'number' ? opts.pitch : 0.34;
-      var initZoom = typeof opts.zoom === 'number' ? opts.zoom : 1.0;
-      var fov = typeof opts.fov === 'number' ? opts.fov : 620;
-      var worldSpan = typeof opts.worldWidth === 'number' ? opts.worldWidth : 540;
-      var showGrid = opts.grid !== false;
-      var yaw = initYaw;
-      var pitch = initPitch;
-      var zoom = initZoom;
       var width = 360;
-      var height = 260;
-      var boxes = [];
-      var spheres = [];
-      var boxById = {};
-      var edges = [];
-      var kernelScans = [];
-      var weightLinkGroups = [];
-      var hitRegions = [];
-      var hoveredId = null;
-      var dragging = false;
-      var dragMoved = false;
-      var dragX = 0;
-      var dragY = 0;
-      var dragYaw = yaw;
-      var dragPitch = pitch;
-      var frameFn = null;
+      var height = 220;
       var rafId = 0;
       var startTs = 0;
-      var lastTime = 0;
+      var lastT = 0;
+      var currentDraw = typeof initialDraw === 'function' ? initialDraw : null;
 
       function syncSize() {
-        if (!canvas) return;
+        if (!canvas || !ctx) return { width: width, height: height };
         var rect = canvas.getBoundingClientRect();
-        var nextW = Math.max(240, Math.round(rect.width || canvas.clientWidth || 360));
-        var nextH = Math.max(180, Math.round(rect.height || canvas.clientHeight || 260));
+        var nextW = Math.max(200, Math.round(rect.width || canvas.clientWidth || 360));
+        var nextH = Math.max(120, Math.round(rect.height || canvas.clientHeight || 220));
         var dpr = Math.min(2, window.devicePixelRatio || 1);
         if (canvas.width !== Math.round(nextW * dpr) || canvas.height !== Math.round(nextH * dpr)) {
           canvas.width = Math.round(nextW * dpr);
@@ -654,654 +616,61 @@ ${safeCss}
         }
         width = nextW;
         height = nextH;
-        if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { width: width, height: height };
       }
 
-      function project(x, y, z) {
-        var cy = Math.cos(yaw), sy = Math.sin(yaw);
-        var cp = Math.cos(pitch), sp = Math.sin(pitch);
-        var x1 = x * cy - z * sy;
-        var z1 = x * sy + z * cy;
-        var y2 = y * cp - z1 * sp;
-        var z2 = y * sp + z1 * cp;
-        var fit = Math.min(width / (worldSpan * 0.9), height / (worldSpan * 0.46));
-        var scale = (fov / Math.max(140, fov + z2)) * zoom * fit;
-        return {
-          x: width * 0.5 + x1 * scale,
-          y: height * 0.54 - y2 * scale,
-          depth: z2,
-          scale: scale
-        };
-      }
-
-      function begin() {
-        boxes = [];
-        spheres = [];
-        boxById = {};
-        edges = [];
-        kernelScans = [];
-        weightLinkGroups = [];
-        hitRegions = [];
-      }
-
-      function box(spec) {
-        if (!spec) return;
-        var item = Object.assign({
-          _shape: 'box',
-          x: 0, y: 0, z: 0, w: 46, h: 46, d: 28,
-          color: 'accent', label: '', sublabel: '', badge: '',
-          slices: 1, fillRatio: null, active: false, dimmed: false, opacity: 0.92
-        }, spec);
-        boxes.push(item);
-        if (item.id !== undefined && item.id !== null) boxById[String(item.id)] = item;
-      }
-
-      function sphere(spec) {
-        if (!spec) return;
-        var r = typeof spec.r === 'number' ? spec.r : 22;
-        var item = Object.assign({
-          _shape: 'sphere',
-          x: 0, y: 0, z: 0, r: r, w: r * 2, h: r * 2, d: r * 2,
-          color: 'info', label: '', sublabel: '', badge: '',
-          active: false, dimmed: false, opacity: 0.95
-        }, spec);
-        spheres.push(item);
-        if (item.id !== undefined && item.id !== null) boxById[String(item.id)] = item;
-      }
-
-      function edge(spec) {
-        if (!spec) return;
-        edges.push(Object.assign({
-          color: 'accent', dashed: false, label: '', active: false,
-          dimmed: false, pulse: true, curve: 0
-        }, spec));
-      }
-
-      function kernelScan(spec) {
-        if (!spec || !spec.from || !spec.to) return;
-        kernelScans.push(Object.assign({
-          u: 0.5, v: 0.5, kw: 0.36, kh: 0.36,
-          color: 'warning', label: '', active: true
-        }, spec));
-      }
-
-      function weightLinks(spec) {
-        if (!spec || !spec.from || !spec.to) return;
-        weightLinkGroups.push(Object.assign({
-          weights: [0.8, -0.4, 0.6], activeIdx: -1,
-          posColor: 'accent', negColor: 'warning',
-          pulse: true, spread: 0.72, showValues: false, dimmed: false
-        }, spec));
-      }
-
-      function drawPoly(pts, fill, stroke, lineW) {
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-        ctx.closePath();
-        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineW || 1; ctx.stroke(); }
-      }
-
-      function drawPrism(cx, cy, cz, w, h, d, color, alpha, active) {
-        var hw = w * 0.5, hh = h * 0.5, hd = d * 0.5;
-        var c = [
-          project(cx - hw, cy - hh, cz - hd),
-          project(cx + hw, cy - hh, cz - hd),
-          project(cx + hw, cy + hh, cz - hd),
-          project(cx - hw, cy + hh, cz - hd),
-          project(cx - hw, cy - hh, cz + hd),
-          project(cx + hw, cy - hh, cz + hd),
-          project(cx + hw, cy + hh, cz + hd),
-          project(cx - hw, cy + hh, cz + hd)
-        ];
-        var faces = [
-          { idx: [4, 5, 6, 7], shade: 1.02 },
-          { idx: [0, 1, 2, 3], shade: 0.86 },
-          { idx: [3, 2, 6, 7], shade: 1.24 },
-          { idx: [0, 1, 5, 4], shade: 0.68 },
-          { idx: [1, 2, 6, 5], shade: 0.78 },
-          { idx: [0, 3, 7, 4], shade: 0.82 }
-        ].map(function (f) {
-          var pts = f.idx.map(function (k) { return c[k]; });
-          var depth = (pts[0].depth + pts[1].depth + pts[2].depth + pts[3].depth) * 0.25;
-          return { pts: pts, depth: depth, shade: f.shade };
-        });
-        faces.sort(function (a, b) { return b.depth - a.depth; });
-        var borderCol = active ? resolveColor(color) : shade(color, 1.32, Math.min(1, alpha + 0.1));
-        for (var i = 0; i < faces.length; i++) {
-          drawPoly(faces[i].pts, shade(color, faces[i].shade, alpha), borderCol, active ? 1.55 : 0.9);
-        }
-        return c;
-      }
-
-      function drawPillText(text, x, y, fontSize, mono, fg, bg, border) {
-        if (!text) return;
-        ctx.font = (mono ? '600 ' : '600 ') + fontSize + 'px ' + (mono ? cssVar('--ep-mono', 'monospace') : cssVar('--ep-font', 'system-ui, sans-serif'));
-        var tw = ctx.measureText(text).width;
-        var pw = tw + 10;
-        var ph = fontSize + 6;
-        var cx = Math.max(pw * 0.5 + 4, Math.min(width - pw * 0.5 - 4, x));
-        var cy = Math.max(ph * 0.5 + 4, Math.min(height - ph * 0.5 - 4, y));
-        ctx.fillStyle = bg;
-        ctx.strokeStyle = border;
-        ctx.lineWidth = 0.9;
-        ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(cx - pw * 0.5, cy - ph * 0.5, pw, ph, 4);
-        else ctx.rect(cx - pw * 0.5, cy - ph * 0.5, pw, ph);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = fg;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(text, cx, cy + 0.5);
-      }
-
-      function drawGridFloor() {
-        var gridCol = cssVar('--ep-border-subtle', 'rgba(148,163,184,0.16)');
-        var yFloor = -95;
-        ctx.save();
-        ctx.strokeStyle = gridCol;
-        ctx.lineWidth = 0.8;
-        for (var gx = -240; gx <= 240; gx += 60) {
-          var a = project(gx, yFloor, -120);
-          var b = project(gx, yFloor, 120);
-          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-        }
-        for (var gz = -120; gz <= 120; gz += 60) {
-          var c = project(-240, yFloor, gz);
-          var d = project(240, yFloor, gz);
-          ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      function resolveEndpoint(ref, towardRef) {
-        if (Array.isArray(ref)) return ref;
-        var b = boxById[String(ref)];
-        if (!b) return [0, 0, 0];
-        var tx = b.x, ty = b.y, tz = b.z;
-        var other = Array.isArray(towardRef) ? { x: towardRef[0], y: towardRef[1], z: towardRef[2] } : boxById[String(towardRef)];
-        if (other) {
-          var dx = other.x - b.x;
-          var dy = other.y - b.y;
-          var dz = other.z - b.z;
-          if (Math.abs(dx) >= Math.abs(dy) && Math.abs(dx) >= Math.abs(dz)) {
-            tx += (dx >= 0 ? 1 : -1) * b.w * 0.52;
-          } else if (Math.abs(dy) >= Math.abs(dz)) {
-            ty += (dy >= 0 ? 1 : -1) * b.h * 0.52;
-          } else {
-            tz += (dz >= 0 ? 1 : -1) * b.d * 0.52;
-          }
-        }
-        return [tx, ty, tz];
-      }
-
-      function render(timeSec) {
-        if (!ctx) return;
+      function renderFrame(tSec) {
+        if (!ctx || typeof currentDraw !== 'function') return;
         syncSize();
-        lastTime = typeof timeSec === 'number' ? timeSec : 0;
-        ctx.clearRect(0, 0, width, height);
-        if (showGrid) drawGridFloor();
-
-        var surfBg = cssVar('--ep-surface', '#15171a');
-        var textFg = cssVar('--ep-text', '#eceef0');
-        var subFg = cssVar('--ep-text-secondary', '#9ea4ae');
-        var borderFg = cssVar('--ep-border', 'rgba(148,163,184,0.28)');
-
-        var drawItems = [];
-        for (var i = 0; i < boxes.length; i++) {
-          var b = boxes[i];
-          var centerP = project(b.x, b.y, b.z);
-          drawItems.push({ kind: 'box', depth: centerP.depth, item: b });
-        }
-        for (var si = 0; si < spheres.length; si++) {
-          var sp = spheres[si];
-          var spP = project(sp.x, sp.y, sp.z);
-          drawItems.push({ kind: 'sphere', depth: spP.depth, item: sp, proj: spP });
-        }
-        for (var j = 0; j < edges.length; j++) {
-          var e = edges[j];
-          var pA = resolveEndpoint(e.from, e.to);
-          var pB = resolveEndpoint(e.to, e.from);
-          var mid = [(pA[0] + pB[0]) * 0.5, (pA[1] + pB[1]) * 0.5 + (e.curve || 0), (pA[2] + pB[2]) * 0.5];
-          var midP = project(mid[0], mid[1], mid[2]);
-          drawItems.push({ kind: 'edge', depth: midP.depth + 6, item: e, pA: pA, pB: pB, mid: mid, idx: j });
-        }
-        for (var wi = 0; wi < weightLinkGroups.length; wi++) {
-          var wg = weightLinkGroups[wi];
-          var wf = boxById[String(wg.from)];
-          var wt = boxById[String(wg.to)];
-          if (!wf || !wt) continue;
-          var wMidP = project((wf.x + wt.x) * 0.5, (wf.y + wt.y) * 0.5, (wf.z + wt.z) * 0.5);
-          drawItems.push({ kind: 'wlinks', depth: wMidP.depth + 4, item: wg, fromNode: wf, toNode: wt, idx: wi });
-        }
-
-        drawItems.sort(function (a, b) { return b.depth - a.depth; });
-        hitRegions = [];
-        var labelQueue = [];
-        var labelFontSize = Math.max(8.8, Math.min(11, width / 44));
-        var subFontSize = Math.max(8.2, Math.min(9.8, width / 50));
-
-        for (var k = 0; k < drawItems.length; k++) {
-          var entry = drawItems[k];
-          if (entry.kind === 'edge') {
-            var ed = entry.item;
-            var s0 = project(entry.pA[0], entry.pA[1], entry.pA[2]);
-            var s1 = project(entry.mid[0], entry.mid[1], entry.mid[2]);
-            var s2 = project(entry.pB[0], entry.pB[1], entry.pB[2]);
-            var col = resolveColor(ed.color);
-            ctx.save();
-            ctx.globalAlpha = ed.dimmed ? 0.2 : (ed.active ? 1 : 0.78);
-            ctx.strokeStyle = col;
-            ctx.lineWidth = ed.active ? 2.4 : 1.5;
-            if (ed.dashed) ctx.setLineDash([5, 4]);
-            ctx.beginPath();
-            ctx.moveTo(s0.x, s0.y);
-            ctx.quadraticCurveTo(s1.x, s1.y, s2.x, s2.y);
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            // Directional arrowhead at destination
-            var ang = Math.atan2(s2.y - s1.y, s2.x - s1.x);
-            var ah = ed.active ? 8 : 6.5;
-            ctx.fillStyle = col;
-            ctx.beginPath();
-            ctx.moveTo(s2.x, s2.y);
-            ctx.lineTo(s2.x - ah * Math.cos(ang - 0.42), s2.y - ah * Math.sin(ang - 0.42));
-            ctx.lineTo(s2.x - ah * Math.cos(ang + 0.42), s2.y - ah * Math.sin(ang + 0.42));
-            ctx.closePath();
-            ctx.fill();
-
-            // Glowing signal packets flowing along curve
-            if (ed.pulse !== false && !ed.dimmed) {
-              var spd = ed.active ? 0.85 : 0.42;
-              var count = ed.active ? 2 : 1;
-              for (var pIdx = 0; pIdx < count; pIdx++) {
-                var t = (lastTime * spd + entry.idx * 0.23 + pIdx * 0.5) % 1;
-                var inv = 1 - t;
-                var px = inv * inv * s0.x + 2 * inv * t * s1.x + t * t * s2.x;
-                var py = inv * inv * s0.y + 2 * inv * t * s1.y + t * t * s2.y;
-                ctx.save();
-                ctx.shadowBlur = ed.active ? 12 : 7;
-                ctx.shadowColor = col;
-                ctx.fillStyle = '#ffffff';
-                ctx.beginPath();
-                ctx.arc(px, py, ed.active ? 3.5 : 2.5, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.strokeStyle = col;
-                ctx.lineWidth = 1.6;
-                ctx.stroke();
-                ctx.restore();
-              }
-            }
-            if (ed.label && !ed.dimmed) {
-              var mx = 0.25 * s0.x + 0.5 * s1.x + 0.25 * s2.x;
-              var my = 0.25 * s0.y + 0.5 * s1.y + 0.25 * s2.y + (ed.curve ? -10 : 12);
-              labelQueue.push({ text: ed.label, x: mx, y: my, size: subFontSize, mono: false, fg: ed.active ? col : subFg, bg: surfBg, border: ed.active ? col : borderFg, priority: 0 });
-            }
-            ctx.restore();
-          } else if (entry.kind === 'wlinks') {
-            var wgItem = entry.item;
-            var fn = entry.fromNode;
-            var tn = entry.toNode;
-            var ws = Array.isArray(wgItem.weights) ? wgItem.weights : [];
-            var dirX = tn.x >= fn.x ? 1 : -1;
-            var spanH = Math.min(fn.h, tn.h) * (wgItem.spread || 0.72);
-            ctx.save();
-            for (var li = 0; li < ws.length; li++) {
-              var wVal = Number(ws[li]) || 0;
-              var mag = Math.min(1, Math.abs(wVal));
-              var frac = ws.length > 1 ? (li / (ws.length - 1) - 0.5) : 0;
-              var syOff = frac * spanH;
-              var tyOff = -frac * spanH * 0.55;
-              var szOff = frac * Math.min(fn.d, tn.d) * 0.45;
-              var pStart = project(fn.x + dirX * fn.w * 0.52, fn.y + syOff, fn.z + szOff);
-              var pEnd = project(tn.x - dirX * tn.w * 0.52, tn.y + tyOff, tn.z - szOff * 0.5);
-              var pCtrl = project((fn.x + tn.x) * 0.5, (fn.y + tn.y) * 0.5 + syOff * 0.6, (fn.z + tn.z) * 0.5 + szOff);
-              var isPos = wVal >= 0;
-              var lCol = resolveColor(isPos ? wgItem.posColor : wgItem.negColor);
-              var isHot = wgItem.activeIdx === li || (wgItem.activeIdx < 0 && mag >= 0.45);
-              ctx.globalAlpha = wgItem.dimmed ? 0.16 : (isHot ? 0.94 : 0.48 + mag * 0.32);
-              ctx.strokeStyle = lCol;
-              ctx.lineWidth = 0.9 + mag * 2.5;
-              if (!isPos) ctx.setLineDash([4, 3]);
-              ctx.beginPath();
-              ctx.moveTo(pStart.x, pStart.y);
-              ctx.quadraticCurveTo(pCtrl.x, pCtrl.y, pEnd.x, pEnd.y);
-              ctx.stroke();
-              ctx.setLineDash([]);
-              if (wgItem.pulse !== false && !wgItem.dimmed && mag > 0.08) {
-                var wtPhase = (lastTime * (0.45 + mag * 0.55) + li * 0.31) % 1;
-                var wInv = 1 - wtPhase;
-                var wpx = wInv * wInv * pStart.x + 2 * wInv * wtPhase * pCtrl.x + wtPhase * wtPhase * pEnd.x;
-                var wpy = wInv * wInv * pStart.y + 2 * wInv * wtPhase * pCtrl.y + wtPhase * wtPhase * pEnd.y;
-                ctx.save();
-                ctx.shadowBlur = isHot ? 10 : 5;
-                ctx.shadowColor = lCol;
-                ctx.fillStyle = '#ffffff';
-                ctx.beginPath();
-                ctx.arc(wpx, wpy, 2.0 + mag * 1.5, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.strokeStyle = lCol;
-                ctx.lineWidth = 1.3;
-                ctx.stroke();
-                ctx.restore();
-              }
-              if (wgItem.showValues && !wgItem.dimmed && (wgItem.activeIdx === li || ws.length <= 4)) {
-                var lt = ws.length <= 1 ? 0.5 : (0.34 + (li % 2) * 0.32);
-                var lInv = 1 - lt;
-                var wx = lInv * lInv * pStart.x + 2 * lInv * lt * pCtrl.x + lt * lt * pEnd.x;
-                var wy = lInv * lInv * pStart.y + 2 * lInv * lt * pCtrl.y + lt * lt * pEnd.y + (frac * 28);
-                var wLbl = (wVal >= 0 ? '+' : '') + wVal.toFixed(2);
-                labelQueue.push({ text: wLbl, x: wx, y: wy, size: Math.max(7.8, subFontSize - 0.6), mono: true, fg: lCol, bg: surfBg, border: lCol, priority: 0 });
-              }
-            }
-            ctx.restore();
-          } else if (entry.kind === 'sphere') {
-            var sph = entry.item;
-            var spProj = entry.proj;
-            var sr = Math.max(5, sph.r * spProj.scale);
-            var sAlpha = sph.dimmed ? 0.24 : sph.opacity;
-            ctx.save();
-            ctx.globalAlpha = sAlpha;
-            if (sph.active) {
-              ctx.shadowBlur = 18;
-              ctx.shadowColor = resolveColor(sph.color);
-            }
-            var grad = ctx.createRadialGradient(
-              spProj.x - sr * 0.34, spProj.y - sr * 0.34, sr * 0.1,
-              spProj.x, spProj.y, sr
-            );
-            grad.addColorStop(0, shade(sph.color, 1.55, 1));
-            grad.addColorStop(0.55, shade(sph.color, 1.0, 1));
-            grad.addColorStop(1, shade(sph.color, 0.52, 1));
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(spProj.x, spProj.y, sr, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = sph.active ? resolveColor(sph.color) : shade(sph.color, 1.35, 0.75);
-            ctx.lineWidth = sph.active ? 1.8 : 1.0;
-            ctx.stroke();
-            ctx.restore();
-            if (sph.id !== undefined && sph.id !== null) {
-              hitRegions.push({ id: sph.id, minX: spProj.x - sr - 4, maxX: spProj.x + sr + 4, minY: spProj.y - sr - 4, maxY: spProj.y + sr + 4, depth: entry.depth });
-            }
-            if (!sph.dimmed || sph.active) {
-              if (sph.label) labelQueue.push({ text: sph.label, x: spProj.x, y: spProj.y - sr - 12, size: labelFontSize, mono: false, fg: textFg, bg: surfBg, border: sph.active ? resolveColor(sph.color) : borderFg, priority: sph.active ? 2 : 1 });
-              if (sph.sublabel) labelQueue.push({ text: sph.sublabel, x: spProj.x, y: spProj.y + sr + 12, size: subFontSize, mono: true, fg: subFg, bg: surfBg, border: borderFg, priority: 1 });
-            }
-          } else {
-            var bx = entry.item;
-            var alpha = bx.dimmed ? 0.22 : bx.opacity;
-            var slices = Math.max(1, Math.min(8, Math.round(bx.slices || 1)));
-            ctx.save();
-            if (bx.active) {
-              ctx.shadowBlur = 16;
-              ctx.shadowColor = resolveColor(bx.color);
-            }
-            var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-            if (typeof bx.fillRatio === 'number') {
-              var ratio = Math.max(0.05, Math.min(1, bx.fillRatio));
-              var fillH = bx.h * ratio;
-              var fillCy = bx.y - bx.h * 0.5 + fillH * 0.5;
-              drawPrism(bx.x, fillCy, bx.z, bx.w * 0.92, fillH, bx.d * 0.92, bx.color, alpha * 0.94, bx.active);
-              var shellPts = drawPrism(bx.x, bx.y, bx.z, bx.w, bx.h, bx.d, bx.color, alpha * 0.16, bx.active);
-              for (var fIdx = 0; fIdx < shellPts.length; fIdx++) {
-                if (shellPts[fIdx].x < minX) minX = shellPts[fIdx].x;
-                if (shellPts[fIdx].x > maxX) maxX = shellPts[fIdx].x;
-                if (shellPts[fIdx].y < minY) minY = shellPts[fIdx].y;
-                if (shellPts[fIdx].y > maxY) maxY = shellPts[fIdx].y;
-              }
-            } else if (slices === 1) {
-              var pts = drawPrism(bx.x, bx.y, bx.z, bx.w, bx.h, bx.d, bx.color, alpha, bx.active);
-              for (var cIdx = 0; cIdx < pts.length; cIdx++) {
-                if (pts[cIdx].x < minX) minX = pts[cIdx].x;
-                if (pts[cIdx].x > maxX) maxX = pts[cIdx].x;
-                if (pts[cIdx].y < minY) minY = pts[cIdx].y;
-                if (pts[cIdx].y > maxY) maxY = pts[cIdx].y;
-              }
-            } else {
-              var gap = Math.min(5, bx.d * 0.16);
-              var slabD = Math.max(3, (bx.d - gap * (slices - 1)) / slices);
-              var startZ = bx.z - bx.d * 0.5 + slabD * 0.5;
-              var slabOrder = [];
-              for (var s = 0; s < slices; s++) {
-                var sz = startZ + s * (slabD + gap);
-                slabOrder.push({ sz: sz, depth: project(bx.x, bx.y, sz).depth });
-              }
-              slabOrder.sort(function (a, b) { return b.depth - a.depth; });
-              for (var so = 0; so < slabOrder.length; so++) {
-                var sPts = drawPrism(bx.x, bx.y, slabOrder[so].sz, bx.w, bx.h, slabD, bx.color, alpha, bx.active);
-                for (var sc = 0; sc < sPts.length; sc++) {
-                  if (sPts[sc].x < minX) minX = sPts[sc].x;
-                  if (sPts[sc].x > maxX) maxX = sPts[sc].x;
-                  if (sPts[sc].y < minY) minY = sPts[sc].y;
-                  if (sPts[sc].y > maxY) maxY = sPts[sc].y;
-                }
-              }
-            }
-            ctx.restore();
-
-            if (bx.id !== undefined && bx.id !== null) {
-              hitRegions.push({ id: bx.id, minX: minX - 4, maxX: maxX + 4, minY: minY - 4, maxY: maxY + 4, depth: entry.depth });
-            }
-
-            if (!bx.dimmed || bx.active) {
-              var topAnchor = project(bx.x, bx.y + bx.h * 0.5, bx.z);
-              var botAnchor = project(bx.x, bx.y - bx.h * 0.5, bx.z);
-              if (bx.label) {
-                labelQueue.push({ text: bx.label, x: topAnchor.x, y: Math.min(minY - 12, topAnchor.y - 13), size: labelFontSize, mono: false, fg: textFg, bg: surfBg, border: bx.active ? resolveColor(bx.color) : borderFg, priority: bx.active ? 2 : 1 });
-              }
-              if (bx.sublabel) {
-                labelQueue.push({ text: bx.sublabel, x: botAnchor.x, y: Math.max(maxY + 12, botAnchor.y + 13), size: subFontSize, mono: true, fg: subFg, bg: surfBg, border: borderFg, priority: 1 });
-              }
-            }
-          }
-        }
-
-        // Render 3D kernel-scan receptive-field overlays & weight-projection rays cleanly above slabs
-        for (var ki = 0; ki < kernelScans.length; ki++) {
-          var ks = kernelScans[ki];
-          var kFrom = boxById[String(ks.from)];
-          var kTo = boxById[String(ks.to)];
-          if (!kFrom || !kTo) continue;
-          var kCol = resolveColor(ks.color);
-          var dirK = kTo.x >= kFrom.x ? 1 : -1;
-          var u = Math.max(0.15, Math.min(0.85, Number(ks.u)));
-          var v = Math.max(0.15, Math.min(0.85, Number(ks.v)));
-          var kw = Math.max(0.16, Math.min(0.65, Number(ks.kw) || 0.36));
-          var kh = Math.max(0.16, Math.min(0.65, Number(ks.kh) || 0.36));
-
-          // Receptive-field patch on the outer facing side of kFrom
-          var fx = kFrom.x + dirK * (kFrom.w * 0.5 + 1.2);
-          var fy = kFrom.y + (v - 0.5) * kFrom.h * (1 - kh);
-          var fz = kFrom.z + (u - 0.5) * kFrom.d * (1 - kw);
-          var halfH = kFrom.h * kh * 0.5;
-          var halfZ = kFrom.d * kw * 0.5;
-          var kCorners = [
-            project(fx, fy - halfH, fz - halfZ),
-            project(fx, fy + halfH, fz - halfZ),
-            project(fx, fy + halfH, fz + halfZ),
-            project(fx, fy - halfH, fz + halfZ)
-          ];
-
-          // Target activation voxel on the facing side of kTo
-          var tx = kTo.x - dirK * (kTo.w * 0.5 + 1.2);
-          var ty = kTo.y + (v - 0.5) * kTo.h * 0.72;
-          var tz = kTo.z + (u - 0.5) * kTo.d * 0.65;
-          var kTarget = project(tx, ty, tz);
-
-          ctx.save();
-          ctx.shadowBlur = 12;
-          ctx.shadowColor = kCol;
-          drawPoly(kCorners, shade(ks.color, 1.35, 0.34), kCol, 1.8);
-
-          // Fine 2x2 inner kernel grid lines showing individual filter weights
-          var gTop = project(fx, fy + halfH, fz);
-          var gBot = project(fx, fy - halfH, fz);
-          var gL = project(fx, fy, fz - halfZ);
-          var gR = project(fx, fy, fz + halfZ);
-          ctx.strokeStyle = shade(ks.color, 1.5, 0.65);
-          ctx.lineWidth = 0.85;
-          ctx.beginPath();
-          ctx.moveTo(gTop.x, gTop.y); ctx.lineTo(gBot.x, gBot.y);
-          ctx.moveTo(gL.x, gL.y); ctx.lineTo(gR.x, gR.y);
-          ctx.stroke();
-
-          // 4 converging weight-projection rays + racing dot-product pulses
-          for (var rIdx = 0; rIdx < 4; rIdx++) {
-            var cp = kCorners[rIdx];
-            ctx.strokeStyle = shade(ks.color, 1.25, 0.78);
-            ctx.lineWidth = 1.25;
-            ctx.setLineDash([4, 3]);
-            ctx.beginPath();
-            ctx.moveTo(cp.x, cp.y);
-            ctx.lineTo(kTarget.x, kTarget.y);
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            var rT = (lastTime * 1.15 + rIdx * 0.25) % 1;
-            var rpx = cp.x + (kTarget.x - cp.x) * rT;
-            var rpy = cp.y + (kTarget.y - cp.y) * rT;
-            ctx.fillStyle = '#ffffff';
-            ctx.beginPath();
-            ctx.arc(rpx, rpy, 2.2, 0, Math.PI * 2);
-            ctx.fill();
-          }
-
-          // Glowing output activation cell
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(kTarget.x, kTarget.y, 4.2, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = kCol;
-          ctx.lineWidth = 2.0;
-          ctx.stroke();
+        lastT = typeof tSec === 'number' ? tSec : lastT;
+        ctx.save();
+        try {
+          currentDraw(ctx, { width: width, height: height, t: lastT, theme: theme() });
+        } finally {
           ctx.restore();
-
-          if (ks.label) {
-            var kx = (kCorners[1].x + kTarget.x) * 0.5;
-            var ky = Math.min(kCorners[1].y, kTarget.y) - 16;
-            labelQueue.push({ text: ks.label, x: kx, y: ky, size: subFontSize, mono: true, fg: kCol, bg: surfBg, border: kCol, priority: 3 });
-          }
-        }
-
-        // Render all labels cleanly on top so 3D slabs never slice through text pills
-        labelQueue.sort(function (a, b) { return a.priority - b.priority; });
-        for (var lIdx = 0; lIdx < labelQueue.length; lIdx++) {
-          var lb = labelQueue[lIdx];
-          drawPillText(lb.text, lb.x, lb.y, lb.size, lb.mono, lb.fg, lb.bg, lb.border);
         }
       }
 
-      function hitTest(clientX, clientY) {
-        if (!canvas) return null;
-        var rect = canvas.getBoundingClientRect();
-        var mx = clientX - rect.left;
-        var my = clientY - rect.top;
-        // Traverse reverse (front-most rendered item first)
-        for (var i = hitRegions.length - 1; i >= 0; i--) {
-          var r = hitRegions[i];
-          if (mx >= r.minX && mx <= r.maxX && my >= r.minY && my <= r.maxY) return r.id;
+      if (canvas && typeof ResizeObserver !== 'undefined') {
+        try {
+          new ResizeObserver(function () { renderFrame(lastT); }).observe(canvas);
+        } catch (_) {}
+      }
+      window.addEventListener('ep:themechange', function () {
+        if (canvas && canvas.isConnected) renderFrame(lastT);
+      });
+
+      function startLoop(cb) {
+        if (typeof cb === 'function') currentDraw = cb;
+        if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+        startTs = 0;
+        if (reducedMotion || typeof requestAnimationFrame !== 'function') {
+          renderFrame(0);
+          return function () {};
         }
-        return null;
-      }
-
-      function redrawOnce() {
-        if (typeof frameFn === 'function') frameFn(lastTime);
-      }
-
-      if (canvas) {
-        canvas.style.cursor = 'grab';
-        canvas.addEventListener('pointerdown', function (ev) {
-          dragging = true;
-          dragMoved = false;
-          dragX = ev.clientX;
-          dragY = ev.clientY;
-          dragYaw = yaw;
-          dragPitch = pitch;
-          canvas.style.cursor = 'grabbing';
-          try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
-        });
-        canvas.addEventListener('pointermove', function (ev) {
-          if (dragging) {
-            var dx = ev.clientX - dragX;
-            var dy = ev.clientY - dragY;
-            if (Math.abs(dx) + Math.abs(dy) > 4) dragMoved = true;
-            yaw = dragYaw + dx * 0.009;
-            pitch = Math.max(-1.05, Math.min(1.2, dragPitch + dy * 0.008));
-            redrawOnce();
-            return;
+        function step(ts) {
+          if (!canvas || !canvas.isConnected) return;
+          if (!startTs) startTs = ts;
+          if (!document.hidden) renderFrame((ts - startTs) / 1000);
+          rafId = requestAnimationFrame(step);
+        }
+        rafId = requestAnimationFrame(step);
+        return function () {
+          if (rafId && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
           }
-          var hit = hitTest(ev.clientX, ev.clientY);
-          canvas.style.cursor = hit !== null ? 'pointer' : 'grab';
-          if (hit !== hoveredId) {
-            hoveredId = hit;
-            if (typeof opts.onHover === 'function') opts.onHover(hit);
-            redrawOnce();
-          }
-        });
-        var endDrag = function (ev) {
-          if (!dragging) return;
-          dragging = false;
-          if (!dragMoved && ev) {
-            var picked = hitTest(ev.clientX, ev.clientY);
-            if (typeof opts.onPick === 'function') opts.onPick(picked);
-            redrawOnce();
-          }
-          canvas.style.cursor = hoveredId !== null ? 'pointer' : 'grab';
         };
-        canvas.addEventListener('pointerup', endDrag);
-        canvas.addEventListener('pointercancel', endDrag);
-        canvas.addEventListener('dblclick', function () {
-          yaw = initYaw;
-          pitch = initPitch;
-          zoom = initZoom;
-          redrawOnce();
-        });
-        if (typeof ResizeObserver !== 'undefined') {
-          try { new ResizeObserver(function () { syncSize(); redrawOnce(); }).observe(canvas); } catch (_) {}
-        }
       }
+
+      if (currentDraw) renderFrame(0);
 
       return {
-        begin: begin,
-        box: box,
-        sphere: sphere,
-        edge: edge,
-        kernelScan: kernelScan,
-        weightLinks: weightLinks,
-        project: project,
-        render: render,
-        hitTest: hitTest,
-        setView: function (nextYaw, nextPitch, nextZoom) {
-          if (typeof nextYaw === 'number') yaw = nextYaw;
-          if (typeof nextPitch === 'number') pitch = nextPitch;
-          if (typeof nextZoom === 'number') zoom = nextZoom;
-          redrawOnce();
-        },
-        resetView: function () {
-          yaw = initYaw; pitch = initPitch; zoom = initZoom;
-          redrawOnce();
-        },
-        startLoop: function (cb) {
-          frameFn = cb;
-          if (rafId) cancelAnimationFrame(rafId);
-          startTs = 0;
-          if (reducedMotion || typeof requestAnimationFrame !== 'function') {
-            cb(0);
-            return function () {};
-          }
-          function step(ts) {
-            if (!canvas || !canvas.isConnected) return;
-            if (!startTs) startTs = ts;
-            if (!document.hidden) cb((ts - startTs) / 1000);
-            rafId = requestAnimationFrame(step);
-          }
-          rafId = requestAnimationFrame(step);
-          return function () { if (rafId) { cancelAnimationFrame(rafId); rafId = 0; } };
-        }
+        ctx: ctx,
+        syncSize: syncSize,
+        render: renderFrame,
+        startLoop: startLoop
       };
     }
 
@@ -1312,13 +681,14 @@ ${safeCss}
       var dots = [];
       var rafId = 0;
       var ns = 'http://www.w3.org/2000/svg';
+      var defaultColor = theme().accent;
       if (svgEl && svgEl.querySelectorAll) {
         var paths = svgEl.querySelectorAll('path[data-ep-flow]');
         for (var i = 0; i < paths.length; i++) {
           var p = paths[i];
           var dot = document.createElementNS(ns, 'circle');
           dot.setAttribute('r', String(opts.radius || 3.2));
-          dot.setAttribute('fill', p.getAttribute('data-ep-flow-color') || resolveColor('accent'));
+          dot.setAttribute('fill', p.getAttribute('data-ep-flow-color') || defaultColor);
           dot.setAttribute('class', 'ep-flow-dot');
           dot.style.pointerEvents = 'none';
           svgEl.appendChild(dot);
@@ -1359,7 +729,8 @@ ${safeCss}
     }
 
     return Object.freeze({
-      create3DStage: create3DStage,
+      theme: theme,
+      setupCanvas: setupCanvas,
       animateSvgFlow: animateSvgFlow
     });
   }
@@ -1390,6 +761,7 @@ ${safeCss}
     Object.keys(d.tokens).forEach(function (k) {
       if (/^--ep-[a-z0-9-]+$/i.test(k)) root.style.setProperty(k, String(d.tokens[k]));
     });
+    try { window.dispatchEvent(new Event('ep:themechange')); } catch (_) {}
   });
   window.addEventListener('error', function (ev) {
     post({ type: 'ep:error', message: String((ev && ev.message) || 'Visual script error') });
