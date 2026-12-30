@@ -11529,6 +11529,33 @@
   "library:folder.deleteContentsQuestionDocument": {
     "description": "Question asking what to do with documents inside a deleted folder."
   },
+  "library:folder.bulkDeleteConfirm_one": {
+    "description": "Singular confirmation message when deleting selected library folders via bulk selection."
+  },
+  "library:folder.bulkDeleteConfirm_other": {
+    "description": "Plural confirmation message when deleting multiple selected library folders via bulk selection."
+  },
+  "library:folder.bulkDeleteSubfolders_one": {
+    "description": "Singular notice appending how many subfolders will also be deleted in a bulk folder delete confirmation."
+  },
+  "library:folder.bulkDeleteSubfolders_other": {
+    "description": "Plural notice appending how many subfolders will also be deleted in a bulk folder delete confirmation."
+  },
+  "library:folder.bulkDeleteMixedConfirmPaper": {
+    "description": "Confirmation message when bulk-deleting both selected folders and selected papers in research mode."
+  },
+  "library:folder.bulkDeleteMixedConfirmDocument": {
+    "description": "Confirmation message when bulk-deleting both selected folders and selected documents in general mode."
+  },
+  "library:folder.bulkDeleteDeleted_one": {
+    "description": "Singular success toast after deleting selected folders."
+  },
+  "library:folder.bulkDeleteDeleted_other": {
+    "description": "Plural success toast after deleting multiple selected folders."
+  },
+  "library:folder.bulkDeleteMixedDeleted": {
+    "description": "Success toast after bulk-deleting a mixed selection of folders and documents."
+  },
   "library:folder.subfolderCount_one": {
     "description": "Singular subfolder count badge on a library folder row."
   },
@@ -11580,11 +11607,26 @@
   "library:drag.documentCount_other": {
     "description": "Plural drag preview label for dragging multiple documents in the library."
   },
+  "library:drag.folderCount_one": {
+    "description": "Singular drag preview label for dragging a folder in the library."
+  },
+  "library:drag.folderCount_other": {
+    "description": "Plural drag preview label for dragging multiple folders in the library."
+  },
   "library:filter.onlyType": {
     "description": "Tooltip on a document type chip that filters the library to show only that type."
   },
   "library:selection.count": {
     "description": "Library selection toolbar: number of selected documents"
+  },
+  "library:selection.cutFolders_one": {
+    "description": "Singular info toast when cutting selected folders in the library."
+  },
+  "library:selection.cutFolders_other": {
+    "description": "Plural info toast when cutting multiple selected folders in the library."
+  },
+  "library:selection.cutMixed": {
+    "description": "Info toast when cutting a mixed selection of folders and documents in the library."
   },
   "library:detail.subtitle": {
     "description": "Library detail panel subtitle: date the document was added and its page count"

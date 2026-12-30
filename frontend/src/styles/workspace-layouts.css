@@ -2622,7 +2622,7 @@ body[data-ui-layout="dock"]:not(.minimal-ui).light-theme .library-grid:not(.list
 body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card:is(:focus-visible, .doc-card-active) .lib-card-thumb img {
   transform: translateY(-4px);
 }
-body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card:is(:focus, :focus-visible) {
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card:is(:focus, :focus-visible):not(.folder-card-selected) {
   transform: translateY(-2px);
   background: color-mix(in srgb, var(--folder-color, var(--control-accent)) 10%, var(--bg-surface));
   border-color: color-mix(in srgb, var(--folder-color, var(--control-accent)) 22%, var(--border));
@@ -2639,7 +2639,7 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid.compact-view .library
   transition-duration: var(--dur-press, 80ms);
 }
 body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid.compact-view .doc-card:is(:focus-visible, .doc-card-active):not(.doc-card-selected),
-body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid.compact-view .library-folder-card:is(:focus, :focus-visible) {
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid.compact-view .library-folder-card:is(:focus, :focus-visible):not(.folder-card-selected) {
   transform: translateY(-1px);
   background: var(--bg-surface);
   border-color: var(--border-strong);
@@ -2655,7 +2655,7 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid.list-view .library-fo
   background: color-mix(in srgb, var(--text-primary) 8%, var(--bg-surface));
 }
 body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid.list-view .doc-list-row:is(:focus-visible, .doc-card-active):not(.doc-card-selected),
-body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid.list-view .library-folder-card:is(:focus, :focus-visible) {
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid.list-view .library-folder-card:is(:focus, :focus-visible):not(.folder-card-selected) {
   background: color-mix(in srgb, var(--text-primary) 5.5%, var(--bg-surface));
   border-color: transparent;
   box-shadow: var(--shadow-minimal);
@@ -3496,7 +3496,7 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.c
   transform: scale(0.99);
   transition-duration: var(--dur-press, 80ms);
 }
-body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card:is(:focus, :focus-visible) {
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card:is(:focus, :focus-visible):not(.folder-card-selected) {
   background: color-mix(in srgb, var(--folder-color, var(--control-accent)) 11%, var(--bg-elevated));
   border-color: color-mix(in srgb, var(--folder-color, var(--control-accent)) 30%, var(--border-strong));
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-primary) 8%, transparent);
@@ -3510,7 +3510,7 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid.compact-view .library-
   background: var(--bg-hover);
 }
 body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid.compact-view .doc-card:is(:focus-visible, .doc-card-active):not(.doc-card-selected),
-body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid.compact-view .library-folder-card:is(:focus, :focus-visible) {
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid.compact-view .library-folder-card:is(:focus, :focus-visible):not(.folder-card-selected) {
   background: var(--bg-elevated);
   border-color: color-mix(in srgb, var(--text-primary) 24%, var(--border-strong));
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-primary) 9%, transparent);
@@ -3520,7 +3520,7 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid.list-view .library-fol
   background: var(--bg-hover);
 }
 body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid.list-view .doc-list-row:is(:focus-visible, .doc-card-active):not(.doc-card-selected),
-body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid.list-view .library-folder-card:is(:focus, :focus-visible) {
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid.list-view .library-folder-card:is(:focus, :focus-visible):not(.folder-card-selected) {
   background: var(--bg-elevated);
   border-radius: 6px;
 }
@@ -4019,8 +4019,8 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):no
 body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.compact-view .library-folder-card:active {
   background: var(--bg-hover);
 }
-body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card:is(:focus, :focus-visible),
-body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.compact-view .library-folder-card:is(:focus, :focus-visible) {
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .library-folder-card:is(:focus, :focus-visible):not(.folder-card-selected),
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.compact-view .library-folder-card:is(:focus, :focus-visible):not(.folder-card-selected) {
   background: color-mix(in srgb, var(--folder-color, var(--text-primary)) 8%, var(--bg-surface));
   border-color: color-mix(in srgb, var(--folder-color, var(--text-primary)) 34%, var(--border-strong));
 }
@@ -4033,7 +4033,7 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.compact-view .doc-
   box-shadow: none;
 }
 body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.list-view .doc-list-row:is(:focus-visible, :active, .doc-card-active):not(.doc-card-selected),
-body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.list-view .library-folder-card:is(:focus, :focus-visible, :active) {
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid.list-view .library-folder-card:is(:focus, :focus-visible, :active):not(.folder-card-selected) {
   background: var(--bg-hover);
 }
 
