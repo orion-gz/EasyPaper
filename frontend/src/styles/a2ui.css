@@ -980,6 +980,7 @@ body[data-ui-layout="dock"]:not(.minimal-ui) :is(.a2ui-card .a2ui-card, .a2ui-ci
 body[data-ui-layout="dock"]:not(.minimal-ui) :is(
   .a2ui-btn,
   .a2ui-sandbox-btn,
+  .a2ui-sandbox-export-btn,
   .a2ui-arch-ctrl-btn,
   .a2ui-algo-nav-btn,
   .a2ui-formula-ask-btn,
@@ -1036,6 +1037,7 @@ body[data-ui-layout="arc"]:not(.minimal-ui) :is(.a2ui-card .a2ui-card, .a2ui-cit
 body[data-ui-layout="arc"]:not(.minimal-ui) :is(
   .a2ui-btn,
   .a2ui-sandbox-btn,
+  .a2ui-sandbox-export-btn,
   .a2ui-arch-ctrl-btn,
   .a2ui-algo-nav-btn,
   .a2ui-formula-ask-btn,
@@ -1085,6 +1087,7 @@ body[data-ui-layout="classic"]:not(.minimal-ui) :is(.a2ui-card .a2ui-card, .a2ui
 body[data-ui-layout="classic"]:not(.minimal-ui) :is(
   .a2ui-btn,
   .a2ui-sandbox-btn,
+  .a2ui-sandbox-export-btn,
   .a2ui-arch-ctrl-btn,
   .a2ui-algo-nav-btn,
   .a2ui-formula-ask-btn,
@@ -2281,8 +2284,13 @@ body.light-theme .a2ui-heatmap-cell.is-high,
 .a2ui-btn--primary:hover {
   background: var(--ink-btn-hover, var(--ink-btn-bg, var(--a2ui-accent)));
 }
+.a2ui-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .a2ui-btn:active:not(:disabled),
 .a2ui-sandbox-btn:active:not(:disabled),
+.a2ui-sandbox-export-btn:active:not(:disabled),
 .a2ui-arch-ctrl-btn:active:not(:disabled) {
   transform: scale(0.975);
 }
@@ -2312,9 +2320,10 @@ body.light-theme .a2ui-heatmap-cell.is-high,
 }
 .a2ui-sandbox-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 9px 13px 8px;
   border-bottom: 1px solid var(--a2ui-border-subtle);
   background: transparent;
@@ -2340,8 +2349,17 @@ body.light-theme .a2ui-heatmap-cell.is-high,
   color: var(--text-secondary, var(--text-muted));
   white-space: nowrap;
 }
-.a2ui-sandbox-controls { display: inline-flex; gap: 5px; flex-shrink: 0; }
-.a2ui-sandbox-btn {
+.a2ui-sandbox-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.a2ui-sandbox-btn,
+.a2ui-sandbox-export-btn {
   border: 1px solid var(--a2ui-border);
   background: transparent;
   color: var(--text-secondary);
@@ -2349,12 +2367,33 @@ body.light-theme .a2ui-heatmap-cell.is-high,
   padding: 2px 8px;
   font-size: 11px;
   font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.14s var(--a2ui-ease), color 0.14s var(--a2ui-ease);
+  transition: background-color 0.14s var(--a2ui-ease), color 0.14s var(--a2ui-ease), opacity 0.14s var(--a2ui-ease);
 }
-.a2ui-sandbox-btn:hover {
+.a2ui-sandbox-export-btn {
+  padding: 2px 7px;
+  font-size: 10.5px;
+}
+.a2ui-sandbox-btn:hover:not(:disabled),
+.a2ui-sandbox-export-btn:hover:not(:disabled) {
   background: var(--a2ui-hover);
   color: var(--text-primary, var(--chat-text));
+}
+.a2ui-sandbox-btn:disabled,
+.a2ui-sandbox-export-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.a2ui-export-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid var(--a2ui-border-subtle);
 }
 .a2ui-sandbox-frame {
   display: block;
@@ -2440,19 +2479,19 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .a2ui-expand-dialog {
   -webkit-backdrop-filter: blur(22px) saturate(1.25);
   box-shadow: var(--dock-pill-sh, var(--modal-shadow));
 }
-body[data-ui-layout="dock"]:not(.minimal-ui) .a2ui-expand-dialog .a2ui-sandbox-btn {
+body[data-ui-layout="dock"]:not(.minimal-ui) .a2ui-expand-dialog :is(.a2ui-sandbox-btn, .a2ui-sandbox-export-btn) {
   border-radius: 999px;
 }
 body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-expand-dialog {
   border-radius: 10px;
 }
-body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-expand-dialog .a2ui-sandbox-btn {
+body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-expand-dialog :is(.a2ui-sandbox-btn, .a2ui-sandbox-export-btn) {
   border-radius: 6px;
 }
 body[data-ui-layout="classic"]:not(.minimal-ui) .a2ui-expand-dialog {
   border-radius: 6px;
 }
-body[data-ui-layout="classic"]:not(.minimal-ui) .a2ui-expand-dialog .a2ui-sandbox-btn {
+body[data-ui-layout="classic"]:not(.minimal-ui) .a2ui-expand-dialog :is(.a2ui-sandbox-btn, .a2ui-sandbox-export-btn) {
   border-radius: 4px;
 }
 .a2ui-sandbox-caption {

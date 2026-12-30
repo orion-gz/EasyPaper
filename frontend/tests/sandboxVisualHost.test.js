@@ -595,4 +595,145 @@ test('SandboxVisual theme observer watches data-ui-layout and data-ui-style for 
   }
 })
 
+test('buildSandboxSrcdoc standalone mode emits title, centered CSS, safe no-op bridge actions, and ep:capture-png CDATA escaping', () => {
+  const doc = buildSandboxSrcdoc({
+    html: '<div class="ep-card"><span>EEG</span></div>',
+    css: '.ep-card > span { color: var(--ep-accent); }',
+    js: 'console.log("standalone")',
+    themeTokens: { '--ep-accent': '#264b8a' },
+    standalone: true,
+    title: 'EEGNet <v2>',
+    channelToken: '',
+  })
+
+  assert.match(doc, /<title>EEGNet &lt;v2&gt;<\/title>/)
+  assert.match(doc, /data-ep-standalone="true"/)
+  assert.match(doc, /max-width:\s*1120px/)
+  assert.match(doc, /margin:\s*0 auto/)
+  assert.match(doc, /padding:\s*24px/)
+  assert.match(doc, /var IS_STANDALONE = true;/)
+  assert.match(doc, /ep:capture-png/)
+  assert.match(doc, /ep:loaded/)
+  assert.match(doc, /<!\[CDATA\[/)
+  assert.match(doc, /\]\]\]\]><!\[CDATA\[>/)
+
+  const headScriptMatch = doc.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>[\s\S]*?<\/head>/)
+  assert.ok(headScriptMatch, 'Expected bridge <script> in <head>')
+  assert.doesNotThrow(() => new Function(headScriptMatch[1]), 'Bridge script must parse cleanly as valid JS')
+})
+
+test('SandboxVisual _a2uiCapturePng validates origin/source/token/dataUrl and renders export controls with distinct class', async () => {
+  const { doc, win } = createMiniDom()
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = undefined
+
+  try {
+    const opened = []
+    const wrap = createSandboxVisualElement(
+      {
+        id: 'vis_png_1',
+        type: 'SandboxVisual',
+        title: 'Capture Test',
+        height: 300,
+        html: '<div id="box">PNG</div>',
+        css: '',
+        js: '',
+      },
+      {
+        artifactId: 'art_123',
+        onOpenArtifact: (id) => opened.push(id),
+        t: (k) => k,
+      },
+    )
+    doc.body.appendChild(wrap)
+
+    // Inline export buttons must use .a2ui-sandbox-export-btn, NOT .a2ui-sandbox-btn
+    assert.equal(wrap.querySelectorAll('.a2ui-sandbox-btn').length, 1)
+    const exportBtns = wrap.querySelectorAll('.a2ui-sandbox-export-btn')
+    assert.equal(exportBtns.length, 3)
+    assert.equal(exportBtns[0].textContent, 'PNG')
+    assert.equal(exportBtns[1].textContent, 'HTML')
+    assert.equal(exportBtns[2].textContent, 'Artifacts')
+    exportBtns[2].click()
+    assert.deepEqual(opened, ['art_123'])
+
+    const iframe = wrap.querySelector('iframe.a2ui-sandbox-frame')
+    const posted = []
+    iframe.contentWindow.postMessage = (msg) => posted.push(msg)
+    const tokenMatch = iframe.srcdoc.match(/var TOKEN = "([^"]+)"/)
+    assert.ok(tokenMatch)
+    const validToken = tokenMatch[1]
+
+    // Start PNG capture
+    const capturePromise = wrap._a2uiCapturePng({ scale: 2, timeoutMs: 200 })
+    assert.equal(posted.length, 1)
+    assert.equal(posted[0].type, 'ep:capture-png')
+    assert.equal(posted[0].token, validToken)
+    assert.equal(posted[0].scale, 2)
+    const reqId = posted[0].requestId
+    assert.ok(reqId)
+
+    let settled = false
+    capturePromise.then(() => { settled = true }, () => { settled = true })
+
+    // Spoofed origin must be ignored
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'https://evil.example',
+      source: iframe.contentWindow,
+      data: { token: validToken, type: 'ep:png', requestId: reqId, dataUrl: 'data:image/png;base64,SPOOF' },
+    })
+    // Wrong token must be ignored
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: iframe.contentWindow,
+      data: { token: 'wrong_tok', type: 'ep:png', requestId: reqId, dataUrl: 'data:image/png;base64,WRONG' },
+    })
+    // Wrong source window must be ignored
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: { id: 'other' },
+      data: { token: validToken, type: 'ep:png', requestId: reqId, dataUrl: 'data:image/png;base64,OTHER' },
+    })
+    await Promise.resolve()
+    assert.equal(settled, false, 'Invalid origin/token/source messages must not resolve capture promise')
+
+    // Valid message resolves with exact PNG data URL
+    const goodDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=='
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: iframe.contentWindow,
+      data: { token: validToken, type: 'ep:png', requestId: reqId, dataUrl: goodDataUrl },
+    })
+    assert.equal(await capturePromise, goodDataUrl)
+
+    // Non-PNG dataUrl with valid token must reject
+    const badPromise = wrap._a2uiCapturePng({ scale: 2, timeoutMs: 200 })
+    const badReqId = posted[1].requestId
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: iframe.contentWindow,
+      data: { token: validToken, type: 'ep:png', requestId: badReqId, dataUrl: 'data:image/svg+xml,<svg/>' },
+    })
+    await assert.rejects(badPromise, /PNG/i)
+
+    // Cleanup rejects any in-flight capture cleanly
+    const cleanupPromise = wrap._a2uiCapturePng({ scale: 2, timeoutMs: 5000 })
+    wrap._a2uiCleanup()
+    await assert.rejects(cleanupPromise)
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+  }
+})
+
 
