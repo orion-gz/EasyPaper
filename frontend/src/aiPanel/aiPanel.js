@@ -654,6 +654,9 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       formatMarkdown: (md) => formatChatHtml(md, { totalPages }),
       onRenderMath: (el) => applyKatexToElement(el),
       allowSandboxVisual: enableSandboxVisual,
+      onOpenArtifact: (id) => {
+        if (id) location.hash = `#chats?artifact=${encodeURIComponent(id)}`
+      },
       sandboxBridgeContext: buildSandboxBridgeContext({
         target,
         adapter,
@@ -1103,6 +1106,11 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           pending.ui = payload
           finalizeReasoning(pending)
           updatePending(record, target)
+          if (payload.artifactId) {
+            document.dispatchEvent(new CustomEvent('easypaper:artifacts-updated', {
+              detail: { artifactId: payload.artifactId, conversationId },
+            }))
+          }
         } else if (name === 'chapter_summary' && payload?.status === 'queued') toast(t('chat:chapterSummaryPreparing'), 'info')
       },
     })
@@ -1435,7 +1443,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       setOpen(true)
       if (opts.question != null) { input.value = opts.question; autosize() }
       if (!opts.messageId) input.focus({ preventScroll: true })
-      if (opts.send) await send()
+      if (opts.send) await send({ uiAction: opts.uiAction || null })
     },
     /** Start an empty conversation on `target` (default: the shown one) and clear the draft. */
     newConversation(target) {

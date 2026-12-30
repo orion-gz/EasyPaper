@@ -31,8 +31,295 @@
 }
 
 /* 제목 오른쪽에 분류 드롭다운(.list-header-picker, components.css) */
-.aic-list-header { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px; }
+.aic-mode-switch {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 10px 10px 0;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  border: 1px solid var(--border);
+}
+.aic-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.aic-mode-tab:hover { color: var(--text-primary); }
+.aic-mode-tab:focus-visible { outline: 2px solid var(--control-accent); outline-offset: -2px; }
+.aic-mode-tab.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.aic-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.aic-mode-tab.active .aic-mode-badge {
+  background: var(--control-accent-soft);
+  color: var(--control-accent);
+}
+.aic-list-header { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; }
 .aic-list-header h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); }
+.aic-list-header[hidden],
+.aic-artifact-toolbar[hidden],
+.aic-artifact-stage[hidden],
+.aic-chat-col > .ai-panel--inline[hidden] { display: none; }
+
+.aic-artifact-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+}
+.aic-artifact-search-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.aic-artifact-search-icon {
+  position: absolute;
+  left: 9px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.aic-artifact-search {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px 0 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  outline: none;
+}
+.aic-artifact-search::placeholder { color: var(--text-muted); }
+.aic-artifact-search:focus { border-color: var(--control-accent); }
+
+.aic-row-meta--artifact {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.aic-row-meta-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aic-kind-pill,
+.aic-source-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.aic-kind-pill--stage,
+.aic-source-pill {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+.aic-source-pill--local {
+  color: var(--warning, #d97706);
+  border-color: color-mix(in srgb, var(--warning, #d97706) 35%, var(--border));
+  background: color-mix(in srgb, var(--warning, #d97706) 10%, transparent);
+}
+
+/* ── 오른쪽 Claude-Artifacts 스타일 스테이지 ── */
+.aic-chat-col { display: flex; flex-direction: column; }
+.aic-chat-col > .ai-panel--inline { flex: 1 1 auto; min-height: 0; }
+.aic-artifact-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.aic-artifact-stage-empty,
+.aic-artifact-stage-loading {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.aic-artifact-stage-header {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+.aic-artifact-stage-heading {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.aic-artifact-stage-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.aic-artifact-stage-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(100%, 520px);
+}
+.aic-artifact-paper-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.aic-artifact-paper-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 280px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-decoration: none;
+  overflow: hidden;
+}
+.aic-artifact-paper-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+a.aic-artifact-paper-chip:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+.aic-artifact-paper-chip.is-deleted {
+  opacity: 0.65;
+}
+.aic-artifact-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.aic-stage-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.aic-stage-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.aic-stage-btn:focus-visible { outline: 2px solid var(--control-accent); outline-offset: -1px; }
+.aic-stage-btn:disabled { opacity: 0.55; cursor: default; }
+.aic-stage-btn.is-active {
+  background: var(--control-accent-soft);
+  color: var(--control-accent);
+  border-color: color-mix(in srgb, var(--control-accent) 40%, var(--border));
+}
+.aic-stage-btn--icon { width: 28px; padding: 0; }
+.aic-stage-btn--danger:hover {
+  color: var(--error, #dc2626);
+  border-color: color-mix(in srgb, var(--error, #dc2626) 40%, var(--border));
+  background: color-mix(in srgb, var(--error, #dc2626) 8%, transparent);
+}
+.aic-artifact-stage-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+/* Avoid duplicate Reset/Expand/PNG/HTML controls when stage toolbar owns pure SandboxVisual actions. */
+.aic-artifact-stage-body > .a2ui-surface > .a2ui-sandbox-wrap {
+  border-radius: var(--radius-md);
+}
+.aic-artifact-stage-body > .a2ui-surface > .a2ui-sandbox-wrap > .a2ui-sandbox-header {
+  display: none;
+}
+.aic-artifact-stage-caption {
+  flex-shrink: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
 
 /* ── 목록: 논문별 보기에서 논문을 고르면 그 논문의 대화 목록이 오른쪽에서 밀려 들어온다 ── */
 /* 긴 제목이 목록 열 폭을 키우지 않게 한다. */

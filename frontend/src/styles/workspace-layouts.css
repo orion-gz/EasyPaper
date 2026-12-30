@@ -2721,6 +2721,17 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .aic-row.active {
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
 }
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-mode-switch {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-mode-tab,
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-stage-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-artifact-search {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-artifact-stage-header {
+  background: var(--bg-surface);
+}
 
 /* 4A-5. Dock Notes: Detached Dual Floating Studio Islands + Pill Tabs */
 body[data-ui-layout="dock"]:not(.minimal-ui) .notes-sidebar,
@@ -3582,6 +3593,15 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .notes-paper-row.selected {
   border: 1px solid var(--border-strong);
   border-radius: 7px;
 }
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-mode-switch,
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-mode-tab,
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-stage-btn,
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-artifact-search {
+  border-radius: 7px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-artifact-stage-header {
+  background: var(--arc-panel-tint);
+}
 body[data-ui-layout="arc"]:not(.minimal-ui) .notes-open-viewer-btn {
   border-radius: 6px;
   background: var(--bg-elevated);
@@ -4084,6 +4104,17 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .notes-paper-row.selected {
   border: 1px solid var(--border-strong);
   border-radius: 4px;
   box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-mode-switch,
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-mode-tab,
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-stage-btn,
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-artifact-search {
+  border-radius: 4px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-artifact-stage,
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-artifact-stage-header,
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-artifact-stage-caption {
+  background: transparent;
 }
 body[data-ui-layout="classic"]:not(.minimal-ui) .notes-paper-row {
   border-radius: 4px;
