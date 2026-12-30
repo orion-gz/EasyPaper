@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import katex from 'katex'
 import {
   buildSandboxSrcdoc,
+  createSandboxVisualElement,
   isValidSandboxMessage,
   clampSandboxHeight,
   sanitizeSandboxBridgeAction,
@@ -217,6 +218,381 @@ test('extractKatexFontFaceSource supports both Vite-inlined data: woff2 URIs (e.
     format: 'woff',
     mime: 'font/woff',
   })
+})
+
+function createMiniDom() {
+  class FakeClassList {
+    constructor(el) { this._el = el; this._set = new Set() }
+    _syncFromString(str) {
+      this._set = new Set(String(str || '').split(/\s+/).filter(Boolean))
+    }
+    _toString() { return [...this._set].join(' ') }
+    add(...names) { names.forEach(n => this._set.add(n)) }
+    remove(...names) { names.forEach(n => this._set.delete(n)) }
+    contains(name) { return this._set.has(name) }
+    toggle(name, force) {
+      const next = force === undefined ? !this._set.has(name) : Boolean(force)
+      if (next) this._set.add(name)
+      else this._set.delete(name)
+      return next
+    }
+  }
+
+  class FakeElement {
+    constructor(tagName) {
+      this.tagName = tagName.toUpperCase()
+      this.children = []
+      this.parentNode = null
+      this.attributes = new Map()
+      this.dataset = {}
+      this.style = {}
+      this.listeners = new Map()
+      this.classList = new FakeClassList(this)
+      this._textContent = ''
+      this.srcdoc = ''
+      this.focused = false
+      this.contentWindow = this.tagName === 'IFRAME' ? { id: `win_${Math.random()}`, postMessage() {} } : null
+    }
+    get className() { return this.classList._toString() }
+    set className(val) { this.classList._syncFromString(val) }
+    get textContent() { return this._textContent }
+    set textContent(val) { this._textContent = String(val ?? '') }
+    get isConnected() {
+      let cur = this
+      while (cur) {
+        if (cur === doc.body || cur === doc.documentElement) return true
+        cur = cur.parentNode
+      }
+      return false
+    }
+    append(...nodes) {
+      for (const n of nodes) this.appendChild(n)
+    }
+    appendChild(node) {
+      if (node.parentNode) node.parentNode.removeChild(node)
+      node.parentNode = this
+      this.children.push(node)
+      return node
+    }
+    removeChild(node) {
+      const idx = this.children.indexOf(node)
+      if (idx !== -1) {
+        this.children.splice(idx, 1)
+        node.parentNode = null
+      }
+      return node
+    }
+    remove() {
+      if (this.parentNode) this.parentNode.removeChild(this)
+    }
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v))
+      if (k === 'class') this.className = String(v)
+    }
+    getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null }
+    hasAttribute(k) { return this.attributes.has(k) }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set())
+      this.listeners.get(type).add(fn)
+    }
+    removeEventListener(type, fn) {
+      this.listeners.get(type)?.delete(fn)
+    }
+    dispatchEvent(ev) {
+      const event = { target: this, currentTarget: this, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...ev }
+      for (const fn of [...(this.listeners.get(event.type) || [])]) fn(event)
+      return true
+    }
+    click() { this.dispatchEvent({ type: 'click', target: this }) }
+    focus() { this.focused = true }
+    querySelectorAll(selector) {
+      const out = []
+      const visit = (node) => {
+        for (const ch of node.children) {
+          if (matchesSimpleSelector(ch, selector)) out.push(ch)
+          visit(ch)
+        }
+      }
+      visit(this)
+      return out
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null }
+  }
+
+  function matchesSimpleSelector(el, selector) {
+    const parts = selector.trim().split(/\s+/)
+    const last = parts[parts.length - 1]
+    const tokens = last.match(/(?:^[a-z0-9-]+|\.[a-z0-9_-]+|\[[^\]]+\])/gi) || []
+    for (const tok of tokens) {
+      if (tok.startsWith('.')) {
+        if (!el.classList.contains(tok.slice(1))) return false
+      } else if (tok.startsWith('[')) {
+        const m = tok.match(/^\[([^=\]]+)(?:=["']?([^"'\]]+)["']?)?\]$/)
+        if (!m) return false
+        const val = el.getAttribute(m[1])
+        if (m[2] !== undefined ? val !== m[2] : val === null) return false
+      } else if (el.tagName !== tok.toUpperCase()) {
+        return false
+      }
+    }
+    return tokens.length > 0
+  }
+
+  const docListeners = new Map()
+  const winListeners = new Map()
+  const doc = {
+    documentElement: new FakeElement('html'),
+    body: new FakeElement('body'),
+    createElement: (tag) => new FakeElement(tag),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set())
+      docListeners.get(type).add(fn)
+    },
+    removeEventListener(type, fn) { docListeners.get(type)?.delete(fn) },
+    dispatchEvent(ev) {
+      const event = { preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...ev }
+      for (const fn of [...(docListeners.get(event.type) || [])]) fn(event)
+    },
+    querySelector(sel) { return this.body.querySelector(sel) },
+    querySelectorAll(sel) { return this.body.querySelectorAll(sel) },
+  }
+  doc.documentElement.appendChild(doc.body)
+
+  const win = {
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, new Set())
+      winListeners.get(type).add(fn)
+    },
+    removeEventListener(type, fn) { winListeners.get(type)?.delete(fn) },
+    dispatchEvent(ev) {
+      for (const fn of [...(winListeners.get(ev.type) || [])]) fn(ev)
+    },
+    _listenerCount: (type) => winListeners.get(type)?.size || 0,
+  }
+  return { doc, win }
+}
+
+test('buildSandboxSrcdoc marks expanded visuals with data-ep-expanded and window.easypaper.expanded', () => {
+  const inlineDoc = buildSandboxSrcdoc({ html: '<div>A</div>', channelToken: 'tok_inline' })
+  assert.doesNotMatch(inlineDoc, /<html[^>]*data-ep-expanded="true"/)
+  assert.match(inlineDoc, /expanded:\s*false/)
+
+  const expandedDoc = buildSandboxSrcdoc({ html: '<div>A</div>', channelToken: 'tok_exp', expanded: true })
+  assert.match(expandedDoc, /<html[^>]*data-ep-expanded="true"/)
+  assert.match(expandedDoc, /expanded:\s*true/)
+})
+
+test('SandboxVisual expand button opens a viewport lightbox modal on document.body and cleans up on close/Escape/cleanup', () => {
+  const { doc, win } = createMiniDom()
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = undefined
+
+  try {
+    const actions = []
+    const host = doc.createElement('div')
+    host.className = 'chat-a2ui-host'
+    doc.body.appendChild(host)
+
+    const wrap = createSandboxVisualElement(
+      {
+        id: 'vis_eeg',
+        type: 'SandboxVisual',
+        title: 'EEGNet Architecture',
+        caption: 'Interactive layer diagram',
+        height: 580,
+        html: '<div id="graph">EEGNet</div>',
+        css: '#graph { color: var(--ep-text); }',
+        js: 'console.log("ok")',
+      },
+      {
+        bridgeContext: { allowedDocIds: new Set(['doc1']), totalPagesByDoc: { doc1: 10 }, defaultDocId: 'doc1' },
+        onAction: (act) => actions.push(act),
+        t: (k) => ({
+          'chat:a2ui.sandboxReset': '초기화',
+          'chat:a2ui.sandboxExpand': '크게 보기',
+          'chat:a2ui.sandboxCollapse': '작게 보기',
+        }[k] || k),
+      },
+    )
+    host.appendChild(wrap)
+
+    const buttons = wrap.querySelectorAll('.a2ui-sandbox-btn')
+    const expandBtn = buttons[1]
+    assert.equal(expandBtn.textContent, '크게 보기')
+    assert.equal(expandBtn.getAttribute('aria-expanded'), 'false')
+    assert.equal(doc.querySelector('.a2ui-expand-overlay'), null)
+
+    // 1. Clicking Expand opens viewport modal appended directly to document.body (outside .chat-a2ui-host)
+    expandBtn.click()
+    const overlay = doc.querySelector('.a2ui-expand-overlay')
+    assert.ok(overlay, 'Expected viewport expand modal overlay on document.body')
+    assert.equal(overlay.parentNode, doc.body)
+    assert.equal(overlay.classList.contains('modal-overlay'), true)
+    assert.equal(overlay.classList.contains('is-visible'), true)
+    assert.equal(overlay.getAttribute('role'), 'dialog')
+    assert.equal(overlay.getAttribute('aria-modal'), 'true')
+    assert.equal(expandBtn.getAttribute('aria-expanded'), 'true')
+    assert.equal(expandBtn.textContent, '작게 보기')
+
+    const modalFrame = overlay.querySelector('iframe.a2ui-sandbox-frame--expanded')
+    assert.ok(modalFrame, 'Expected expanded iframe inside modal')
+    assert.equal(modalFrame.getAttribute('sandbox'), 'allow-scripts')
+    assert.match(modalFrame.srcdoc, /data-ep-expanded="true"/)
+    assert.match(modalFrame.srcdoc, /EEGNet/)
+
+    // 2. Pressing Escape closes modal, removes overlay from body, restores button state and focus
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' })
+    assert.equal(doc.querySelector('.a2ui-expand-overlay'), null)
+    assert.equal(expandBtn.getAttribute('aria-expanded'), 'false')
+    assert.equal(expandBtn.textContent, '크게 보기')
+    assert.equal(expandBtn.focused, true)
+
+    // 3. Clicking backdrop closes modal too
+    expandBtn.click()
+    const overlay2 = doc.querySelector('.a2ui-expand-overlay')
+    assert.ok(overlay2)
+    overlay2.dispatchEvent({ type: 'click', target: overlay2 })
+    assert.equal(doc.querySelector('.a2ui-expand-overlay'), null)
+
+    // 4. Jump-page action dispatched inside modal closes modal and forwards sanitized action
+    expandBtn.click()
+    const overlay3 = doc.querySelector('.a2ui-expand-overlay')
+    const modalFrame3 = overlay3.querySelector('iframe.a2ui-sandbox-frame--expanded')
+    const tokenMatch = modalFrame3.srcdoc.match(/var TOKEN = "([^"]+)"/)
+    assert.ok(tokenMatch)
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: modalFrame3.contentWindow,
+      data: { token: tokenMatch[1], type: 'ep:action', action: { scope: 'local', name: 'jump_page', page_num: 3 } },
+    })
+    assert.equal(actions.length, 1)
+    assert.deepEqual(actions[0], { scope: 'local', name: 'jump_page', doc_id: 'doc1', page_num: 3 })
+    assert.equal(doc.querySelector('.a2ui-expand-overlay'), null)
+
+    // 5. Cleanup while modal is open removes modal and leaks no window message listeners
+    expandBtn.click()
+    assert.ok(doc.querySelector('.a2ui-expand-overlay'))
+    wrap._a2uiCleanup()
+    assert.equal(doc.querySelector('.a2ui-expand-overlay'), null)
+    assert.equal(win._listenerCount('message'), 0)
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+  }
+})
+
+test('SandboxVisual renders viewport expand button even with maxHeight (Brief mode) and tracks active focus inside modal', () => {
+  const { doc, win } = createMiniDom()
+  // Add minimal contains() support on FakeElement prototype for activeElement focus checks
+  const proto = Object.getPrototypeOf(doc.body)
+  if (typeof proto.contains !== 'function') {
+    proto.contains = function (target) {
+      let cur = target
+      while (cur) {
+        if (cur === this) return true
+        cur = cur.parentNode
+      }
+      return false
+    }
+  }
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = undefined
+
+  try {
+    const wrap = createSandboxVisualElement(
+      {
+        id: 'brief_vis_1',
+        type: 'SandboxVisual',
+        title: 'Brief Thesis Visual',
+        height: 420,
+        html: '<div class="ep-card"><p>Brief visual content</p></div>',
+        css: '',
+        js: 'console.log("brief")',
+      },
+      {
+        maxHeight: 2400,
+        bridgeContext: { allowedDocIds: new Set(['doc1']), totalPagesByDoc: { doc1: 10 }, defaultDocId: 'doc1' },
+        t: (k) => ({
+          'chat:a2ui.sandboxReset': '초기화',
+          'chat:a2ui.sandboxExpand': '크게 보기',
+          'chat:a2ui.sandboxCollapse': '작게 보기',
+        }[k] || k),
+      },
+    )
+    doc.body.appendChild(wrap)
+
+    const expandBtn = wrap.querySelector('.a2ui-sandbox-btn[aria-expanded]')
+    assert.ok(expandBtn, 'Expected Expand button even when maxHeight is set for Brief')
+    assert.equal(expandBtn.textContent, '크게 보기')
+
+    // Unfocused / external activeElement returns false
+    doc.activeElement = doc.body
+    assert.equal(typeof wrap._a2uiContainsActiveElement, 'function')
+    assert.equal(wrap._a2uiContainsActiveElement(), false)
+
+    // Focus inside inline iframe returns true
+    const inlineIframe = wrap.querySelector('iframe.a2ui-sandbox-frame')
+    doc.activeElement = inlineIframe
+    assert.equal(wrap._a2uiContainsActiveElement(), true)
+
+    // Focus inside expanded lightbox iframe also returns true
+    expandBtn.click()
+    const overlay = doc.querySelector('.a2ui-expand-overlay')
+    assert.ok(overlay)
+    const modalIframe = overlay.querySelector('iframe.a2ui-sandbox-frame--expanded')
+    doc.activeElement = modalIframe
+    assert.equal(wrap._a2uiContainsActiveElement(), true)
+
+    wrap._a2uiCleanup()
+    doc.activeElement = modalIframe
+    assert.equal(wrap._a2uiContainsActiveElement(), false)
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+  }
+})
+
+test('SandboxVisual theme observer watches data-ui-layout and data-ui-style for live 3-design switching', () => {
+  const { doc, win } = createMiniDom()
+  const observedFilters = []
+  class FakeMutationObserver {
+    observe(_target, opts) { observedFilters.push(opts?.attributeFilter || []) }
+    disconnect() {}
+  }
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = FakeMutationObserver
+
+  try {
+    const wrap = createSandboxVisualElement(
+      { id: 'v_layout', type: 'SandboxVisual', title: 'Layout sync', height: 220, html: '<div>Hi</div>', css: '', js: '' },
+      { bridgeContext: { allowedDocIds: new Set(['d1']), defaultDocId: 'd1' } },
+    )
+    doc.body.appendChild(wrap)
+    assert.ok(observedFilters.length >= 1)
+    assert.ok(observedFilters[0].includes('data-ui-layout'), 'Expected MutationObserver to watch data-ui-layout')
+    assert.ok(observedFilters[0].includes('data-ui-style'), 'Expected MutationObserver to watch data-ui-style')
+    wrap._a2uiCleanup()
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+  }
 })
 
 

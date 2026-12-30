@@ -71,8 +71,11 @@ export function mountBriefVisual(container, { docId, targetLang, totalPages, onJ
       bridgeContext: { allowedDocIds: new Set([docId]), totalPagesByDoc: { [docId]: totalPages }, defaultDocId: docId },
       onAction: action => {
         // The click that opened the briefing still counts as a gesture for some seconds, so a script could
-        // use it to leave the page. A real click on a link also puts the focus into the picture.
-        const clicked = navigator.userActivation?.isActive && frame?.contains(document.activeElement)
+        // use it to leave the page. A real click on a link also puts focus into the inline or expanded picture.
+        const focused = frame?._a2uiContainsActiveElement
+          ? frame._a2uiContainsActiveElement()
+          : frame?.contains(document.activeElement)
+        const clicked = navigator.userActivation?.isActive && focused
         if (action.name === 'jump_page' && clicked) onJumpPage(action.page_num)
       },
     })
