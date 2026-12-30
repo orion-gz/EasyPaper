@@ -88,7 +88,7 @@ def get_artifact_endpoint(artifact_id: str, current_user: str = Depends(get_curr
 def _assert_sandbox_components_safe(payload: Dict[str, Any]) -> None:
     """Reject unsafe or empty SandboxVisual payloads instead of letting fallbackText downgrade them."""
     for comp in _iter_surface_components(payload):
-        if comp.get("type") != SANDBOX_COMPONENT_TYPE:
+        if str(comp.get("type") or "").strip() != SANDBOX_COMPONENT_TYPE:
             continue
         html = str(comp.get("html") or "")
         css = str(comp.get("css") or "")

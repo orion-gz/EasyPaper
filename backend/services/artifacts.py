@@ -84,7 +84,7 @@ def _iter_surface_components(surface: Any) -> List[Dict[str, Any]]:
 
 
 def _contains_sandbox_visual(surface: Any) -> bool:
-    return any(comp.get("type") == SANDBOX_COMPONENT_TYPE for comp in _iter_surface_components(surface))
+    return any(str(comp.get("type") or "").strip() == SANDBOX_COMPONENT_TYPE for comp in _iter_surface_components(surface))
 
 
 def _marks(values: Iterable[Any]) -> str:
@@ -107,14 +107,14 @@ def extract_artifact_meta(
 
     artifact_kind = (
         "sandbox_visual"
-        if any(c.get("type") == SANDBOX_COMPONENT_TYPE for c in comp_list)
+        if any(str(c.get("type") or "").strip() == SANDBOX_COMPONENT_TYPE for c in comp_list)
         else "a2ui"
     )
 
     title = _clean_text(root.get("title"), _TITLE_MAX_LEN)
     if not title:
         for comp in comp_list:
-            if comp.get("type") in (SANDBOX_COMPONENT_TYPE, "ArchitectureDiagram"):
+            if str(comp.get("type") or "").strip() in (SANDBOX_COMPONENT_TYPE, "ArchitectureDiagram"):
                 title = _clean_text(comp.get("title"), _TITLE_MAX_LEN)
                 if title:
                     break
@@ -129,7 +129,7 @@ def extract_artifact_meta(
     caption = _clean_text(root.get("caption"), _CAPTION_MAX_LEN)
     if not caption:
         for comp in comp_list:
-            if comp.get("type") == SANDBOX_COMPONENT_TYPE:
+            if str(comp.get("type") or "").strip() == SANDBOX_COMPONENT_TYPE:
                 caption = _clean_text(comp.get("caption"), _CAPTION_MAX_LEN)
                 if caption:
                     break

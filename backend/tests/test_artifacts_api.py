@@ -250,6 +250,18 @@ def test_create_artifact_validation_and_doc_ownership(test_client, isolated_dirs
         )
         assert unsafe_res.status_code == 400
 
+        # Whitespace-padded " SandboxVisual " type must not bypass unsafe HTML or local_only checks
+        padded_unsafe = _sandbox_surface(html="<iframe src='https://evil.test'></iframe><p>bad</p>")
+        padded_unsafe["components"][0]["type"] = " SandboxVisual "
+        assert test_client.post("/api/artifacts", json={"payload": padded_unsafe}).status_code == 400
+
+        padded_local = _sandbox_surface()
+        padded_local["components"][0]["type"] = " SandboxVisual "
+        assert test_client.post(
+            "/api/artifacts",
+            json={"doc_ids": ["artapi-doc-local"], "payload": padded_local},
+        ).status_code == 400
+
         # Invalid payload -> 400
         invalid_res = test_client.post(
             "/api/artifacts",
