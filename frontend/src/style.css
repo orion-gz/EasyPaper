@@ -7536,10 +7536,6 @@ body.light-theme .library-tab-btn:not(.rg-view-tabs .library-tab-btn).active {
 .rg-heatmap-cell.rg-heatmap-cell-present {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--control-accent) 42%, transparent);
 }
-.rg-heatmap-cell.is-sorted-col {
-  border-left: 1.5px solid color-mix(in srgb, var(--control-accent) 55%, transparent);
-  border-right: 1.5px solid color-mix(in srgb, var(--control-accent) 55%, transparent);
-}
 .rg-heatmap-table tbody tr:hover .rg-heatmap-cell {
   filter: brightness(1.04);
 }
@@ -12304,7 +12300,7 @@ summary.outline-tree-line { cursor: pointer; }
 .chat-message .message-bubble :is(h1,h2,h3,h4) { margin-top: 1.25em; margin-bottom: .6em; line-height: 1.4; }
 .chat-message .message-bubble table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .chat-message .message-bubble :is(th,td) { padding: 8px 12px; border: 1px solid var(--border); text-align: start; }
-.chat-message .message-bubble blockquote { margin: 12px 0; padding: 8px 14px; border-inline-start: 3px solid var(--border-strong); color: var(--text-secondary); }
+.chat-message .message-bubble blockquote { margin: 12px 0; padding: 8px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg-hover) 55%, transparent); color: var(--text-secondary); }
 
 /* Keep code actions intact even with long language names and narrow panels. */
 .chat-code-header > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

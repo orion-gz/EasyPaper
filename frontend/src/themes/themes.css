@@ -203,9 +203,6 @@ body[data-theme-id] :is(#pdf-parser-inline-log, #pdf-parser-install-log) { backg
 [data-theme-preview][data-ui-style="editorial"] :is(.theme-sample-paper, .theme-sample-translation, .theme-preview h4) {
   font-family: var(--font-serif-editorial, Georgia, serif);
 }
-[data-theme-preview][data-ui-style="editorial"] .theme-sample-tab {
-  border-top: 2px solid var(--control-accent);
-}
 .theme-contrast { font-size: 10px; line-height: 1.6; color: var(--text-secondary); margin: 0; overflow-wrap: anywhere; }
 .theme-footer { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; background: var(--bg-surface); border-top: 1px solid var(--border); }
 .theme-status { margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
