@@ -361,6 +361,42 @@ export function installDocumentRuntime(adapter) {
   const extractIndicator = $('image-extract-indicator')
   if (extractIndicator) refreshButton.before(extractIndicator)
 
+  // Classic Editorial Ghost Header: localized text labels (hidden in Dock/Arc via CSS)
+  const classicGhostLabels = [
+    ['outline-toggle-btn', 'navigation:tabs.outline', t('navigation:tabs.outline')],
+    ['viewer-primer-btn', 'navigation:tabs.briefingShort', t('navigation:tabs.briefingShort')],
+    ['document-find', 'navigation:tabs.findShort', t('navigation:tabs.findShort')],
+    ['capture-area-btn', 'navigation:tabs.captureShort', t('navigation:tabs.captureShort')],
+    ['chat-toggle-btn', 'navigation:tabs.toolsShort', t('navigation:tabs.toolsShort')],
+    ['sync-scroll-btn', 'navigation:tabs.syncShort', t('navigation:tabs.syncShort')],
+    ['viewer-refresh-btn', 'navigation:tabs.refreshShort', t('navigation:tabs.refreshShort')],
+    ['toolbar-kebab-btn', 'navigation:tabs.moreShort', t('navigation:tabs.moreShort')],
+  ]
+  for (const [id, key, text] of classicGhostLabels) {
+    const btn = $(id)
+    if (!btn || btn.querySelector('.classic-ghost-label')) continue
+    const label = document.createElement('span')
+    label.className = 'classic-ghost-label'
+    label.setAttribute('aria-hidden', 'true')
+    label.dataset.i18n = key
+    label.textContent = text
+    btn.append(label)
+  }
+
+  // Live reading progress (0%..100%) driving Classic's 2px top progress hairline
+  let progressRaf = 0
+  const syncReadingProgress = () => {
+    progressRaf = 0
+    const maxScroll = Math.max(0, scroll.scrollHeight - scroll.clientHeight)
+    const pct = maxScroll > 1 ? Math.max(0, Math.min(100, (scroll.scrollTop / maxScroll) * 100)) : 0
+    viewer.style.setProperty('--reading-progress', `${pct.toFixed(2)}%`)
+  }
+  const scheduleReadingProgress = () => {
+    if (progressRaf) return
+    progressRaf = requestAnimationFrame(syncReadingProgress)
+  }
+  scroll.addEventListener('scroll', scheduleReadingProgress, { passive: true })
+
   // Floating Dock viewer topbar: persistent fan-out of right utility buttons + downward chevron menu button
   const DOCK_TOOLS_STORAGE_KEY = 'easypaper_dock_viewer_tools_open_v1'
   const readDockToolsOpen = () => {
@@ -485,6 +521,7 @@ export function installDocumentRuntime(adapter) {
     viewer.style.setProperty('--document-outline-space', `${outlineWidth}px`)
     viewer.style.setProperty('--document-panel-width', `${sidebar.offsetWidth || 360}px`)
     readerTools?.refresh()
+    scheduleReadingProgress()
   }
   const panelResize = new ResizeObserver(updateLayout)
   panelResize.observe(sidebar)
@@ -681,6 +718,7 @@ export function installDocumentRuntime(adapter) {
       } finally {
         updateLayout()
         if (!saved) await readerTools.fitNow()
+        scheduleReadingProgress()
         restoring = false
         viewer.classList.remove('document-workspace-loading')
       }
@@ -693,6 +731,7 @@ export function installDocumentRuntime(adapter) {
   }
   window.__easypaperDocument = runtime
   window.addEventListener('pagehide', () => {
+    if (progressRaf) cancelAnimationFrame(progressRaf)
     stopReturnPreferences(); readerTools.destroy(); document.removeEventListener('easypaper:resources-changed', refreshResources); window.removeEventListener('storage', refreshStorage)
     clearInterval(statusTimer); clearTimeout(snapshotTimer); window.removeEventListener('resize', syncViewport)
     panelResize.disconnect(); panelObserver.disconnect(); thumbnailObserver?.disconnect()
