@@ -3351,6 +3351,21 @@ body[data-ui-layout="classic"]:not(.minimal-ui) #tab-workspace .workspace-topnav
   border-bottom: 1px solid var(--border);
   padding: 0 10px 0 6px;
 }
+body[data-ui-layout="classic"]:not(.minimal-ui):not(.desktop-window) #tab-workspace.is-group-split .workspace-topnav {
+  padding-left: 0;
+  padding-right: 0;
+  gap: 0;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui):not(.desktop-window).sidebar-collapsed #tab-workspace.is-group-split .workspace-topnav {
+  padding-right: 12px;
+  gap: 8px;
+}
+@media (max-width: 1100px) {
+  body[data-ui-layout="classic"]:not(.minimal-ui):not(.desktop-window) #tab-workspace.is-group-split .workspace-topnav {
+    padding-right: 12px;
+    gap: 8px;
+  }
+}
 body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-history-nav button,
 body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-toggle {
   border-radius: 4px;
