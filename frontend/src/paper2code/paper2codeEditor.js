@@ -843,7 +843,6 @@ function getPaper2CodeTheme() {
       borderLeftColor: 'var(--accent, var(--accent-mid, #2563eb))',
     },
     '.cm-line.p2c-cm-key-line': {
-      borderLeft: '3px solid var(--accent, var(--accent-mid, #2563eb))',
       backgroundColor: 'var(--control-accent-soft, rgba(37, 99, 235, 0.12))',
       paddingLeft: '6px',
     },
@@ -880,7 +879,6 @@ function getPaper2CodeTheme() {
       padding: '10px 12px',
       borderRadius: 'var(--radius-sm, 6px)',
       border: '1px solid var(--border-color, var(--border-strong, rgba(255, 255, 255, 0.1)))',
-      borderLeft: '3px solid var(--accent, var(--accent-mid, #2563eb))',
       backgroundColor: 'var(--bg-elevated, rgba(23, 20, 38, 0.85))',
       color: 'var(--text-primary, #f3f4f6)',
       fontFamily: "var(--font-body, -apple-system, BlinkMacSystemFont, system-ui, sans-serif)",

@@ -49,30 +49,6 @@ body.minimal-ui #workspace-tab-panel { margin-left: 8px; }
 .workspace-tab.active { background: var(--bg-surface); border-color: var(--border); box-shadow: var(--shadow-minimal); }
 body[data-ui-style="editorial"] .workspace-tab { border-radius: var(--radius-md); align-self: center; height: 30px; }
 body[data-ui-style="editorial"] .workspace-tab.active { border-color: var(--border-strong); }
-/* External track keeps .workspace-tab-list containing only .workspace-tab elements. */
-.workspace-tab-indicator-track {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 2;
-}
-.ui-sliding-tab {
-  height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: var(--control-accent);
-  border: 0;
-  box-shadow: none;
-}
-body[data-ui-style="editorial"] .ui-sliding-tab {
-  border-radius: 0 0 2px 2px;
-}
-.workspace-tab-groups.is-split .workspace-tab-group:not(.focused) .workspace-tab-indicator-track {
-  opacity: 0.45;
-}
-.workspace-tab-groups.is-split .workspace-tab-group:not(.focused) .ui-sliding-tab {
-  background: var(--border-strong);
-}
 .workspace-tab [role=tab] { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; height: 100%; border: 0; background: none; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 12px; font-weight: 500; }
 .workspace-tab.active [role=tab] { color: var(--text-primary); font-weight: 600; }
 .workspace-tab [role=tab] svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--text-muted); transition: color 140ms var(--ease-ui); }
@@ -442,10 +418,7 @@ body:not(.desktop-window) #tab-workspace.is-split .workspace-tab-groups.is-split
 .workspace-tab-groups.is-split .workspace-tab-group {
   padding: 0 6px;
   min-width: 0;
-  transition: background-color 140ms ease, box-shadow 140ms ease;
-}
-.workspace-tab-groups.is-split .workspace-tab-group.focused {
-  box-shadow: inset 0 -2px 0 var(--control-accent, #4e6aff);
+  transition: background-color 140ms ease;
 }
 .workspace-tab-groups.is-split .workspace-tab-group.drop-group-target {
   background: color-mix(in srgb, var(--control-accent, #4e6aff) 10%, transparent);
