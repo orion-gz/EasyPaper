@@ -5531,6 +5531,27 @@
   "navigation:tabs.outline": {
     "description": "Workspace tabs: Outline"
   },
+  "navigation:tabs.briefingShort": {
+    "description": "Classic viewer ghost header short label: Briefing"
+  },
+  "navigation:tabs.findShort": {
+    "description": "Classic viewer ghost header short label: Find"
+  },
+  "navigation:tabs.captureShort": {
+    "description": "Classic viewer ghost header short label: Capture"
+  },
+  "navigation:tabs.toolsShort": {
+    "description": "Classic viewer ghost header short label: Tools"
+  },
+  "navigation:tabs.syncShort": {
+    "description": "Classic viewer ghost header short label: Sync scroll"
+  },
+  "navigation:tabs.refreshShort": {
+    "description": "Classic viewer ghost header short label: Refresh viewer"
+  },
+  "navigation:tabs.moreShort": {
+    "description": "Classic viewer ghost header short label: More actions"
+  },
   "navigation:tabs.previousMatch": {
     "description": "Document workspace tool: Previous match"
   },
