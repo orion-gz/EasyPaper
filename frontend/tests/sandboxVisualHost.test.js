@@ -736,4 +736,74 @@ test('SandboxVisual _a2uiCapturePng validates origin/source/token/dataUrl and re
   }
 })
 
+test('nested SandboxVisual modal export builds a single-component SandboxVisual surface instead of parent hybrid surface', async () => {
+  const { doc, win } = createMiniDom()
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = undefined
+
+  try {
+    const pngCalls = []
+    const htmlCalls = []
+    const parentHybridSurface = {
+      version: '1.0',
+      surfaceId: 's_hybrid_parent',
+      rootId: 'col_root',
+      dataModel: {},
+      components: [
+        { id: 'col_root', type: 'Column', children: ['metric_1', 'child_vis'] },
+        { id: 'metric_1', type: 'Metric', label: 'Acc', value: '91%' },
+        { id: 'child_vis', type: 'SandboxVisual', title: 'Child Visual', html: '<div id="c">V</div>', css: '', js: 'console.log(1)' },
+      ],
+    }
+
+    const wrap = createSandboxVisualElement(
+      parentHybridSurface.components[2],
+      {
+        artifactId: 'art_hybrid_1',
+        surfacePayload: parentHybridSurface,
+        showExportControls: false,
+        onExportPng: (args) => pngCalls.push(args),
+        onExportHtml: (args) => htmlCalls.push(args),
+        t: (k) => k,
+      },
+    )
+    doc.body.appendChild(wrap)
+
+    // Inline controls hidden for nested child inside hybrid surface
+    assert.equal(wrap.querySelectorAll('.a2ui-sandbox-export-btn').length, 0)
+
+    // Open expand modal and click PNG and HTML
+    const expandBtn = wrap.querySelector('.a2ui-sandbox-btn[aria-expanded]')
+    expandBtn.click()
+    const overlay = doc.querySelector('.a2ui-expand-overlay')
+    const modalExportBtns = overlay.querySelectorAll('.a2ui-sandbox-export-btn')
+    assert.equal(modalExportBtns.length, 3)
+
+    modalExportBtns[0].click()
+    modalExportBtns[1].click()
+    await Promise.resolve()
+
+    assert.equal(pngCalls.length, 1)
+    assert.equal(htmlCalls.length, 1)
+    for (const call of [pngCalls[0], htmlCalls[0]]) {
+      assert.equal(call.rootEl, wrap)
+      assert.equal(call.title, 'Child Visual')
+      assert.equal(call.surface.rootId, 'child_vis')
+      assert.equal(call.surface.components.length, 1)
+      assert.equal(call.surface.components[0].type, 'SandboxVisual')
+      assert.equal(call.surface.components[0].id, 'child_vis')
+    }
+
+    wrap._a2uiCleanup()
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+  }
+})
+
 

@@ -1872,7 +1872,7 @@ export function createSandboxVisualElement(component, {
   }
 
   const buildExportSurface = () => {
-    if (surfacePayload && typeof surfacePayload === 'object' && Array.isArray(surfacePayload.components)) {
+    if (showExportControls && surfacePayload && typeof surfacePayload === 'object' && Array.isArray(surfacePayload.components)) {
       return surfacePayload
     }
     const compId = component.id || 'root'

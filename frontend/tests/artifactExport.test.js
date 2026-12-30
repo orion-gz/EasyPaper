@@ -4,6 +4,7 @@ import { registerHooks } from 'node:module'
 import {
   sanitizeArtifactFilename,
   buildStandaloneArtifactHtml,
+  captureArtifactPngDataUrl,
 } from '../src/a2ui/artifactExport.js'
 import { buildSandboxSrcdoc } from '../src/a2ui/sandboxVisualHost.js'
 
@@ -139,6 +140,15 @@ function createMiniDom() {
       }
       return node
     }
+    replaceChild(nextNode, prevNode) {
+      const idx = this.children.indexOf(prevNode)
+      if (idx === -1) return prevNode
+      if (nextNode.parentNode) nextNode.parentNode.removeChild(nextNode)
+      this.children[idx] = nextNode
+      nextNode.parentNode = this
+      prevNode.parentNode = null
+      return prevNode
+    }
     remove() { if (this.parentNode) this.parentNode.removeChild(this) }
     setAttribute(k, v) {
       const val = String(v)
@@ -254,11 +264,19 @@ function createMiniDom() {
     ],
     createElement: (tag) => new FakeElement(tag),
     createElementNS: (_ns, tag) => new FakeElement(tag),
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set())
+      docListeners.get(type).add(fn)
+    },
+    removeEventListener(type, fn) { docListeners.get(type)?.delete(fn) },
+    dispatchEvent(ev) {
+      const event = { target: this.body, preventDefault() {}, stopPropagation() {}, ...ev }
+      for (const fn of [...(docListeners.get(event.type) || [])]) fn(event)
+    },
     querySelector(sel) { return this.body.querySelector(sel) },
     querySelectorAll(sel) { return this.body.querySelectorAll(sel) },
   }
+  const docListeners = new Map()
   doc.documentElement.appendChild(doc.body)
 
   const winListeners = new Map()
@@ -524,4 +542,254 @@ test('buildSandboxSrcdoc standalone mode keeps bridge JS syntactically valid and
   const headScriptMatch = doc.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>[\s\S]*?<\/head>/)
   assert.ok(headScriptMatch)
   assert.doesNotThrow(() => new Function(headScriptMatch[1]))
+})
+
+function makeFakePngDataUrl(width, height) {
+  const buf = new Uint8Array(24)
+  buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0)
+  const view = new DataView(buf.buffer)
+  view.setUint32(8, 13, false)
+  buf.set([0x49, 0x48, 0x44, 0x52], 12)
+  view.setUint32(16, width, false)
+  view.setUint32(20, height, false)
+  return `data:image/png;base64,${Buffer.from(buf).toString('base64')}`
+}
+
+test('captureArtifactPngDataUrl expands hybrid SVG height for taller nested SandboxVisual PNG and preserves body layout/theme selectors', async () => {
+  const { doc, win } = createMiniDom()
+  doc.body.dataset.uiLayout = 'arc'
+  doc.body.dataset.uiStyle = 'minimal'
+  doc.body.classList.add('light-theme')
+  doc.body.classList.add('minimal-ui')
+  doc.styleSheets.push({
+    href: 'http://localhost/layout.css',
+    cssRules: [
+      {
+        type: 1,
+        selectorText: 'body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-card',
+        cssText: 'body[data-ui-layout="arc"]:not(.minimal-ui) .a2ui-card { border-radius: 10px; }',
+      },
+      {
+        type: 1,
+        selectorText: 'body.light-theme .a2ui-surface',
+        cssText: 'body.light-theme .a2ui-surface { color: #17181a; }',
+      },
+    ],
+  })
+
+  const surfaceEl = doc.createElement('div')
+  surfaceEl.className = 'a2ui-surface'
+  surfaceEl.getBoundingClientRect = () => ({ width: 600, height: 300 })
+  surfaceEl.scrollWidth = 600
+  surfaceEl.scrollHeight = 300
+
+  const wrap = doc.createElement('section')
+  wrap.className = 'a2ui-sandbox-wrap'
+  wrap.dataset.a2uiComponent = 'vis_tall'
+  const frame = doc.createElement('iframe')
+  frame.className = 'a2ui-sandbox-frame'
+  frame.getBoundingClientRect = () => ({ width: 600, height: 200 })
+  wrap.appendChild(frame)
+  // Live captured PNG is 1200x1000 -> at width 600, rendered height is 500px (+300px over initial 200px iframe)
+  wrap._a2uiCapturePng = async () => makeFakePngDataUrl(1200, 1000)
+  surfaceEl.appendChild(wrap)
+  doc.body.appendChild(surfaceEl)
+
+  let capturedSvgMarkup = ''
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevCssRule = globalThis.CSSRule
+  const prevXMLSerializer = globalThis.XMLSerializer
+  const prevImage = globalThis.Image
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.CSSRule = { STYLE_RULE: 1, FONT_FACE_RULE: 5 }
+  globalThis.XMLSerializer = class {
+    serializeToString(node) { return node.outerHTML }
+  }
+  globalThis.Image = class {
+    set src(val) {
+      capturedSvgMarkup = decodeURIComponent(String(val).replace(/^data:image\/svg\+xml;charset=utf-8,/, ''))
+      queueMicrotask(() => this.onload?.())
+    }
+  }
+  const origCreateElement = doc.createElement.bind(doc)
+  doc.createElement = (tag) => {
+    const el = origCreateElement(tag)
+    if (tag.toLowerCase() === 'canvas') {
+      el.getContext = () => ({ scale() {}, fillRect() {}, drawImage() {}, fillStyle: '' })
+      el.toDataURL = () => makeFakePngDataUrl(1248, 1248)
+    }
+    return el
+  }
+
+  try {
+    const out = await captureArtifactPngDataUrl({
+      title: 'Tall Hybrid',
+      rootEl: surfaceEl,
+      surface: {
+        version: '1.0',
+        surfaceId: 's_tall_hybrid',
+        rootId: 'root',
+        dataModel: {},
+        components: [
+          { id: 'root', type: 'Column', children: ['vis_tall'] },
+          { id: 'vis_tall', type: 'SandboxVisual', height: 200, html: '<div>Tall</div>', css: '', js: '' },
+        ],
+      },
+      scale: 2,
+    })
+    assert.ok(out.startsWith('data:image/png;base64,'))
+
+    // Height must include +300px delta (300 + 300 + 24 padding = 624px)
+    assert.match(capturedSvgMarkup, /height="624"/)
+    assert.match(capturedSvgMarkup, /<foreignObject x="0" y="0" width="624" height="624">/)
+
+    // Wrapper must carry layout/style/theme attributes & classes and CSS must rewrite leading body selectors
+    assert.match(capturedSvgMarkup, /class="ep-export-body light-theme minimal-ui"/)
+    assert.match(capturedSvgMarkup, /data-ui-layout="arc"/)
+    assert.match(capturedSvgMarkup, /data-ui-style="minimal"/)
+    assert.match(capturedSvgMarkup, /\.ep-export-body\[data-ui-layout="arc"\]:not\(\.minimal-ui\) \.a2ui-card/)
+    assert.match(capturedSvgMarkup, /\.ep-export-body\.light-theme \.a2ui-surface/)
+    assert.doesNotMatch(capturedSvgMarkup, /(?:^|[\s,{])body\[data-ui-layout="arc"\]/)
+    assert.doesNotMatch(capturedSvgMarkup, /(?:^|[\s,{])body\.light-theme/)
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.CSSRule = prevCssRule
+    globalThis.XMLSerializer = prevXMLSerializer
+    globalThis.Image = prevImage
+  }
+})
+
+test('standalone Tabs offline script does not corrupt nested Tabs or AlgorithmStepper controls', async () => {
+  const { doc, win } = createMiniDom()
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevCssRule = globalThis.CSSRule
+  const prevMut = globalThis.MutationObserver
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.CSSRule = { STYLE_RULE: 1, FONT_FACE_RULE: 5 }
+  globalThis.MutationObserver = undefined
+
+  try {
+    const html = await buildStandaloneArtifactHtml({
+      title: 'Nested Tabs',
+      surface: {
+        version: '1.0',
+        surfaceId: 's_nested_tabs',
+        rootId: 'outer_tabs',
+        dataModel: {},
+        components: [
+          {
+            id: 'outer_tabs',
+            type: 'Tabs',
+            tabs: [
+              { id: 'o1', label: 'Outer 1', childId: 'inner_col' },
+              { id: 'o2', label: 'Outer 2', childId: 'o2_text' },
+            ],
+          },
+          { id: 'inner_col', type: 'Column', children: ['inner_tabs', 'algo'] },
+          {
+            id: 'inner_tabs',
+            type: 'Tabs',
+            tabs: [
+              { id: 'i1', label: 'Inner 1', childId: 'i1_text' },
+              { id: 'i2', label: 'Inner 2', childId: 'i2_text' },
+            ],
+          },
+          { id: 'i1_text', type: 'Text', text: 'Inner panel 1' },
+          { id: 'i2_text', type: 'Text', text: 'Inner panel 2' },
+          {
+            id: 'algo',
+            type: 'AlgorithmStepper',
+            title: 'Steps',
+            steps: [
+              { title: 'Step 1', detail: 'First' },
+              { title: 'Step 2', detail: 'Second' },
+            ],
+          },
+          { id: 'o2_text', type: 'Text', text: 'Outer panel 2' },
+        ],
+      },
+    })
+
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/)
+    assert.ok(scriptMatch)
+
+    // Build real nested DOM mirroring rendered structure and execute the emitted script
+    const outerTabs = doc.createElement('div')
+    outerTabs.className = 'a2ui-tabs'
+    const outerBtn1 = doc.createElement('button')
+    outerBtn1.className = 'a2ui-tab-btn active'
+    outerBtn1.setAttribute('role', 'tab')
+    outerBtn1.setAttribute('aria-selected', 'true')
+    outerBtn1.setAttribute('aria-controls', 'outer_p1')
+    const outerBtn2 = doc.createElement('button')
+    outerBtn2.className = 'a2ui-tab-btn'
+    outerBtn2.setAttribute('role', 'tab')
+    outerBtn2.setAttribute('aria-selected', 'false')
+    outerBtn2.setAttribute('aria-controls', 'outer_p2')
+    const outerP1 = doc.createElement('div')
+    outerP1.id = 'outer_p1'
+    outerP1.className = 'a2ui-tabpanel'
+    outerP1.setAttribute('role', 'tabpanel')
+    const outerP2 = doc.createElement('div')
+    outerP2.id = 'outer_p2'
+    outerP2.className = 'a2ui-tabpanel'
+    outerP2.setAttribute('role', 'tabpanel')
+    outerP2.hidden = true
+
+    const innerTabs = doc.createElement('div')
+    innerTabs.className = 'a2ui-tabs'
+    const innerBtn1 = doc.createElement('button')
+    innerBtn1.className = 'a2ui-tab-btn active'
+    innerBtn1.setAttribute('role', 'tab')
+    innerBtn1.setAttribute('aria-selected', 'true')
+    innerBtn1.setAttribute('aria-controls', 'inner_p1')
+    const innerP1 = doc.createElement('div')
+    innerP1.id = 'inner_p1'
+    innerP1.className = 'a2ui-tabpanel'
+    innerP1.setAttribute('role', 'tabpanel')
+    innerTabs.append(innerBtn1, innerP1)
+
+    const algo = doc.createElement('div')
+    algo.className = 'a2ui-algo'
+    const algoPill = doc.createElement('button')
+    algoPill.className = 'a2ui-algo-step-pill is-active'
+    algoPill.setAttribute('role', 'tab')
+    algoPill.setAttribute('aria-selected', 'true')
+    const algoBody = doc.createElement('div')
+    algoBody.className = 'a2ui-algo-body'
+    algoBody.setAttribute('role', 'tabpanel')
+    algo.append(algoPill, algoBody)
+
+    outerP1.append(innerTabs, algo)
+    outerTabs.append(outerBtn1, outerBtn2, outerP1, outerP2)
+    doc.body.appendChild(outerTabs)
+
+    new Function(scriptMatch[1])()
+
+    // Click outer tab 2
+    doc.dispatchEvent({ type: 'click', target: outerBtn2 })
+
+    assert.equal(outerBtn1.getAttribute('aria-selected'), 'false')
+    assert.equal(outerBtn2.getAttribute('aria-selected'), 'true')
+    assert.equal(outerP1.hidden, true)
+    assert.equal(outerP2.hidden, false)
+
+    // Nested Tabs and AlgorithmStepper MUST remain untouched
+    assert.equal(innerBtn1.getAttribute('aria-selected'), 'true')
+    assert.equal(innerBtn1.classList.contains('active'), true)
+    assert.equal(innerP1.hidden, false)
+    assert.equal(algoPill.getAttribute('aria-selected'), 'true')
+    assert.equal(algoPill.classList.contains('is-active'), true)
+    assert.equal(algoBody.hidden, false)
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.CSSRule = prevCssRule
+    globalThis.MutationObserver = prevMut
+  }
 })

@@ -3038,7 +3038,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
             surfaceId: store.getSurfaceId(),
             bridgeContext: sandboxBridgeContext,
             artifactId: resolvedArtifactId,
-            surfacePayload,
+            surfacePayload: isPureSandboxRoot ? surfacePayload : null,
             onOpenArtifact,
             showExportControls: isPureSandboxRoot,
             onAction: (act) => dispatchAction(act),

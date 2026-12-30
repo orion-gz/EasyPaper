@@ -124,15 +124,30 @@ async function buildStandaloneSandboxDoc(comp, fallbackTitle) {
   })
 }
 
-function collectMatchingRules(rules, matcher, out) {
+function rewriteBodySelectors(selectorText) {
+  return String(selectorText || '')
+    .split(',')
+    .map((part) => part.replace(/(^|[\s>+~])body(?=([.#:\[\s>+~]|$))/g, '$1.ep-export-body'))
+    .join(',')
+}
+
+function collectMatchingRules(rules, matcher, out, { rewriteBody = false } = {}) {
   for (const rule of Array.from(rules || [])) {
     if (rule.type === (globalThis.CSSRule?.STYLE_RULE ?? 1)) {
       if (rule.selectorText && matcher(rule.selectorText)) {
+        if (rewriteBody) {
+          const braceIdx = rule.cssText.indexOf('{')
+          if (braceIdx !== -1) {
+            const rewrittenHead = rewriteBodySelectors(rule.cssText.slice(0, braceIdx))
+            out.push(`${rewrittenHead}${rule.cssText.slice(braceIdx)}`)
+            continue
+          }
+        }
         out.push(rule.cssText)
       }
     } else if (rule.cssRules && rule.cssRules.length) {
       const nested = []
-      collectMatchingRules(rule.cssRules, matcher, nested)
+      collectMatchingRules(rule.cssRules, matcher, nested, { rewriteBody })
       if (nested.length && rule.conditionText) {
         const atName = rule.constructor?.name === 'CSSContainerRule'
           ? '@container'
@@ -145,13 +160,13 @@ function collectMatchingRules(rules, matcher, out) {
   }
 }
 
-function collectA2uiCss() {
+function collectA2uiCss({ rewriteBody = false } = {}) {
   if (typeof document === 'undefined') return ''
   const out = []
   const matcher = (selector) => /(?:\.a2ui-|\.chat-a2ui-host)/.test(selector)
   for (const sheet of Array.from(document.styleSheets || [])) {
     try {
-      collectMatchingRules(sheet.cssRules, matcher, out)
+      collectMatchingRules(sheet.cssRules, matcher, out, { rewriteBody })
     } catch { /* ignore cross-origin or inaccessible stylesheets */ }
   }
   return out.join('\n')
@@ -196,20 +211,22 @@ function buildStandaloneInteractionScript(algoMap) {
   return `(function () {
   var ALGO_DATA = ${safeAlgoJson};
   document.addEventListener('click', function (ev) {
-    var tabBtn = ev.target && ev.target.closest ? ev.target.closest('.a2ui-tabs [role="tab"]') : null;
+    var tabBtn = ev.target && ev.target.closest ? ev.target.closest('.a2ui-tabs .a2ui-tab-btn[role="tab"]') : null;
     if (tabBtn) {
       var tabsRoot = tabBtn.closest('.a2ui-tabs');
       if (!tabsRoot) return;
       var targetId = tabBtn.getAttribute('aria-controls');
-      var btns = tabsRoot.querySelectorAll('[role="tab"]');
+      var btns = tabsRoot.querySelectorAll('.a2ui-tab-btn[role="tab"]');
       for (var i = 0; i < btns.length; i++) {
+        if (btns[i].closest('.a2ui-tabs') !== tabsRoot) continue;
         var active = btns[i] === tabBtn;
         btns[i].setAttribute('aria-selected', active ? 'true' : 'false');
         btns[i].tabIndex = active ? 0 : -1;
         btns[i].classList.toggle('active', active);
       }
-      var panels = tabsRoot.querySelectorAll('[role="tabpanel"]');
+      var panels = tabsRoot.querySelectorAll('.a2ui-tabpanel[role="tabpanel"]');
       for (var j = 0; j < panels.length; j++) {
+        if (panels[j].closest('.a2ui-tabs') !== tabsRoot) continue;
         panels[j].hidden = panels[j].id !== targetId;
       }
       return;
@@ -572,10 +589,32 @@ function resolveOpaqueHostBg(el) {
   return vars['--ep-surface'] || vars['--ep-bg'] || (document.body?.classList?.contains('light-theme') ? '#ffffff' : '#15171a')
 }
 
+function readPngDimensions(dataUrl) {
+  const prefix = 'data:image/png;base64,'
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith(prefix)) return null
+  try {
+    // Only need the first 24 bytes (signature + IHDR length + type + width + height)
+    const b64Head = dataUrl.slice(prefix.length, prefix.length + 32)
+    const binary = atob(b64Head)
+    if (binary.length < 24) return null
+    const bytes = new Uint8Array(24)
+    for (let i = 0; i < 24; i += 1) bytes[i] = binary.charCodeAt(i)
+    if (bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47) return null
+    if (bytes[12] !== 0x49 || bytes[13] !== 0x48 || bytes[14] !== 0x44 || bytes[15] !== 0x52) return null
+    const view = new DataView(bytes.buffer)
+    const width = view.getUint32(16, false)
+    const height = view.getUint32(20, false)
+    return width > 0 && height > 0 ? { width, height } : null
+  } catch {
+    return null
+  }
+}
+
 async function rasterizeHostSurfaceToPng(surfaceEl, { surface, width, scale = 2, timeoutMs = 12000 } = {}) {
   if (document.fonts?.ready) {
     await document.fonts.ready.catch(() => {})
   }
+  const rect = surfaceEl.getBoundingClientRect()
   const liveSandboxWraps = Array.from(surfaceEl.querySelectorAll('.a2ui-sandbox-wrap'))
   const sandboxDataUrls = new Map()
   const sandboxById = new Map()
@@ -585,24 +624,36 @@ async function rasterizeHostSurfaceToPng(surfaceEl, { surface, width, scale = 2,
     }
   }
 
+  let heightDelta = 0
   for (const wrap of liveSandboxWraps) {
     const compId = wrap.dataset?.a2uiComponent || wrap.getAttribute?.('data-a2ui-component') || ''
+    const liveFrame = wrap.querySelector?.('iframe.a2ui-sandbox-frame')
+    const frameRect = liveFrame?.getBoundingClientRect?.()
+    const comp = sandboxById.get(compId)
+    const frameW = Math.max(1, frameRect?.width || rect.width || width || 860)
+    const frameH = Math.max(0, frameRect?.height || (comp ? clampSandboxHeight(comp.height, 2400) : 0))
+    let dataUrl = ''
     if (typeof wrap._a2uiCapturePng === 'function' && surfaceEl.isConnected && !surfaceEl.dataset?.epOffscreen) {
-      const dataUrl = await wrap._a2uiCapturePng({ scale, timeoutMs })
-      sandboxDataUrls.set(compId, dataUrl)
-    } else if (sandboxById.has(compId)) {
-      const dataUrl = await captureOffscreenSandboxPng(sandboxById.get(compId), {
-        width: width || Math.round(surfaceEl.getBoundingClientRect().width) || 860,
+      dataUrl = await wrap._a2uiCapturePng({ scale, timeoutMs })
+    } else if (comp) {
+      dataUrl = await captureOffscreenSandboxPng(comp, {
+        width: width || Math.round(frameW) || 860,
         scale,
         timeoutMs,
       })
+    }
+    if (dataUrl) {
       sandboxDataUrls.set(compId, dataUrl)
+      const dims = readPngDimensions(dataUrl)
+      if (dims) {
+        const renderedImgH = Math.ceil((dims.height / dims.width) * frameW)
+        heightDelta += Math.max(0, renderedImgH - frameH)
+      }
     }
   }
 
-  const rect = surfaceEl.getBoundingClientRect()
   const w = Math.max(1, Math.ceil(Math.max(rect.width || 0, surfaceEl.scrollWidth || 0, width || 0)))
-  const h = Math.max(1, Math.ceil(Math.max(rect.height || 0, surfaceEl.scrollHeight || 0)))
+  const h = Math.max(1, Math.ceil(Math.max(rect.height || 0, surfaceEl.scrollHeight || 0)) + heightDelta)
   let effScale = Number.isFinite(Number(scale)) ? Math.max(1, Math.min(3, Number(scale))) : 2
   if (w * effScale > MAX_PNG_EDGE) effScale = Math.max(1, MAX_PNG_EDGE / w)
   if (h * effScale > MAX_PNG_EDGE) effScale = Math.min(effScale, Math.max(1, MAX_PNG_EDGE / h))
@@ -629,25 +680,40 @@ async function rasterizeHostSurfaceToPng(surfaceEl, { surface, width, scale = 2,
   const padH = h + 24
   const bg = resolveOpaqueHostBg(surfaceEl)
   const hostStyle = window.getComputedStyle(surfaceEl)
-  const wrapper = document.createElement('div')
-  wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml')
-  wrapper.className = 'chat-a2ui-host'
-  wrapper.style.boxSizing = 'border-box'
-  wrapper.style.width = `${padW}px`
-  wrapper.style.height = `${padH}px`
-  wrapper.style.margin = '0'
-  wrapper.style.padding = '12px'
-  wrapper.style.background = bg
-  wrapper.style.color = hostStyle.color || 'inherit'
-  wrapper.style.fontFamily = hostStyle.fontFamily || 'system-ui, sans-serif'
-  wrapper.style.fontSize = hostStyle.fontSize || '13px'
-  wrapper.style.lineHeight = hostStyle.lineHeight || '1.55'
-  wrapper.appendChild(clone)
+  const body = document.body || document.documentElement
+  const layout = body?.dataset?.uiLayout || document.documentElement?.dataset?.uiLayout || 'dock'
+  const uiStyle = body?.dataset?.uiStyle || document.documentElement?.dataset?.uiStyle || ''
+  const exportBodyClasses = ['ep-export-body']
+  if (body?.classList?.contains?.('light-theme')) exportBodyClasses.push('light-theme')
+  if (body?.classList?.contains?.('minimal-ui')) exportBodyClasses.push('minimal-ui')
+
+  const exportBody = document.createElement('div')
+  exportBody.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml')
+  exportBody.className = exportBodyClasses.join(' ')
+  exportBody.setAttribute('data-ui-layout', layout)
+  if (uiStyle) exportBody.setAttribute('data-ui-style', uiStyle)
+  exportBody.style.boxSizing = 'border-box'
+  exportBody.style.width = `${padW}px`
+  exportBody.style.height = `${padH}px`
+  exportBody.style.margin = '0'
+  exportBody.style.padding = '12px'
+  exportBody.style.background = bg
+  exportBody.style.color = hostStyle.color || 'inherit'
+  exportBody.style.fontFamily = hostStyle.fontFamily || 'system-ui, sans-serif'
+  exportBody.style.fontSize = hostStyle.fontSize || '13px'
+  exportBody.style.lineHeight = hostStyle.lineHeight || '1.55'
+
+  const hostWrap = document.createElement('div')
+  hostWrap.className = 'chat-a2ui-host'
+  hostWrap.style.marginTop = '0'
+  hostWrap.appendChild(clone)
+  exportBody.appendChild(hostWrap)
+
   const themeCss = serializeHostThemeCss(surfaceEl.closest?.('.chat-a2ui-host') || surfaceEl)
   const katexCss = clone.querySelector('.katex') ? await loadOfflineKatexCss() : ''
-  const a2uiCss = collectA2uiCss()
+  const a2uiCss = collectA2uiCss({ rewriteBody: true })
   const cssText = [themeCss, katexCss, a2uiCss].filter(Boolean).join('\n')
-  const serialized = new XMLSerializer().serializeToString(wrapper)
+  const serialized = new XMLSerializer().serializeToString(exportBody)
   const svgMarkup =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${padW}" height="${padH}" viewBox="0 0 ${padW} ${padH}">` +
     `<style type="text/css">${wrapCdata(cssText)}</style>` +
