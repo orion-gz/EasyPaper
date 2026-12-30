@@ -5597,6 +5597,12 @@
   "navigation:tabs.closeOtherTabs": {
     "description": "Context menu item label to close all other closeable workspace tabs."
   },
+  "navigation:tabs.splitPairLabel": {
+    "description": "Accessible group label for a bound split-view tab pair in Floating Dock and Arc Rail."
+  },
+  "navigation:tabs.titleCopied": {
+    "description": "Toast notification shown after copying a document tab title from the tab context menu."
+  },
   "navigation:tabs.storageError": {
     "description": "Workspace tabs: Workspace changes could not be saved on this device."
   },

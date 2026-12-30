@@ -75,6 +75,8 @@
   "tabs.reopenTab": "重新打开关闭的标签页",
   "tabs.closeTab": "关闭标签页",
   "tabs.closeOtherTabs": "关闭其他标签页",
+  "tabs.splitPairLabel": "分屏标签: {{left}} | {{right}}",
+  "tabs.titleCopied": "已复制标题",
   "window.minimize": "最小化窗口",
   "window.maximize": "最大化窗口",
   "window.restore": "还原窗口",

@@ -172,3 +172,13 @@ test('workspaceTabs.js mounts sliding indicators on sibling track, filters drop 
   assert.match(source, /if\s*\(Boolean\(prevId\)\s*&&\s*prevId\s*!==\s*nextId\)/)
   assert.doesNotMatch(source, /prevVisible\.size\s*>\s*0[\s\S]{0,80}prevId\s*!==\s*nextId/)
 })
+
+test('workspaceTabs.js syncs splitMode on layout changes, renders Dock bound split pairs, and wires unified tab context menu', () => {
+  const source = readFileSync(jsPath, 'utf8')
+  assert.match(source, /easypaper:ui-layout-changed/)
+  assert.match(source, /setSplitMode\(/)
+  assert.match(source, /workspace-split-pair/)
+  assert.match(source, /workspace-split-half/)
+  assert.match(source, /openWorkspaceTabMenu\(/)
+  assert.match(source, /buildTabContextMenuItems\(/)
+})

@@ -75,6 +75,8 @@
   "tabs.reopenTab": "닫은 탭 다시 열기",
   "tabs.closeTab": "탭 닫기",
   "tabs.closeOtherTabs": "다른 탭 모두 닫기",
+  "tabs.splitPairLabel": "분할 탭: {{left}} | {{right}}",
+  "tabs.titleCopied": "제목을 복사했습니다",
   "window.minimize": "창 최소화",
   "window.maximize": "창 최대화",
   "window.restore": "창 복원",

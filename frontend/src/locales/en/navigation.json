@@ -75,6 +75,8 @@
   "tabs.reopenTab": "Reopen closed tab",
   "tabs.closeTab": "Close tab",
   "tabs.closeOtherTabs": "Close other tabs",
+  "tabs.splitPairLabel": "Split tab: {{left}} | {{right}}",
+  "tabs.titleCopied": "Title copied",
   "window.minimize": "Minimize window",
   "window.maximize": "Maximize window",
   "window.restore": "Restore window",

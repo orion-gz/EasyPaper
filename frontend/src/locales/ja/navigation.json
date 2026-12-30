@@ -75,6 +75,8 @@
   "tabs.reopenTab": "閉じたタブを再度開く",
   "tabs.closeTab": "タブを閉じる",
   "tabs.closeOtherTabs": "他のタブをすべて閉じる",
+  "tabs.splitPairLabel": "分割タブ: {{left}} | {{right}}",
+  "tabs.titleCopied": "タイトルをコピーしました",
   "window.minimize": "ウィンドウを最小化",
   "window.maximize": "ウィンドウを最大化",
   "window.restore": "ウィンドウを元に戻す",
