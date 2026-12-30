@@ -6,6 +6,35 @@ const BRAND_MARK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="no
 
 const STUDIO_PAGES = ['chats', 'history', 'whiteboard', 'paper2code', 'writing']
 const LAST_STUDIO_STORAGE_KEY = 'easypaper_dock_last_studio_page_v1'
+const STUDIO_MENU_GAP_PX = 16
+const STUDIO_MENU_MARGIN_PX = 12
+
+export function computeDockStudioMenuPosition({
+  triggerRect,
+  clusterRect,
+  menuWidth,
+  viewportWidth,
+  origin = { left: 0, top: 0 },
+  ratio = 1,
+  gapPx = STUDIO_MENU_GAP_PX,
+  marginPx = STUDIO_MENU_MARGIN_PX,
+}) {
+  const safeRatio = Number.isFinite(ratio) && ratio > 0 ? ratio : 1
+  const margin = marginPx * safeRatio
+  const gap = gapPx * safeRatio
+  const triggerCenterX = triggerRect.left + triggerRect.width / 2
+  const anchorBottom = Math.max(triggerRect.bottom, clusterRect?.bottom ?? triggerRect.bottom)
+  const clampedLeft = Math.max(
+    margin,
+    Math.min(triggerCenterX - menuWidth / 2, viewportWidth - menuWidth - margin),
+  )
+  const viewportTop = anchorBottom + gap
+  return {
+    leftPx: (clampedLeft - (origin?.left ?? 0)) / safeRatio,
+    topPx: (viewportTop - (origin?.top ?? 0)) / safeRatio,
+    triggerCenterX,
+  }
+}
 
 function loadLastStudioPage() {
   try {
@@ -180,23 +209,37 @@ export function installWorkspaceLayoutChrome({
     trigger.setAttribute('aria-expanded', 'true')
 
     const rect = trigger.getBoundingClientRect()
-    const triggerCenterX = rect.left + rect.width / 2
     const clusterRect = dockNavCluster.getBoundingClientRect()
-    const anchorCenterX = document.body.classList.contains('dock-has-doc-tabs')
-      ? triggerCenterX
-      : clusterRect.left + clusterRect.width / 2
+
+    // Measure CSS-px to viewport-px ratio so html zoom (UI scale) stays aligned.
     dockStudioMenu.style.left = '0px'
-    dockStudioMenu.style.top = `${Math.round(rect.bottom + 10)}px`
-    const menuWidth = dockStudioMenu.offsetWidth
-    let left = anchorCenterX - menuWidth / 2
-    if (left < 12) left = 12
-    if (left + menuWidth > window.innerWidth - 12) left = Math.max(12, window.innerWidth - menuWidth - 12)
-    dockStudioMenu.style.left = `${Math.round(left)}px`
+    dockStudioMenu.style.top = '0px'
+    dockStudioMenu.style.maxWidth = ''
+    const origin = dockStudioMenu.getBoundingClientRect()
+    dockStudioMenu.style.left = '100px'
+    const ratio = (dockStudioMenu.getBoundingClientRect().left - origin.left) / 100 || 1
+    dockStudioMenu.style.left = '0px'
+
+    const margin = STUDIO_MENU_MARGIN_PX * ratio
+    const maxViewportWidth = Math.max(160 * ratio, window.innerWidth - margin * 2)
+    dockStudioMenu.style.maxWidth = `${Math.floor(maxViewportWidth / ratio)}px`
+
+    const menuWidth = dockStudioMenu.getBoundingClientRect().width
+    const { leftPx, topPx, triggerCenterX } = computeDockStudioMenuPosition({
+      triggerRect: rect,
+      clusterRect,
+      menuWidth,
+      viewportWidth: window.innerWidth,
+      origin,
+      ratio,
+    })
+    dockStudioMenu.style.left = `${leftPx}px`
+    dockStudioMenu.style.top = `${topPx}px`
 
     // Seed each floating pill's starting vector from the Studio button center so they fan out smoothly
     dockStudioMenu.querySelectorAll('.dock-studio-item').forEach(btn => {
       const btnRect = btn.getBoundingClientRect()
-      const dx = triggerCenterX - (btnRect.left + btnRect.width / 2)
+      const dx = (triggerCenterX - (btnRect.left + btnRect.width / 2)) / ratio
       btn.style.setProperty('--fan-from-x', `${Math.round(dx)}px`)
     })
     void dockStudioMenu.offsetWidth
@@ -425,6 +468,7 @@ export function installWorkspaceLayoutChrome({
     const hadDocTabs = document.body.classList.contains('dock-has-doc-tabs')
     document.body.classList.toggle('dock-has-doc-tabs', hasDocTabs)
     shell.classList.toggle('dock-has-doc-tabs', hasDocTabs)
+    if (hadDocTabs !== hasDocTabs) closeStudioMenu(true)
 
     dockNavCluster.querySelectorAll('[data-dock-page]').forEach(btn => {
       const isCurrent = !lastActiveIsDocument && btn.dataset.dockPage === lastActivePage
