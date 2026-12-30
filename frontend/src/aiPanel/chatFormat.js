@@ -11,6 +11,30 @@ export function escapeHtml(str) {
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+/** Format live/saved model reasoning text into lightweight, XSS-safe HTML paragraphs. */
+export function formatReasoningHtml(raw) {
+  const text = String(raw ?? '').replace(/\r\n?/g, '\n').trim()
+  if (!text) return ''
+  return text
+    .split(/\n{2,}/)
+    .map(paragraph => {
+      const inline = escapeHtml(paragraph)
+        .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+        .replace(/\*\*((?:(?!\*\*)[\s\S])+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br>')
+      return `<p>${inline}</p>`
+    })
+    .join('')
+}
+
+/** Compact elapsed reasoning time label (omitted below 500ms to avoid noisy flicker). */
+export function formatReasoningDuration(durationMs, translate) {
+  const ms = Number(durationMs) || 0
+  if (ms < 500) return ''
+  const seconds = ms < 10_000 ? (ms / 1000).toFixed(1) : String(Math.round(ms / 1000))
+  return translate ? translate('chat:panel.reasoningSeconds', { seconds }) : t('chat:panel.reasoningSeconds', { seconds })
+}
+
 // ── 코드 블록 외부의 볼드체를 <strong> 태그로 미리 변환 ──
 function replaceBoldOutsideCode(text) {
   const blocks = text.split(/(```[\s\S]*?```)/g)

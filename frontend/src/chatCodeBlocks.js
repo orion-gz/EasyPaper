@@ -41,9 +41,9 @@ export function installCodeCopy(root) {
   })
 }
 
-// Whole-message copy must not include code-toolbar labels.
+// Whole-message copy must not include code-toolbar labels or reasoning traces.
 export function chatMessageText(bubble) {
   const copy = bubble.cloneNode(true)
-  copy.querySelectorAll('.chat-code-header').forEach(header => header.remove())
+  copy.querySelectorAll('.chat-code-header, .chat-reasoning').forEach(node => node.remove())
   return copy.textContent
 }

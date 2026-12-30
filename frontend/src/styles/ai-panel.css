@@ -110,6 +110,157 @@ body.ai-panel-resizing iframe { pointer-events: none; }
 
 .ai-panel-messages { flex: 1 1 auto; min-height: 0; }
 
+/* ── Live & saved reasoning trace inside assistant bubbles ── */
+.chat-reasoning {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-elevated) 72%, transparent);
+  overflow: hidden;
+  transition: border-color 140ms var(--ease-ui, ease), background-color 140ms var(--ease-ui, ease);
+}
+.chat-reasoning:not(:last-child) {
+  margin-bottom: 10px;
+}
+.chat-reasoning.is-active {
+  border-color: var(--border-strong);
+}
+.chat-reasoning-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 130ms var(--ease-ui, ease), color 130ms var(--ease-ui, ease);
+}
+.chat-reasoning-toggle:hover {
+  background: color-mix(in srgb, var(--bg-hover) 72%, transparent);
+  color: var(--text-primary);
+}
+.chat-reasoning-toggle:focus-visible {
+  outline: 2px solid var(--control-accent);
+  outline-offset: -2px;
+}
+.chat-reasoning-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.chat-reasoning-indicator[hidden] {
+  display: none;
+}
+.chat-reasoning-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-reasoning.is-active .chat-reasoning-label {
+  color: var(--text-primary);
+  animation: chatReasoningPulse 1.8s ease-in-out infinite;
+}
+.chat-reasoning-duration {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.chat-reasoning-duration[hidden] {
+  display: none;
+}
+.chat-reasoning-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 160ms var(--ease-out-expo, ease-out), color 130ms ease;
+}
+.chat-reasoning-duration[hidden] + .chat-reasoning-chevron {
+  margin-inline-start: auto;
+}
+.chat-reasoning.is-open .chat-reasoning-chevron {
+  transform: rotate(180deg);
+}
+.chat-reasoning-toggle:hover .chat-reasoning-chevron {
+  color: var(--text-secondary);
+}
+.chat-reasoning-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 190ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.chat-reasoning.is-open .chat-reasoning-body {
+  grid-template-rows: 1fr;
+}
+.chat-reasoning-body-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+.chat-reasoning-content {
+  max-height: 260px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.chat-reasoning-content:lang(ko) {
+  word-break: keep-all;
+}
+.chat-reasoning-content p {
+  margin: 0 0 8px;
+}
+.chat-reasoning-content p:last-child {
+  margin-bottom: 0;
+}
+.chat-reasoning-content strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.ai-panel .chat-reasoning-content code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-primary);
+  word-break: break-word;
+}
+@keyframes chatReasoningPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-reasoning,
+  .chat-reasoning-toggle,
+  .chat-reasoning-chevron,
+  .chat-reasoning-body {
+    transition: none;
+  }
+  .chat-reasoning.is-active .chat-reasoning-label {
+    animation: none;
+  }
+}
+
 /* ── Answer error (errorCard.js) ── */
 .chat-message:has(> .chat-error-card) { width: 100%; max-width: 460px; }
 .chat-error-card {

@@ -515,6 +515,96 @@ test('the pages the AI reads before it answers are shown', async ({ page }) => {
   await expect(typing).toHaveCount(0)
 })
 
+test('live reasoning streams during preparation, auto-collapses on answer, and stays toggleable without polluting copy', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    window.__copied = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async text => { window.__copied = text } },
+    })
+  })
+  await setupPanel(page)
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await controlChatStream(page)
+  await ask(page, 'Explain equation 3')
+
+  const push = frames => page.evaluate(text => window.__pushChat(text), sse(frames))
+  const pending = page.locator('#ai-panel-messages [data-pending]')
+  const reasoning = pending.locator('.chat-reasoning')
+  const toggle = reasoning.locator('.chat-reasoning-toggle')
+  const content = reasoning.locator('.chat-reasoning-content')
+
+  // Starts with default preparing indicator before reasoning arrives.
+  await expect(pending.locator('.typing-container')).toBeVisible()
+
+  // Reasoning event replaces default preparing spinner with expanded live trace.
+  await push([['reasoning', { delta: '**Step 1**\nCheck `<eq3>` & <img src=x onerror="window.__xss=1">.' }]])
+  await expect(pending.locator('.typing-container')).toHaveCount(0)
+  await expect(reasoning).toHaveClass(/is-active/)
+  await expect(reasoning).toHaveClass(/is-open/)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(toggle).toContainText('추론 중…')
+  await expect(content).toContainText('Step 1')
+  await expect(content.locator('strong')).toHaveText('Step 1')
+  await expect(content.locator('code')).toHaveText('<eq3>')
+  await expect(content.locator('img')).toHaveCount(0)
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined()
+
+  // Reading step combines cleanly with active reasoning header.
+  await push([['reading', { pages: [6] }]])
+  await expect(toggle).toContainText('추론 중… · p.6 읽는 중…')
+
+  // Manual collapse is respected as more reasoning deltas stream in.
+  await toggle.click()
+  await expect(reasoning).not.toHaveClass(/is-open/)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await push([['reasoning', { delta: '\n\nComparing table 2.' }]])
+  await expect(reasoning).not.toHaveClass(/is-open/)
+  await expect(content).toContainText('Comparing table 2.')
+
+  // Answer starts: reasoning finishes cleanly and answer renders below.
+  await push([['answer', { delta: 'Equation 3 defines the attention weights.' }]])
+  await expect(reasoning).not.toHaveClass(/is-active/)
+  await expect(toggle).toContainText('추론 과정')
+  await expect(assistant(page)).toContainText('Equation 3 defines the attention weights.')
+
+  // Completion preserves collapsed toggleable reasoning and Copy excludes reasoning text.
+  await push([['done', { answer_message_id: 42 }]])
+  await page.evaluate(() => window.__endChat())
+  const savedReasoning = assistant(page).locator('.chat-reasoning')
+  await expect(savedReasoning).toBeVisible()
+  await expect(savedReasoning).not.toHaveClass(/is-open/)
+  await savedReasoning.locator('.chat-reasoning-toggle').click()
+  await expect(savedReasoning).toHaveClass(/is-open/)
+  await expect(savedReasoning.locator('.chat-reasoning-content')).toContainText('Comparing table 2.')
+
+  await assistant(page).locator('.message-actions .msg-action-btn').first().click()
+  await expect.poll(() => page.evaluate(() => window.__copied.trim())).toBe('Equation 3 defines the attention weights.')
+})
+
+test('reasoning auto-collapses when the answer begins if the user did not manually toggle it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setupPanel(page)
+  await openDoc(page, 'doc-A')
+  await page.locator('#ai-panel-toggle').click()
+  await controlChatStream(page)
+  await ask(page, 'Summarize results')
+
+  const push = frames => page.evaluate(text => window.__pushChat(text), sse(frames))
+  const reasoning = page.locator('#ai-panel-messages [data-pending] .chat-reasoning')
+
+  await push([['reasoning', { delta: 'Checking experimental metrics in Section 4.' }]])
+  await expect(reasoning).toHaveClass(/is-open/)
+  await push([['answer', { delta: 'Top-1 accuracy reached 91%.' }]])
+  await expect(reasoning).not.toHaveClass(/is-open/)
+  await expect(reasoning).not.toHaveClass(/is-active/)
+  await push([['done', { answer_message_id: 43 }]])
+  await page.evaluate(() => window.__endChat())
+  await expect(assistant(page).locator('.chat-reasoning')).not.toHaveClass(/is-open/)
+})
+
 test('an answer that fails midway can be asked again and leaves no half answer behind', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setupPanel(page)
