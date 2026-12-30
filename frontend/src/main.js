@@ -5432,7 +5432,23 @@ class ProviderModelPicker {
     this._effortBody.append(this._effortTrackWrap)
     this._effort.append(this._effortSummary, this._effortBody)
     c.append(this._effort)
-    this._effortSummary.addEventListener('click', () => c.classList.remove('open'))
+    this._effortSummary.addEventListener('click', () => {
+      c.classList.remove('open', 'open-upward')
+      resetFixedPickerPanel(this._panel)
+      this._cleanupFloating?.()
+    })
+    this._effort.addEventListener('toggle', () => {
+      if (this._effort.open) {
+        c.classList.remove('open', 'open-upward')
+        resetFixedPickerPanel(this._panel)
+        this._cleanupFloating?.()
+        this._syncEffortVisual(false)
+        this._positionEffortPopover()
+        this._bindEffortFloatingCleanup()
+      } else {
+        this._resetEffortPopover()
+      }
+    })
     this._slider.addEventListener('input', () => this._updateEffortCaption(true))
     this._slider.addEventListener('change', () => {
       if (this._effortMode === 'api') {
@@ -5735,6 +5751,88 @@ class ProviderModelPicker {
     return null
   }
 
+  _positionEffortPopover() {
+    if (!this._effort?.open || !this._effortSummary || !this._effortBody) return
+    const triggerRect = this._effortSummary.getBoundingClientRect()
+    if (!triggerRect.width && !triggerRect.height) return
+
+    const body = this._effortBody
+    body.classList.add('is-floating-popover')
+    body.style.position = 'fixed'
+    body.style.left = '0px'
+    body.style.top = '0px'
+    body.style.right = 'auto'
+    body.style.bottom = 'auto'
+
+    const origin = body.getBoundingClientRect()
+    body.style.left = '100px'
+    const ratio = (body.getBoundingClientRect().left - origin.left) / 100 || 1
+    body.style.left = '0px'
+
+    const minWidthPx = Math.max(216, Math.round(triggerRect.width / ratio))
+    const maxViewportWidth = Math.max(180, Math.floor((window.innerWidth - 16 * ratio) / ratio))
+    body.style.width = `${Math.min(minWidthPx, maxViewportWidth)}px`
+
+    const rect = body.getBoundingClientRect()
+    const margin = 8 * ratio
+    const gap = 8 * ratio
+    const left = Math.max(margin, Math.min(triggerRect.left, window.innerWidth - rect.width - margin))
+
+    const spaceBelow = window.innerHeight - triggerRect.bottom - gap - margin
+    const spaceAbove = triggerRect.top - gap - margin
+    const openUpward = spaceBelow < rect.height && spaceAbove > spaceBelow
+    this._effort.classList.toggle('is-popover-upward', openUpward)
+
+    const top = openUpward
+      ? Math.max(margin, triggerRect.top - gap - rect.height)
+      : Math.min(window.innerHeight - rect.height - margin, triggerRect.bottom + gap)
+
+    body.style.left = `${(left - origin.left) / ratio}px`
+    body.style.top = `${(top - origin.top) / ratio}px`
+  }
+
+  _resetEffortPopover() {
+    this._cleanupEffortFloating?.()
+    if (!this._effortBody) return
+    this._effort?.classList.remove('is-popover-upward')
+    this._effortBody.classList.remove('is-floating-popover')
+    this._effortBody.style.position = ''
+    this._effortBody.style.left = ''
+    this._effortBody.style.top = ''
+    this._effortBody.style.right = ''
+    this._effortBody.style.bottom = ''
+    this._effortBody.style.width = ''
+  }
+
+  _bindEffortFloatingCleanup() {
+    this._cleanupEffortFloating?.()
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && this._effort.open) {
+        e.stopPropagation()
+        this._effort.open = false
+        this._effortSummary?.focus()
+      }
+    }
+    const onResize = () => {
+      if (!this._effort.open) { this._cleanupEffortFloating?.(); return }
+      this._positionEffortPopover()
+    }
+    const onScroll = (e) => {
+      if (!this._effort.open) { this._cleanupEffortFloating?.(); return }
+      if (this._effortBody?.contains(e.target)) return
+      this._positionEffortPopover()
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('resize', onResize)
+    window.addEventListener('scroll', onScroll, true)
+    this._cleanupEffortFloating = () => {
+      document.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('scroll', onScroll, true)
+      this._cleanupEffortFloating = null
+    }
+  }
+
   _syncEffortVisual(animateStep = false) {
     if (!this._effortTrackWrap || !this._slider) return
     const max = Math.max(0, Number(this._slider.max || 0))
@@ -5854,10 +5952,12 @@ class ProviderModelPicker {
           this.container.classList.remove('open', 'open-upward')
           resetFixedPickerPanel(this._panel)
           this._cleanupFloating?.()
-          if (this.defaultEffortOpen && !this._effort.hidden) {
-            this._effort.open = true
-          }
         }
+        if (this._effort?.open) {
+          this._effort.open = false
+        }
+      } else if (this._effort?.open && !this._effort.contains(e.target)) {
+        this._effort.open = false
       }
     }
     document.addEventListener('click', this._onDocClick)
@@ -5865,6 +5965,7 @@ class ProviderModelPicker {
 
   destroy() {
     this._cleanupFloating?.()
+    this._cleanupEffortFloating?.()
     if (this._onLabCatalog) window.removeEventListener('lab-model-catalog', this._onLabCatalog)
     if (this._onLocaleChanged) document.removeEventListener('easypaper:locale-changed', this._onLocaleChanged)
     if (this._onDocClick) document.removeEventListener('click', this._onDocClick)

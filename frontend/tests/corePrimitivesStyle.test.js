@@ -22,11 +22,13 @@ test('components.css removes borders, outlines, and focus shadows from all text 
   assert.match(css, /input\[type="radio"\]/)
 })
 
-test('style.css excludes text fields from global focus-visible outlines and defines animated reasoning effort slider styles', () => {
+test('style.css excludes text fields from global focus-visible outlines and defines animated reasoning effort popover slider styles', () => {
   const css = readSrc('style.css')
   assert.doesNotMatch(css, /:where\(button,\s*a\[href\],\s*input,\s*select,\s*textarea/)
   assert.match(css, /@keyframes effortBodyReveal/)
+  assert.match(css, /@keyframes effortBodyRevealUp/)
   assert.match(css, /@keyframes effortThumbPulse/)
+  assert.match(css, /\.picker-effort-body[\s\S]*position:\s*fixed;/)
   assert.match(css, /\.picker-effort-fill/)
   assert.match(css, /\.picker-effort-thumb/)
   assert.match(css, /\.picker-effort-ticks/)
