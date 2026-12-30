@@ -263,26 +263,28 @@ body.light-theme .library-search-input::placeholder {
   position: relative;
   flex-shrink: 0;
   width: 100%;
-  height: 164px;
+  height: 168px;
   border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--bg-base);
   border: 1px solid var(--border);
   box-shadow: none;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  padding: 12px 16px 0;
+  padding: 10px 14px;
 }
 .lib-card-thumb img {
-  width: 118px;
-  height: 152px;
-  object-fit: cover;
-  object-position: top center;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: center;
   display: block;
-  border-radius: 4px 4px 0 0;
+  background: #ffffff;
+  border-radius: 3px;
   border: 1px solid var(--border-strong);
-  border-bottom: 0;
   box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.14);
 }
 body:not(.light-theme) .lib-card-thumb img {
@@ -411,13 +413,19 @@ body:not(.light-theme) .lib-card-thumb img {
   width: 38px;
   height: 50px;
   padding: 0;
+  align-items: center;
+  justify-content: center;
   border-radius: var(--radius-sm);
 }
 .library-grid.compact-view .lib-card-thumb img {
-  width: 100%;
-  height: 100%;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
   border: 0;
   border-radius: calc(var(--radius-sm) - 1px);
+  box-shadow: none;
 }
 .library-grid.compact-view .lib-card-top-body .doc-card-title {
   padding-right: 24px;
@@ -439,7 +447,7 @@ body:not(.light-theme) .lib-card-thumb img {
   padding: 0 14px 12px;
   gap: 6px;
 }
-.library-grid.compact-view .doc-open-btn,
+.library-grid.compact-view .doc-info-btn,
 .library-grid.compact-view .doc-restore-btn {
   min-height: 28px;
   padding: 6px 8px;
@@ -555,8 +563,19 @@ body:not(.light-theme) .lib-card-thumb img {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.lib-detail-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lib-detail-cover img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #ffffff;
+}
 .lib-detail-cover-fallback {
   position: absolute;
   inset: 0;

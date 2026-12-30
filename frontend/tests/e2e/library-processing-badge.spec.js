@@ -23,7 +23,7 @@ test('processing badge appears only in the library detail panel', async ({ page 
   await expect(card).toBeVisible()
   await expect(card.locator('.processing-badge')).toHaveCount(0)
 
-  await card.click()
+  await card.locator('.doc-info-btn').click()
 
   const detailPanel = page.locator('#lib-detail-panel')
   await expect(detailPanel).toHaveClass(/open/)

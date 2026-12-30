@@ -11426,10 +11426,10 @@ function prepareDocItemHtml(doc) {
     `
   }
 
-  const openIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>'
+  const infoIcon = icon('info', 14, 'aria-hidden="true"')
 
-  // ctaBtnHtml: 리스트 뷰용 - 자리를 적게 차지하는 아이콘 전용 버튼
-  // ctaBtnFullHtml: 카드 뷰용 - 미리보기 팝업의 "열기" 버튼과 동일한 전체 너비 텍스트 버튼
+  // ctaBtnHtml: 리스트 뷰용 - 자리를 적게 차지하는 아이콘 전용 정보 버튼
+  // ctaBtnFullHtml: 카드 뷰용 - 우측 상세 패널을 여는 정보 버튼
   let iconActionsHtml = ''
   let ctaBtnHtml = ''
   let ctaBtnFullHtml = ''
@@ -11465,8 +11465,8 @@ function prepareDocItemHtml(doc) {
         </div>
       </div>
     `
-    ctaBtnHtml = `<button class="doc-open-btn doc-cta-compact" data-id="${doc.id}" title="열기">${openIcon}</button>`
-    ctaBtnFullHtml = `<button class="doc-open-btn" data-id="${doc.id}">${openIcon}<span>열기</span></button>`
+    ctaBtnHtml = `<button type="button" class="doc-info-btn doc-cta-compact" data-id="${doc.id}" title="정보" aria-label="정보">${infoIcon}</button>`
+    ctaBtnFullHtml = `<button type="button" class="doc-info-btn" data-id="${doc.id}" title="정보" aria-label="정보">${infoIcon}<span>정보</span></button>`
   }
 
   return { pct, isDone, categories, tagsHtml, displayTitle, isRead, dateHtml, checkBtnHtml, compareCheckHtml, expandBtnHtml, progressHtml, iconActionsHtml, ctaBtnHtml, ctaBtnFullHtml }
@@ -11521,7 +11521,7 @@ function isSelectionClick(event) {
   return (event.ctrlKey || event.metaKey) && !isMinimalUi() && state.currentLibraryTab !== 'trash'
 }
 
-// 클래스명(.doc-card-check-btn, .doc-open-btn 등)만 맞으면 어떤 레이아웃이든 동작한다.
+// 클래스명(.doc-card-check-btn, .doc-info-btn 등)만 맞으면 어떤 레이아웃이든 동작한다.
 function wireDocItemEvents(container, doc, displayTitle) {
   wireDocDragEvents(container, doc)
   if (!container.classList.contains('minimal-doc-card')) {
@@ -11553,15 +11553,15 @@ function wireDocItemEvents(container, doc, displayTitle) {
     })
   }
 
-  const openBtn = container.querySelector('.doc-open-btn')
-  if (openBtn) {
-    openBtn.addEventListener('click', (e) => {
+  const infoBtn = container.querySelector('.doc-info-btn')
+  if (infoBtn) {
+    infoBtn.addEventListener('click', (e) => {
       e.stopPropagation()
       if (selectedDocIds.size > 0) {
         toggleDocSelection(doc.id)
         return
       }
-      openFromLibrary(doc)
+      openLibraryDetailPanel(doc)
     })
   }
 
@@ -11739,7 +11739,7 @@ function wireDocItemEvents(container, doc, displayTitle) {
   }
 
   container.addEventListener('click', (e) => {
-    if (e.target.closest('input, .doc-card-kebab-wrapper, .doc-edit-btn, .doc-open-btn, .doc-restore-btn, .doc-permanent-delete-btn, .doc-card-fav-btn, .doc-card-expand-btn')) return
+    if (e.target.closest('input, .doc-card-kebab-wrapper, .doc-edit-btn, .doc-info-btn, .doc-restore-btn, .doc-permanent-delete-btn, .doc-card-fav-btn, .doc-card-expand-btn')) return
 
     if (selectedDocIds.size > 0 || isSelectionClick(e)) {
       toggleDocSelection(doc.id)
@@ -11803,7 +11803,7 @@ function createMinimalDocCard(doc) {
   card.dataset.documentMode = doc.document_mode || 'research'
   card.innerHTML = `
     <div class="minimal-card-open" ${trash ? '' : 'role="button" tabindex="0"'} aria-label="${escapeHtml(displayTitle)}">
-      <div class="lib-card-thumb"><img src="/api/library/${encodeURIComponent(doc.id)}/cover" alt="" loading="lazy"><div class="lib-card-thumb-fallback">${icon('fileText', 18)}</div></div>
+      <div class="lib-card-thumb"><img src="/api/library/${encodeURIComponent(doc.id)}/cover?v=2" alt="" loading="lazy"><div class="lib-card-thumb-fallback">${icon('fileText', 18)}</div></div>
       <div class="doc-card-title">${escapeHtml(displayTitle)}</div>
     </div>
     <div class="doc-card-kebab-wrapper">
@@ -11910,7 +11910,7 @@ function createDocCard(doc) {
       </div>
       <div class="lib-card-top">
         <div class="lib-card-thumb">
-          <img src="/api/library/${encodeURIComponent(doc.id)}/cover" alt="" loading="lazy" />
+          <img src="/api/library/${encodeURIComponent(doc.id)}/cover?v=2" alt="" loading="lazy" />
           <div class="lib-card-thumb-fallback">${icon('fileText', 18)}</div>
           ${favBtnHtml}
         </div>
@@ -11936,24 +11936,6 @@ function createDocCard(doc) {
       thumbImg.closest('.lib-card-thumb')?.classList.add('cover-fallback')
     })
   }
-
-  card.addEventListener('click', (e) => {
-    if (e.target.closest('input, .doc-card-kebab-wrapper, .doc-edit-btn, .doc-open-btn, .doc-restore-btn, .doc-permanent-delete-btn, .doc-card-fav-btn, .doc-card-expand-btn')) return
-
-    if (selectedDocIds.size > 0 || isSelectionClick(e)) {
-      toggleDocSelection(doc.id)
-      e.stopImmediatePropagation()
-      return
-    }
-    if (state.currentLibraryTab === 'trash') {
-      showToast(documentUiCopy('휴지통에 있는 논문입니다. 복원 후 열 수 있습니다.', workspaceModeController.getMode()), 'warning')
-      e.stopImmediatePropagation()
-      return
-    }
-    openLibraryDetailPanel(doc)
-    e.stopImmediatePropagation()
-  })
-
 
   wireDocItemEvents(card, doc, d.displayTitle)
   enhanceLibraryRow(card, libraryRowMenuActions(doc, d.displayTitle))
@@ -12391,7 +12373,7 @@ function openLibraryDetailPanel(doc) {
   if (coverWrap && coverImg) {
     coverWrap.classList.remove('cover-fallback')
     coverImg.onerror = () => coverWrap.classList.add('cover-fallback')
-    coverImg.src = `/api/library/${encodeURIComponent(doc.id)}/cover`
+    coverImg.src = `/api/library/${encodeURIComponent(doc.id)}/cover?v=2`
   }
 
   $('lib-detail-fav-btn')?.classList.toggle('active', isFavoriteDoc(doc.id))
@@ -12928,7 +12910,7 @@ function showDocPreview(doc) {
     docPreviewCoverImg.classList.add('hidden')
     hero?.classList.add('is-fallback')
   }
-  docPreviewCoverImg.src = `/api/library/${doc.id}/cover`
+  docPreviewCoverImg.src = `/api/library/${doc.id}/cover?v=2`
   docPreviewPages.textContent = `${doc.total_pages || 1}p`
 
   const categories = doc.metadata?.categories || []

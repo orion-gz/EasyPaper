@@ -255,10 +255,10 @@ test('supports Page + Document and Page + Page split views and opens library pap
   const docBox = await page.locator('iframe[data-document-id="split-a"]').boundingBox()
   expect(libBox.x + libBox.width).toBeLessThanOrEqual(docBox.x + 1)
 
-  // Clicking open on a paper card in Library while Library is focused opens it in the right tab group, keeping Library on the left.
+  // Clicking a paper card in Library while Library is focused opens it in the right tab group, keeping Library on the left.
   await page.locator('#page-library').click({ position: { x: 40, y: 40 } })
   await expect(tabBtn(page, 'page:library')).toHaveAttribute('aria-selected', 'true')
-  await page.locator('#page-library .doc-card', { hasText: 'BERT.pdf' }).getByRole('button', { name: '열기' }).click()
+  await page.locator('#page-library .doc-card', { hasText: 'BERT.pdf' }).click()
   await expect(reader(page, 'split-b').locator('#document-find')).toBeVisible({ timeout: 20000 })
   await expect(tabEl(page, 'page:library')).toHaveAttribute('data-split-side', 'left')
   await expect(tabEl(page, 'document:split-b')).toHaveAttribute('data-split-side', 'right')

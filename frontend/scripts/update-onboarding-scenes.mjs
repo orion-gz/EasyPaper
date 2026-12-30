@@ -389,7 +389,7 @@ const viewer = {
   },
   async play(page, move) {
     await page.waitForTimeout(400)
-    await move.click(page.locator('.doc-card[data-id="doc_attention"] .doc-open-btn'))
+    await move.click(page.locator('.doc-card[data-id="doc_attention"]'))
     const view = reader(page)
     await view.locator('.trans-sentence[data-page="1"]').first().waitFor({ timeout: 20000 })
     await page.waitForTimeout(1200)

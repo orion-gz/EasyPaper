@@ -133,7 +133,7 @@ def _pdf_path(doc_id: str) -> str:
     return os.path.join(LIBRARY_DIR, doc_id, "document.pdf")
 
 def _cover_path(doc_id: str) -> str:
-    return os.path.join(LIBRARY_DIR, doc_id, "cover.jpg")
+    return os.path.join(LIBRARY_DIR, doc_id, "cover_page1.jpg")
 
 def _primer_figure_path(doc_id: str) -> str:
     return os.path.join(LIBRARY_DIR, doc_id, "primer_figure.png")
@@ -568,7 +568,7 @@ def get_pdf_path(doc_id: str) -> Optional[str]:
     return path if os.path.exists(path) else None
 
 def get_cover_path(doc_id: str) -> Optional[str]:
-    """1페이지 상단(제목+abstract) 미리보기 이미지 경로를 반환합니다. 아직 생성되지
+    """1페이지 전체 표지 미리보기 이미지 경로를 반환합니다. 아직 생성되지
     않았다면 이 시점에 만들어 캐시합니다(문서당 최초 1회만 렌더링 비용 발생)."""
     pdf_path = get_pdf_path(doc_id)
     if not pdf_path:

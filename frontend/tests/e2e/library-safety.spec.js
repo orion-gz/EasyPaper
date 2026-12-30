@@ -35,7 +35,7 @@ test('a memo in the detail panel opens its page', async ({ page }) => {
   await page.evaluate(() => localStorage.setItem('easypaper_memos_d1', JSON.stringify({
     page_3: [{ id: 'm1', pageNum: 3, sentenceIdx: 0, content: 'memo three', x: 5, y: 5 }],
   })))
-  await card(page, 'd1').locator('.doc-card-title').click()
+  await card(page, 'd1').locator('.doc-info-btn').click()
   await page.locator('.lib-detail-tab[data-tab="notes"]').click()
   await page.locator('#lib-detail-panel-notes .lib-detail-list-item').click()
   await waitForReaderReady(page)
@@ -76,7 +76,7 @@ test('saving a title keeps the detail panel open', async ({ page }) => {
     refreshes.push(new URL(route.request().url()).searchParams.get('refresh'))
     return route.fulfill({ json: { venue: 'Mine' } })
   })
-  await card(page, 'd1').locator('.doc-card-title').click()
+  await card(page, 'd1').locator('.doc-info-btn').click()
   await page.locator('#lib-detail-edit-btn').click()
   refreshes.length = 0
   await page.locator('.lib-detail-title-input').fill('Renamed')

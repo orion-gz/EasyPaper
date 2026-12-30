@@ -2474,8 +2474,9 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.
   background: #171923;
   border: 1px solid rgba(255, 255, 255, 0.06);
   box-shadow: var(--dock-island-sh);
-  padding: 20px 22px 0;
-  align-items: flex-end;
+  padding: 14px 16px;
+  align-items: center;
+  justify-content: center;
   transition: transform 220ms var(--ease-ui), background-color 180ms ease, border-color 180ms ease, box-shadow 220ms var(--ease-ui);
 }
 body[data-ui-layout="dock"]:not(.minimal-ui).light-theme .library-grid:not(.list-view):not(.compact-view) .lib-card-thumb {
@@ -2487,12 +2488,16 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.
   transform: translateY(-3px);
 }
 body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-thumb img {
-  width: 82%;
-  height: 92%;
-  border-radius: 8px 8px 0 0;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: center;
+  border-radius: 6px;
   border: 1px solid rgba(15, 20, 30, 0.08);
-  border-bottom: 0;
-  box-shadow: 0 22px 36px -12px rgba(10, 14, 24, 0.34), 0 4px 10px -4px rgba(10, 14, 24, 0.14);
+  background: #ffffff;
+  box-shadow: 0 18px 32px -12px rgba(10, 14, 24, 0.30), 0 4px 10px -4px rgba(10, 14, 24, 0.14);
   transition: transform 220ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
 }
 body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card:hover .lib-card-thumb img {
@@ -2531,7 +2536,7 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.
   background: var(--ink-btn-bg, var(--text-primary));
   border-radius: 999px;
 }
-/* Hover-overlaid floating pill Open CTA anchored cleanly over bottom-right of pedestal */
+/* Hover-overlaid floating pill Info CTA anchored cleanly over bottom-right of pedestal */
 body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card-footer {
   position: absolute;
   top: 210px;
@@ -2554,11 +2559,11 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.
   transform: translateY(0);
   pointer-events: auto;
 }
-body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-open-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-info-btn,
 body[data-ui-layout="dock"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-restore-btn {
   flex: 0 0 auto;
   height: 34px;
-  padding: 0 16px;
+  padding: 0 14px;
   border-radius: 999px;
   background: var(--ink-btn-bg, var(--text-primary));
   color: var(--ink-btn-fg, var(--bg-surface));
@@ -3361,13 +3366,20 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.c
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   padding: 0;
+  align-items: center;
+  justify-content: center;
   box-shadow: none;
 }
 body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-thumb img {
-  width: 100%;
-  height: 100%;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: center;
   border: 0;
   border-radius: 4px;
+  background: #ffffff;
   box-shadow: none;
 }
 body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .lib-card-top-body {
@@ -3409,7 +3421,7 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.c
   background: transparent;
   justify-content: flex-end;
 }
-body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-open-btn,
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-info-btn,
 body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-restore-btn {
   flex: 0 0 auto;
   height: 28px;
@@ -3420,7 +3432,7 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.c
   border: 1px solid var(--border-strong);
   font-weight: 600;
 }
-body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-open-btn:hover,
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-info-btn:hover,
 body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-restore-btn:hover {
   background: var(--ink-btn-bg, var(--text-primary));
   color: var(--ink-btn-fg, var(--bg-surface));
@@ -3440,7 +3452,7 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.c
 body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card:is(:focus-visible, .doc-card-active) .lib-card-thumb {
   border-color: color-mix(in srgb, var(--text-primary) 26%, var(--border-strong));
 }
-body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card.doc-card-active .doc-open-btn {
+body[data-ui-layout="arc"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card.doc-card-active .doc-info-btn {
   background: var(--ink-btn-bg, var(--text-primary));
   color: var(--ink-btn-fg, var(--bg-surface));
   border-color: transparent;
@@ -3949,7 +3961,7 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):no
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
-body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-open-btn {
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-info-btn {
   border-radius: 4px;
 }
 /* Classic Library Click, Focus & Active-Inspect Interaction — Archival Paper Wash & Crisp Hairline (Zero Outline Box) */
@@ -3964,7 +3976,7 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):no
 body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card:is(:focus-visible, .doc-card-active) .lib-card-thumb {
   background: color-mix(in srgb, var(--text-primary) 4%, var(--bg-elevated));
 }
-body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card.doc-card-active .doc-open-btn {
+body[data-ui-layout="classic"]:not(.minimal-ui) .library-grid:not(.list-view):not(.compact-view) .doc-card.doc-card-active .doc-info-btn {
   background: var(--bg-hover);
   border-color: color-mix(in srgb, var(--text-primary) 28%, var(--border-strong));
   color: var(--text-primary);

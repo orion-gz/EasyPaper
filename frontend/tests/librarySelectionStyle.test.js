@@ -39,3 +39,18 @@ test('minimal-ui.css suppresses outline on minimal card open container while kee
   assert.match(css, /\.doc-card\.minimal-doc-card :focus-visible:not\(\.minimal-card-open\)/)
   assert.match(css, /\.doc-card\.minimal-doc-card:is\(:focus,\s*:active,\s*:has\(\.minimal-card-open:focus\)\)/)
 })
+
+test('library cards open viewer on click and expose an Info button for the detail panel across all 3 designs', () => {
+  const js = readSrc('main.js')
+  const libCss = readSrc('styles/library-page.css')
+  const layoutsCss = readSrc('styles/workspace-layouts.css')
+  assert.match(js, /class="doc-info-btn"/)
+  assert.match(js, /container\.querySelector\('\.doc-info-btn'\)/)
+  assert.doesNotMatch(js, /class="doc-open-btn"/)
+  assert.match(libCss, /\.lib-card-thumb img\s*\{[^}]*object-fit:\s*contain;/)
+  assert.match(layoutsCss, /body\[data-ui-layout="dock"\]:not\(\.minimal-ui\) \.library-grid:not\(\.list-view\):not\(\.compact-view\) \.lib-card-thumb img\s*\{[^}]*object-fit:\s*contain;/)
+  assert.match(layoutsCss, /body\[data-ui-layout="arc"\]:not\(\.minimal-ui\) \.library-grid:not\(\.list-view\):not\(\.compact-view\) \.lib-card-thumb img\s*\{[^}]*object-fit:\s*contain;/)
+  assert.match(layoutsCss, /body\[data-ui-layout="dock"\]:not\(\.minimal-ui\) \.library-grid:not\(\.list-view\):not\(\.compact-view\) \.doc-info-btn/)
+  assert.match(layoutsCss, /body\[data-ui-layout="arc"\]:not\(\.minimal-ui\) \.library-grid:not\(\.list-view\):not\(\.compact-view\) \.doc-info-btn/)
+  assert.match(layoutsCss, /body\[data-ui-layout="classic"\]:not\(\.minimal-ui\) \.library-grid:not\(\.list-view\):not\(\.compact-view\) \.doc-info-btn/)
+})
