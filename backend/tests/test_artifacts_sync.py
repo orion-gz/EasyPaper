@@ -387,3 +387,135 @@ def test_malformed_artifacts_are_refused(dataset, tmp_path, bad):
     manifest['artifacts'] = bad
     with pytest.raises(transfer.InvalidArchive, match='artifacts'):
         sync.write_snapshot(manifest, [tmp_path / 'bob.zip'], tmp_path / 'bad.zip')
+
+
+def test_import_strips_deleted_doc_refs_and_never_persists_sentinel(dataset):
+    payload = {
+        'version': '1.0',
+        'surfaceId': 'surf_refs',
+        'rootId': 'root',
+        'components': [
+            {
+                'id': 'root',
+                'type': 'SandboxVisual',
+                'title': 'Multi Ref',
+                'doc_id': 'paper-a',
+                '_doc_id': 'missing-doc',
+                'left_doc_id': 'paper-a',
+                'right_doc_id': 'missing-doc',
+                'doc_ids': ['paper-a', 'missing-doc'],
+                'html': (
+                    '<button data-ep-doc="paper-a" data-ep-page="1">A</button>'
+                    '<button data-ep-doc="missing-doc" data-ep-page="2">M</button>'
+                    '<button data-ep-doc="${docId}">T</button>'
+                ),
+            }
+        ],
+        'dataModel': {},
+    }
+    with dataset['db'].get_db() as conn:
+        _insert_artifact(conn, 'art_refs', 'alice', title='Multi Ref', artifact_kind='sandbox_visual',
+                         payload=payload, doc_ids=['paper-a'])
+
+    result = transfer.import_archive('carol', backup(dataset))
+    new_doc = result['id_map']['paper-a']
+    restored = _user_artifacts(dataset['db'], 'carol')
+    assert len(restored) == 1
+    raw_payload = restored[0]['payload_json']
+    assert '__unowned_import_doc__' not in raw_payload
+    comp = json.loads(raw_payload)['components'][0]
+    assert comp['doc_id'] == new_doc
+    assert comp['left_doc_id'] == new_doc
+    assert '_doc_id' not in comp
+    assert 'right_doc_id' not in comp
+    assert comp['doc_ids'] == [new_doc]
+    assert f'data-ep-doc="{new_doc}"' in comp['html']
+    assert 'missing-doc' not in comp['html']
+    assert 'data-ep-doc="${docId}"' in comp['html']
+
+
+def test_merge_artifacts_doc_deletion_does_not_resurrect_deleted_artifact():
+    base_payload = {
+        'version': '1.0',
+        'surfaceId': 's1',
+        'rootId': 'root',
+        'components': [
+            {
+                'id': 'root',
+                'type': 'SandboxVisual',
+                'doc_id': 'doc_1',
+                'html': '<button data-ep-doc="doc_1" data-ep-page="1">Ref</button>',
+            }
+        ],
+        'dataModel': {},
+    }
+    stripped_payload = {
+        'version': '1.0',
+        'surfaceId': 's1',
+        'rootId': 'root',
+        'components': [
+            {
+                'id': 'root',
+                'type': 'SandboxVisual',
+                'html': '<button data-ep-page="1">Ref</button>',
+            }
+        ],
+        'dataModel': {},
+    }
+    base = {'items': [_artifact_row('art_1', payload_json=json.dumps(base_payload, sort_keys=True))],
+            'doc_links': [{'artifact_id': 'art_1', 'doc_id': 'doc_1'}]}
+    local_after_doc_delete = {
+        'items': [_artifact_row('art_1', payload_json=json.dumps(stripped_payload, sort_keys=True))],
+        'doc_links': [],
+    }
+    remote_deleted_artifact = {'items': [], 'doc_links': []}
+
+    assert sync.merge_artifacts(base, local_after_doc_delete, remote_deleted_artifact, set()) == {
+        'items': [],
+        'doc_links': [],
+    }
+
+    # A genuine concurrent edit (e.g., rename) alongside doc deletion still wins without sentinel or stale doc ref.
+    local_edited_and_doc_deleted = {
+        'items': [_artifact_row('art_1', title='Edited', updated_at='2026-12-30T02:00:00+00:00',
+                                payload_json=json.dumps(stripped_payload, sort_keys=True))],
+        'doc_links': [],
+    }
+    merged_edited = sync.merge_artifacts(base, local_edited_and_doc_deleted, remote_deleted_artifact, set())
+    assert [i['title'] for i in merged_edited['items']] == ['Edited']
+    assert '__unowned_import_doc__' not in merged_edited['items'][0]['payload_json']
+    assert 'doc_1' not in merged_edited['items'][0]['payload_json']
+
+
+def test_sync_doc_deletion_with_concurrent_artifact_deletion_keeps_artifact_deleted(vault):
+    vault.sync()
+    alice_doc = vault.paper('alice')
+    payload = {
+        'version': '1.0',
+        'surfaceId': 's_doc_del',
+        'rootId': 'root',
+        'components': [
+            {
+                'id': 'root',
+                'type': 'SandboxVisual',
+                'doc_id': alice_doc,
+                'html': f'<button data-ep-doc="{alice_doc}" data-ep-page="1">Jump</button>',
+            }
+        ],
+        'dataModel': {},
+    }
+    with vault.db.get_db() as conn:
+        _insert_artifact(conn, 'art_doc_del', 'alice', title='Doc Ref Visual',
+                         artifact_kind='sandbox_visual', payload=payload, doc_ids=[alice_doc])
+    vault.sync()
+    assert len(vault.artifacts('alice')) == len(vault.artifacts('bob')) == 1
+
+    # Alice deletes the referenced document without editing the artifact; Bob deletes the artifact.
+    vault.db.db_delete_document(alice_doc)
+    with vault.db.get_db() as conn:
+        conn.execute("DELETE FROM artifact_docs WHERE artifact_id IN (SELECT id FROM artifacts WHERE username='bob')")
+        conn.execute("DELETE FROM artifacts WHERE username='bob'")
+    vault.sync()
+    assert vault.artifacts('alice') == []
+    assert vault.artifacts('bob') == []
+

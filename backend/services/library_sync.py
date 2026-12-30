@@ -203,9 +203,38 @@ def _artifact_dedup_key(row, doc_ids):
     return (row.get('source_kind') or '', tuple(sorted(doc_ids)), payload_hash)
 
 
+def _normalize_artifact_for_compare(row, identity_docs):
+    """Strip refs to deleted documents and canonicalize JSON so doc-deletion cleanup is not treated as an edit."""
+    if row is None:
+        return None
+    normalized = dict(row)
+    payload_json = normalized.get('payload_json')
+    if isinstance(payload_json, str) and payload_json:
+        cleaned = transfer._remap_artifact_payload(payload_json, identity_docs)
+        try:
+            parsed = json.loads(cleaned)
+            if isinstance(parsed, dict):
+                cleaned = json.dumps(parsed, sort_keys=True, ensure_ascii=False)
+        except (TypeError, ValueError, RecursionError):
+            pass
+        normalized['payload_json'] = cleaned
+    return normalized
+
+
+def _strip_deleted_doc_refs(row, identity_docs):
+    payload_json = row.get('payload_json')
+    if not isinstance(payload_json, str) or not payload_json:
+        return row
+    cleaned = transfer._remap_artifact_payload(payload_json, identity_docs)
+    if cleaned == payload_json:
+        return row
+    return {**row, 'payload_json': cleaned}
+
+
 def merge_artifacts(base, local, remote, docs):
     """Three-way artifact merge: LWW on updated_at, edit-wins-over-delete, backfill dedup."""
     docs = set(docs)
+    identity_docs = {doc_id: doc_id for doc_id in docs}
     old_items, old_links = _index_artifacts(base, docs)
     mine_items, mine_links = _index_artifacts(local, docs)
     theirs_items, theirs_links = _index_artifacts(remote, docs)
@@ -232,7 +261,7 @@ def merge_artifacts(base, local, remote, docs):
             paired_local.add(local_id)
             paired_remote.add(remote_id)
             winner = _pick_lww_artifact(mine_items[local_id], theirs_items[remote_id])
-            merged_items.append(winner)
+            merged_items.append(_strip_deleted_doc_refs(winner, identity_docs))
             winner_links = mine_links[local_id] if winner['id'] == local_id else theirs_links[remote_id]
             for did in winner_links:
                 merged_links.add((winner['id'], did))
@@ -243,10 +272,13 @@ def merge_artifacts(base, local, remote, docs):
         before = old_items.get(aid)
         left = mine_items.get(aid)
         right = theirs_items.get(aid)
+        norm_before = _normalize_artifact_for_compare(before, identity_docs)
+        norm_left = _normalize_artifact_for_compare(left, identity_docs)
+        norm_right = _normalize_artifact_for_compare(right, identity_docs)
         if left is not None and right is not None:
-            if left == right or right == before:
+            if norm_left == norm_right or norm_right == norm_before:
                 winner = left
-            elif left == before:
+            elif norm_left == norm_before:
                 winner = right
             else:
                 winner = _pick_lww_artifact(left, right)
@@ -254,18 +286,18 @@ def merge_artifacts(base, local, remote, docs):
                      | (mine_links[aid] - old_links.get(aid, set()))
                      | (theirs_links[aid] - old_links.get(aid, set()))) & docs
         elif left is not None:
-            if before is not None and left == before:
-                continue  # Untouched locally, deleted remotely.
+            if before is not None and norm_left == norm_before:
+                continue  # Untouched locally (ignoring deleted-doc ref cleanup), deleted remotely.
             winner = left  # Newly added locally or edit-wins-over-delete.
             links = mine_links[aid] & docs
         elif right is not None:
-            if before is not None and right == before:
-                continue  # Deleted locally, untouched remotely.
+            if before is not None and norm_right == norm_before:
+                continue  # Deleted locally, untouched remotely (ignoring deleted-doc ref cleanup).
             winner = right  # Newly added remotely or edit-wins-over-delete.
             links = theirs_links[aid] & docs
         else:
             continue
-        merged_items.append(winner)
+        merged_items.append(_strip_deleted_doc_refs(winner, identity_docs))
         for did in links:
             merged_links.add((winner['id'], did))
 

@@ -328,23 +328,54 @@ def _remap_whiteboard_state(state_json, document_ids):
 
 
 _MAX_CHAT_UI_REMAP_DEPTH = 32
+_DOC_REF_KEYS = ('doc_id', '_doc_id', 'left_doc_id', 'right_doc_id')
+_DATA_EP_DOC_RE = re.compile(
+    r'\s*data-ep-doc\s*=\s*(?:"([A-Za-z0-9_-]+)"|\'([A-Za-z0-9_-]+)\'|([A-Za-z0-9_-]+))',
+    re.IGNORECASE,
+)
 
 
-def _remap_chat_ui_doc_refs(obj, live_document_ids, _depth=0):
+def _remap_data_ep_doc_attrs(text, live_document_ids):
+    """Remap or drop `data-ep-doc` attributes with SAFE_ID values inside HTML/JS strings."""
+    if 'data-ep-doc' not in text.lower():
+        return text
+
+    def replace(match):
+        raw_id = (match.group(1) if match.group(1) is not None
+                  else match.group(2) if match.group(2) is not None
+                  else match.group(3) or '').strip()
+        mapped = live_document_ids.get(raw_id)
+        if not mapped:
+            return ''
+        quote = '"' if match.group(1) is not None else "'" if match.group(2) is not None else '"'
+        leading = match.group(0)[:len(match.group(0)) - len(match.group(0).lstrip())]
+        return f'{leading}data-ep-doc={quote}{mapped}{quote}'
+
+    return _DATA_EP_DOC_RE.sub(replace, text)
+
+
+def _remap_chat_ui_doc_refs(obj, live_document_ids, _depth=0, *, drop_unknown=False):
     """Deep-remap known document reference keys inside a persisted A2UI surface."""
     if _depth > _MAX_CHAT_UI_REMAP_DEPTH:
         raise RecursionError("chat ui_payload exceeded max nesting depth")
     if isinstance(obj, list):
-        return [_remap_chat_ui_doc_refs(item, live_document_ids, _depth + 1) for item in obj]
+        return [_remap_chat_ui_doc_refs(item, live_document_ids, _depth + 1, drop_unknown=drop_unknown) for item in obj]
+    if isinstance(obj, str):
+        return _remap_data_ep_doc_attrs(obj, live_document_ids) if drop_unknown else obj
     if not isinstance(obj, dict):
         return obj
     out = {}
     for k, v in obj.items():
-        if k in ('doc_id', '_doc_id', 'left_doc_id', 'right_doc_id'):
+        if k in _DOC_REF_KEYS:
             if isinstance(v, str) and v.strip():
-                # Map live doc IDs; replace unknown/foreign IDs with an unowned sentinel
-                # so compile_and_validate_surface drops or clears stale links.
-                out[k] = live_document_ids.get(v.strip(), '__unowned_import_doc__')
+                mapped = live_document_ids.get(v.strip())
+                if mapped is not None:
+                    out[k] = mapped
+                elif not drop_unknown:
+                    # Map live doc IDs; replace unknown/foreign IDs with an unowned sentinel
+                    # so compile_and_validate_surface drops or clears stale links.
+                    out[k] = '__unowned_import_doc__'
+                # When drop_unknown=True, omit unknown/deleted doc ref keys instead of storing a sentinel.
             else:
                 out[k] = v
         elif k == 'doc_ids' and isinstance(v, list):
@@ -354,7 +385,7 @@ def _remap_chat_ui_doc_refs(obj, live_document_ids, _depth=0):
                 if isinstance(d, str) and d.strip() in live_document_ids
             ]
         else:
-            out[k] = _remap_chat_ui_doc_refs(v, live_document_ids, _depth + 1)
+            out[k] = _remap_chat_ui_doc_refs(v, live_document_ids, _depth + 1, drop_unknown=drop_unknown)
     return out
 
 
@@ -417,7 +448,7 @@ def _remap_paper2code_chat_code_ref(code_ref_json, concept_ids):
 
 
 def _remap_artifact_payload(payload_json, live_document_ids):
-    """Remap document IDs embedded inside an artifact's payload JSON without dropping minimal payloads."""
+    """Remap or drop document IDs embedded inside an artifact's payload JSON without inserting sentinels."""
     if not payload_json or not isinstance(payload_json, str):
         return payload_json
     try:
@@ -427,7 +458,7 @@ def _remap_artifact_payload(payload_json, live_document_ids):
     if not isinstance(parsed, dict):
         return payload_json
     try:
-        remapped = _remap_chat_ui_doc_refs(parsed, live_document_ids)
+        remapped = _remap_chat_ui_doc_refs(parsed, live_document_ids, drop_unknown=True)
     except RecursionError:
         return payload_json
     if remapped == parsed:
