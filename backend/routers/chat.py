@@ -68,6 +68,37 @@ from services.rate_limiter import enforce_rate_limit
 
 logger = logging.getLogger(__name__)
 
+
+def _persist_chat_ui_and_artifact(
+    username: str,
+    answer_message_id: int,
+    ui_surface: Dict[str, Any],
+    *,
+    source_kind: str,
+    conversation_id: Optional[str],
+    doc_ids: Sequence[str],
+    document_mode: str = "research",
+    fallback_title: str = "",
+) -> None:
+    """Archive a generated chat visual and persist `chats.ui_payload` with its `artifactId`."""
+    try:
+        from services.artifacts import archive_chat_artifact
+        artifact = archive_chat_artifact(
+            username,
+            ui_surface,
+            source_kind=source_kind,
+            conversation_id=conversation_id,
+            message_id=answer_message_id,
+            doc_ids=list(doc_ids),
+            document_mode=document_mode,
+            fallback_title=fallback_title,
+        )
+        if artifact and artifact.get("id"):
+            ui_surface["artifactId"] = artifact["id"]
+    except Exception:
+        logger.exception("Failed to archive chat artifact for message %s", answer_message_id)
+    db_save_chat_ui(answer_message_id, ui_surface)
+
 # 프론트가 이미지 인용 메시지에 붙이는 "[인용된 이미지 (Page N)|quoteId]" 마커에서
 # quoteId만 뽑아낸다 - main.js의 sendChatMessage()가 만드는 placeholder 형식과 맞춰야 한다.
 _QUOTE_IMAGE_MARKER_RE = re.compile(r'^\[인용된 이미지[^\]|]*\|([A-Za-z0-9_]+)\]')
@@ -1114,7 +1145,16 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     db_save_chat_evidence(answer_chat_id, session_id, cited_evidence, verification)
                     if ui_surface:
                         ui_surface["surfaceId"] = f"msg_{answer_chat_id}"
-                        db_save_chat_ui(answer_chat_id, ui_surface)
+                        _persist_chat_ui_and_artifact(
+                            current_user,
+                            answer_chat_id,
+                            ui_surface,
+                            source_kind="chat_document",
+                            conversation_id=conversation["id"] if conversation else legacy_conversation_id(session_id),
+                            doc_ids=[session_id],
+                            document_mode=document_mode,
+                            fallback_title=str((session.get("metadata") or {}).get("title") or session.get("filename") or ""),
+                        )
                 if question_chat_id is not None and document_mode == "research":
                     from services.knowledge_graph import sync_question_for_graph
                     asyncio.create_task(sync_question_for_graph(question_chat_id, session_id, latest_question))
@@ -1169,7 +1209,16 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                             )
                     if answer_chat_id is not None:
                         ui_surface["surfaceId"] = f"msg_{answer_chat_id}"
-                        db_save_chat_ui(answer_chat_id, ui_surface)
+                        _persist_chat_ui_and_artifact(
+                            current_user,
+                            answer_chat_id,
+                            ui_surface,
+                            source_kind="chat_document",
+                            conversation_id=conversation["id"] if conversation else legacy_conversation_id(session_id),
+                            doc_ids=[session_id],
+                            document_mode=document_mode,
+                            fallback_title=str((session.get("metadata") or {}).get("title") or session.get("filename") or ""),
+                        )
                     yield _sse("a2ui", ui_surface)
                 else:
                     yield _sse("a2ui_status", {"state": "idle"})
@@ -1724,7 +1773,16 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 answer_id = save_answer(assistant_content)
                 if answer_id is not None and ui_surface:
                     ui_surface["surfaceId"] = f"graph_{answer_id}"
-                    db_save_chat_ui(answer_id, ui_surface)
+                    _persist_chat_ui_and_artifact(
+                        current_user,
+                        answer_id,
+                        ui_surface,
+                        source_kind="chat_graph",
+                        conversation_id=conversation["id"],
+                        doc_ids=active_doc_ids,
+                        document_mode="research",
+                        fallback_title=str(conversation.get("title") or ""),
+                    )
             for name, payload in _memory_events(memory, answer_id):
                 yield _sse(name, payload)
 
@@ -1750,7 +1808,16 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                         )
                     if answer_id is not None:
                         ui_surface["surfaceId"] = f"graph_{answer_id}"
-                        db_save_chat_ui(answer_id, ui_surface)
+                        _persist_chat_ui_and_artifact(
+                            current_user,
+                            answer_id,
+                            ui_surface,
+                            source_kind="chat_graph",
+                            conversation_id=conversation["id"],
+                            doc_ids=active_doc_ids,
+                            document_mode="research",
+                            fallback_title=str(conversation.get("title") or ""),
+                        )
                 else:
                     a2ui_trigger = _resolve_a2ui_visual_intent_fallback(enabled_skills, latest_question)
             # Priority 2: ephemeral post-answer a2ui skill
@@ -1787,7 +1854,16 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                             yield _sse(name, payload)
                     if answer_id is not None:
                         ui_surface["surfaceId"] = f"graph_{answer_id}"
-                        db_save_chat_ui(answer_id, ui_surface)
+                        _persist_chat_ui_and_artifact(
+                            current_user,
+                            answer_id,
+                            ui_surface,
+                            source_kind="chat_graph",
+                            conversation_id=conversation["id"],
+                            doc_ids=active_doc_ids,
+                            document_mode="research",
+                            fallback_title=str(conversation.get("title") or ""),
+                        )
                     yield _sse("a2ui", ui_surface)
                 else:
                     yield _sse("a2ui_status", {"state": "idle"})
@@ -2002,7 +2078,16 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                 answer_chat_id = save_answer(assistant_content)
                 if answer_chat_id is not None and ui_surface:
                     ui_surface["surfaceId"] = f"cmp_{answer_chat_id}"
-                    db_save_chat_ui(answer_chat_id, ui_surface)
+                    _persist_chat_ui_and_artifact(
+                        current_user,
+                        answer_chat_id,
+                        ui_surface,
+                        source_kind="chat_compare",
+                        conversation_id=conversation["id"],
+                        doc_ids=read_ids,
+                        document_mode="research",
+                        fallback_title=str(conversation.get("title") or ""),
+                    )
                 if question_chat_id is not None:
                     from services.knowledge_graph import sync_question_for_graph
                     asyncio.create_task(
@@ -2039,7 +2124,16 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                             )
                     if answer_chat_id is not None:
                         ui_surface["surfaceId"] = f"cmp_{answer_chat_id}"
-                        db_save_chat_ui(answer_chat_id, ui_surface)
+                        _persist_chat_ui_and_artifact(
+                            current_user,
+                            answer_chat_id,
+                            ui_surface,
+                            source_kind="chat_compare",
+                            conversation_id=conversation["id"],
+                            doc_ids=read_ids,
+                            document_mode="research",
+                            fallback_title=str(conversation.get("title") or ""),
+                        )
                 else:
                     a2ui_trigger = _resolve_a2ui_visual_intent_fallback(enabled_skills, latest_question)
             # Priority 2: ephemeral post-answer a2ui skill
@@ -2081,7 +2175,16 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                             )
                     if answer_chat_id is not None:
                         ui_surface["surfaceId"] = f"cmp_{answer_chat_id}"
-                        db_save_chat_ui(answer_chat_id, ui_surface)
+                        _persist_chat_ui_and_artifact(
+                            current_user,
+                            answer_chat_id,
+                            ui_surface,
+                            source_kind="chat_compare",
+                            conversation_id=conversation["id"],
+                            doc_ids=read_ids,
+                            document_mode="research",
+                            fallback_title=str(conversation.get("title") or ""),
+                        )
                     yield _sse("a2ui", ui_surface)
                 else:
                     yield _sse("a2ui_status", {"state": "idle"})

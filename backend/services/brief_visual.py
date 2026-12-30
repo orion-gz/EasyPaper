@@ -196,6 +196,11 @@ def _save(doc: dict, target_lang: str, surface: dict) -> None:
         raise ValueError("the document changed while the picture was drawn")
     db_save_page_insight(doc["id"], 0, KIND, json.dumps(surface, ensure_ascii=False),
                          suffix=target_lang, content_revision=revision)
+    try:
+        from services.artifacts import archive_brief_artifact
+        archive_brief_artifact(current["username"], current, target_lang, surface)
+    except Exception:
+        logger.exception("The Brief visual artifact of %s could not be archived", doc["id"])
 
 
 async def _generate(doc: dict, target_lang: str) -> None:
@@ -229,6 +234,29 @@ def _key(doc: dict, target_lang: str) -> tuple:
     return doc["id"], doc.get("content_revision", 1), target_lang
 
 
+def _find_brief_artifact_id(doc: dict, visual: dict | None) -> str | None:
+    if not visual or not doc.get("username"):
+        return None
+    try:
+        from services.artifacts import extract_artifact_meta
+        from services.db import get_db
+        _, _, _, payload_hash = extract_artifact_meta(visual)
+        with get_db() as conn:
+            row = conn.execute(
+                """SELECT a.id FROM artifacts a
+                   JOIN artifact_docs ad ON ad.artifact_id = a.id
+                   WHERE a.username = ? AND a.source_kind = 'brief'
+                     AND ad.doc_id = ? AND a.payload_hash = ?
+                   ORDER BY a.created_at DESC, a.rowid DESC
+                   LIMIT 1""",
+                (doc["username"], doc["id"], payload_hash),
+            ).fetchone()
+        return row["id"] if row else None
+    except Exception:
+        logger.exception("Failed to look up Brief artifact for %s", doc.get("id"))
+        return None
+
+
 def get_state(doc: dict, target_lang: str) -> dict:
     """What the Brief shows now. Never starts a run."""
     from services.processing_policy import has_local_only
@@ -237,7 +265,11 @@ def get_state(doc: dict, target_lang: str) -> dict:
         return {"status": "unavailable", "visual": None}
     visual, key = _load(doc, target_lang), _key(doc, target_lang)
     status = ("pending" if key in _running else "failed" if key in _failed else "ready" if visual else "none")
-    return {"status": status, "visual": visual}
+    state = {"status": status, "visual": visual}
+    artifact_id = _find_brief_artifact_id(doc, visual)
+    if artifact_id:
+        state["artifact_id"] = artifact_id
+    return state
 
 
 def start(doc: dict, target_lang: str, force: bool = False) -> dict:
