@@ -823,6 +823,9 @@ body.toolbar-hidden .panels {
 
 /* ── 단일 뷰어 스크롤 컨테이너 ── */
 .viewer-scroll-container {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
   flex: 1;
   overflow-y: auto;
   overflow-x: auto;
