@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
   createArtifactAPI,
@@ -11,11 +14,15 @@ import {
 } from '../src/api.js'
 import {
   artifactSourceToChatKind,
+  canExportArtifactPng,
   filterArtifacts,
   groupArtifactsByPaper,
   resolveArtifactAgentTarget,
   sortArtifactsPinnedFirst,
 } from '../src/artifactsModel.js'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const readFrontend = (relPath) => readFileSync(resolve(__dirname, '..', relPath), 'utf8')
 
 function withFetch(handler, run) {
   const original = globalThis.fetch
@@ -327,4 +334,38 @@ test('resolveArtifactAgentTarget prefers live source conversation, then live lin
     ),
     null,
   )
+})
+
+test('canExportArtifactPng blocks sandbox_visual when local_only or disableSandboxChatVisuals is set, while allowing declarative a2ui', () => {
+  assert.equal(canExportArtifactPng(null), false)
+  assert.equal(canExportArtifactPng({ artifact_kind: 'sandbox_visual', local_only: false }, { disableSandboxChatVisuals: false }), true)
+  assert.equal(canExportArtifactPng({ artifact_kind: 'sandbox_visual', local_only: true }, { disableSandboxChatVisuals: false }), false)
+  assert.equal(canExportArtifactPng({ artifact_kind: 'sandbox_visual', local_only: false }, { disableSandboxChatVisuals: true }), false)
+  assert.equal(canExportArtifactPng({ artifact_kind: 'sandbox_visual', local_only: true }, { disableSandboxChatVisuals: true }), false)
+  assert.equal(canExportArtifactPng({ artifact_kind: 'a2ui', local_only: true }, { disableSandboxChatVisuals: true }), true)
+  assert.equal(canExportArtifactPng({ artifact_kind: 'a2ui', local_only: false }, { disableSandboxChatVisuals: false }), true)
+})
+
+test('aiPanel open({ promptOverride, send: true }) preserves unsent draft and forwards uiAction without slash-skill parsing', () => {
+  const aiPanelSrc = readFrontend('src/aiPanel/aiPanel.js')
+  assert.match(aiPanelSrc, /const promptOverride = opts\.promptOverride \?\? null/)
+  assert.match(aiPanelSrc, /if \(promptOverride == null && opts\.question != null\) \{ input\.value = opts\.question; autosize\(\) \}/)
+  assert.match(aiPanelSrc, /if \(opts\.send\) await send\(\{ promptOverride, uiAction: opts\.uiAction \|\| null \}\)/)
+  assert.match(aiPanelSrc, /if \(promptOverride == null\) \{\s*input\.value = ''\s*autosize\(\)\s*activeSkills\.clear\(\)\s*renderChips\(\)\s*\}/)
+  assert.match(aiPanelSrc, /newConversation\(target, \{ preserveDraft = false \} = \{\}\)/)
+  assert.match(aiPanelSrc, /if \(!preserveDraft\) \{\s*input\.value = ''\s*autosize\(\)\s*\}/)
+})
+
+test('aiChatsPage guards stale artifact list/search races, preserves draft on agent handoff, and gates sandbox_visual PNG export', () => {
+  const src = readFrontend('src/pages/aiChatsPage.js')
+  assert.match(src, /let artifactListGeneration = 0/)
+  assert.match(src, /let artifactSearchGeneration = 0/)
+  assert.match(src, /const modeSnapshot = page\.mode/)
+  assert.match(src, /listGen !== artifactListGeneration \|\| page\.mode !== modeSnapshot/)
+  assert.match(src, /searchGen !== artifactSearchGeneration \|\| page\.mode !== modeSnapshot/)
+  assert.match(src, /promptOverride: built\.promptText/)
+  assert.match(src, /inlinePanel\.newConversation\(target, \{ preserveDraft: true \}\)/)
+  assert.match(src, /canExportPngForArtifact\(artifact\)/)
+  assert.match(src, /canExportPngForArtifact\(detail\)/)
+  assert.match(src, /pngDisabled: !canExportPngForArtifact\(item\.artifact\)/)
 })

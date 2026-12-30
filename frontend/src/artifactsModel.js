@@ -97,3 +97,14 @@ export function resolveArtifactAgentTarget(artifact, { papers = {} } = {}) {
   }
   return null
 }
+
+/**
+ * Determine whether PNG export may run for an artifact without executing disallowed sandbox JS offscreen.
+ */
+export function canExportArtifactPng(artifact, { disableSandboxChatVisuals = false } = {}) {
+  if (!artifact) return false
+  if (artifact.artifact_kind === 'sandbox_visual') {
+    return !disableSandboxChatVisuals && !artifact.local_only
+  }
+  return true
+}

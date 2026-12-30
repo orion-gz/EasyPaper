@@ -1178,9 +1178,9 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       }
     }
     state.clearQuote()
-    input.value = ''
-    autosize()
     if (promptOverride == null) {
+      input.value = ''
+      autosize()
       activeSkills.clear()
       renderChips()
     }
@@ -1439,21 +1439,24 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         else state.clearExcluded()
         if (opts.quote === null) state.clearQuote()
       }
+      const promptOverride = opts.promptOverride ?? null
       focusMessageId = opts.messageId ?? null
       setOpen(true)
-      if (opts.question != null) { input.value = opts.question; autosize() }
+      if (promptOverride == null && opts.question != null) { input.value = opts.question; autosize() }
       if (!opts.messageId) input.focus({ preventScroll: true })
-      if (opts.send) await send({ uiAction: opts.uiAction || null })
+      if (opts.send) await send({ promptOverride, uiAction: opts.uiAction || null })
     },
     /** Start an empty conversation on `target` (default: the shown one) and clear the draft. */
-    newConversation(target) {
+    newConversation(target, { preserveDraft = false } = {}) {
       if (target && keyOf(target) !== keyOf(state.get().target)) state.focus(target)
       activeSkills.clear()
       state.startNew()
       checked.add(state.current())
       state.clearQuote()
-      input.value = ''
-      autosize()
+      if (!preserveDraft) {
+        input.value = ''
+        autosize()
+      }
       setOpen(true)
       input.focus({ preventScroll: true })
     },
