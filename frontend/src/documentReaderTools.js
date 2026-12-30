@@ -122,18 +122,29 @@ export function installReaderTools(adapter, { scroll, toolbar, floating, changed
   search.id = 'document-search'
   search.className = 'document-search'
   search.hidden = true
+  const searchField = document.createElement('div')
+  searchField.className = 'document-search-field'
+  const searchIcon = document.createElement('span')
+  searchIcon.className = 'document-search-icon'
+  searchIcon.setAttribute('aria-hidden', 'true')
+  searchIcon.innerHTML = icon('search', 14)
   const input = document.createElement('input')
   input.type = 'search'
+  input.placeholder = t('navigation:tabs.find')
   input.setAttribute('aria-label', t('navigation:tabs.find'))
   input.dataset.i18nAriaLabel = 'navigation:tabs.find'
+  input.dataset.i18nPlaceholder = 'navigation:tabs.find'
   const count = document.createElement('output')
   count.setAttribute('aria-live', 'polite')
+  searchField.append(searchIcon, input, count)
+  const actions = document.createElement('div')
+  actions.className = 'document-search-actions'
   const snippet = document.createElement('div')
   snippet.className = 'document-search-snippet'
-  search.append(input, count)
-  button('document-search-previous', t('navigation:tabs.previousMatch'), '↑', search, () => move(-1)).dataset.i18nAriaLabel = 'navigation:tabs.previousMatch'
-  button('document-search-next', t('navigation:tabs.nextMatch'), '↓', search, () => move(1)).dataset.i18nAriaLabel = 'navigation:tabs.nextMatch'
-  button('document-search-close', t('navigation:tabs.closeSearch'), '×', search, () => toggle(false)).dataset.i18nAriaLabel = 'navigation:tabs.closeSearch'
+  search.append(searchField, actions)
+  button('document-search-previous', t('navigation:tabs.previousMatch'), icon('chevronUp', 15), actions, () => move(-1)).dataset.i18nAriaLabel = 'navigation:tabs.previousMatch'
+  button('document-search-next', t('navigation:tabs.nextMatch'), icon('chevronDown', 15), actions, () => move(1)).dataset.i18nAriaLabel = 'navigation:tabs.nextMatch'
+  button('document-search-close', t('navigation:tabs.closeSearch'), icon('x', 15), actions, () => toggle(false)).dataset.i18nAriaLabel = 'navigation:tabs.closeSearch'
   search.append(snippet)
   document.getElementById('viewer-screen').append(search)
   const findButton = button('document-find', t('navigation:tabs.find'), icon('search', 16), toolbar, () => toggle(search.hidden))

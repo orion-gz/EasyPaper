@@ -55,15 +55,16 @@ body.light-theme .library-search-icon {
   height: var(--field-h);
   padding: 0 40px 0 36px;
   background: var(--field-bg);
-  border: 1px solid var(--field-border);
+  border: 0;
   border-radius: var(--field-radius);
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: var(--field-font);
   line-height: 1.45;
   outline: none;
+  box-shadow: none;
   box-sizing: border-box;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 .library-search-input::placeholder {
   color: var(--text-tertiary);
@@ -73,8 +74,10 @@ body.light-theme .library-search-input::placeholder {
   color: var(--text-secondary);
 }
 .library-search-input:focus {
-  border-color: var(--control-accent);
-  box-shadow: var(--field-focus-ring);
+  background: var(--field-bg-focus);
+  border: 0;
+  outline: none;
+  box-shadow: none;
 }
 .library-search-clear-btn {
   position: absolute;

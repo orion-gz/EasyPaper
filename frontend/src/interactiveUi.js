@@ -665,3 +665,58 @@ export function installProximitySpotlight(doc = globalThis.document) {
     }
   }, { passive: true })
 }
+
+export function syncRangeInputProgress(input) {
+  if (!input || input.type !== 'range' || !input.style) return
+  const min = Number.isFinite(Number(input.min)) && input.min !== '' ? Number(input.min) : 0
+  const max = Number.isFinite(Number(input.max)) && input.max !== '' ? Number(input.max) : 100
+  const rawVal = Number(input.value)
+  const val = Number.isFinite(rawVal) ? rawVal : min
+  const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0
+  input.style.setProperty('--range-pct', `${pct}%`)
+}
+
+const rangeSyncDocs = new WeakSet()
+export function installRangeProgressSync(doc = globalThis.document) {
+  if (!doc || rangeSyncDocs.has(doc)) return
+  rangeSyncDocs.add(doc)
+
+  const syncAllIn = root => {
+    if (!root) return
+    if (root.matches?.('input[type="range"]')) syncRangeInputProgress(root)
+    root.querySelectorAll?.('input[type="range"]').forEach(syncRangeInputProgress)
+  }
+
+  syncAllIn(doc)
+
+  const onRangeEvent = event => {
+    const target = event.target
+    if (target?.tagName === 'INPUT' && target.type === 'range') {
+      syncRangeInputProgress(target)
+    }
+  }
+  doc.addEventListener('input', onRangeEvent, { capture: true, passive: true })
+  doc.addEventListener('change', onRangeEvent, { capture: true, passive: true })
+
+  if (typeof MutationObserver === 'function' && doc.body) {
+    const observer = new MutationObserver(mutations => {
+      for (const mutation of mutations) {
+        if (mutation.type === 'attributes') {
+          if (mutation.target?.tagName === 'INPUT' && mutation.target.type === 'range') {
+            syncRangeInputProgress(mutation.target)
+          }
+          continue
+        }
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType === 1) syncAllIn(node)
+        }
+      }
+    })
+    observer.observe(doc.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['value', 'min', 'max'],
+    })
+  }
+}

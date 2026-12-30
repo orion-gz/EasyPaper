@@ -60,15 +60,17 @@
   width: 100%;
   min-height: var(--field-h);
   padding: 8px 12px;
-  border: 1px solid var(--field-border);
+  border: 0;
   border-radius: var(--field-radius);
   background: var(--field-bg);
   color: var(--text-primary);
   font: 13px/1.6 var(--font-body);
+  outline: none;
+  box-shadow: none;
 }
 textarea.wr-input { padding-block: 12px; font: 15px/1.6 var(--font-reading); resize: vertical; }
 .wr-input::placeholder { color: var(--text-tertiary); }
-.wr-input:focus { outline: none; border-color: var(--control-accent); box-shadow: var(--field-focus-ring); }
+.wr-input:focus { background: var(--field-bg-focus); outline: none; border: 0; box-shadow: none; }
 
 /* What the tool is doing stands next to the button that started it. */
 .wr-submit { display: flex; align-items: flex-start; gap: 16px; }

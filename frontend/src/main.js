@@ -69,11 +69,12 @@ import { getWhiteboardAPI } from './whiteboard/whiteboardApi.js'
 import { initializeDesktopWindow } from './desktopWindow.js'
 import { initUiStyleSync } from './themes/uiStyleEngine.js'
 import { initUiLayoutSync, loadUiLayout, saveUiLayout, UI_LAYOUT_STORAGE_KEY } from './themes/workspaceLayoutEngine.js'
-import { installProximitySpotlight, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild, prefersReducedMotion, pulseIconPop } from './interactiveUi.js'
+import { installProximitySpotlight, installRangeProgressSync, syncRangeInputProgress, bindSlidingIndicator, enableAutoAnimate, withoutAutoAnimate, flipKeyedRebuild, prefersReducedMotion, pulseIconPop } from './interactiveUi.js'
 
 initUiStyleSync(document)
 initUiLayoutSync(document)
 installProximitySpotlight(document)
+installRangeProgressSync(document)
 import { isDocumentRuntime, installDocumentRuntime, notifyWorkspace, syncParentAppearance } from './documentWorkspaceRuntime.js'
 import { suspendPDFRendering, resumePDFRendering, renderPDFThumbnail, getPDFPageText, getPDFPageWidth, isActivelyScrolling, waitForScrollSettled } from './pdfViewer.js'
 import { translationFeedback } from './translationFeedback.js'
@@ -5411,13 +5412,28 @@ class ProviderModelPicker {
     this._effort = document.createElement('details')
     this._effort.className = 'picker-effort'
     this._effortSummary = document.createElement('summary')
+    this._effortSummary.innerHTML = `<span class="picker-effort-chevron" aria-hidden="true">${icon('chevronRight', 13)}</span><span class="picker-effort-title"></span><span class="picker-effort-value"></span>`
+    this._effortTitleEl = this._effortSummary.querySelector('.picker-effort-title')
+    this._effortValueEl = this._effortSummary.querySelector('.picker-effort-value')
+    this._effortBody = document.createElement('div')
+    this._effortBody.className = 'picker-effort-body'
+    this._effortTrackWrap = document.createElement('div')
+    this._effortTrackWrap.className = 'picker-effort-slider-wrap'
+    this._effortVisual = document.createElement('div')
+    this._effortVisual.className = 'picker-effort-visual'
+    this._effortVisual.setAttribute('aria-hidden', 'true')
+    this._effortVisual.innerHTML = `<div class="picker-effort-track"><div class="picker-effort-fill"></div></div><div class="picker-effort-ticks"></div><div class="picker-effort-thumb"></div>`
+    this._effortTicksEl = this._effortVisual.querySelector('.picker-effort-ticks')
+    this._effortThumbEl = this._effortVisual.querySelector('.picker-effort-thumb')
     this._slider = document.createElement('input')
     this._slider.type = 'range'
     this._slider.min = '0'
-    this._effort.append(this._effortSummary, this._slider)
+    this._effortTrackWrap.append(this._effortVisual, this._slider)
+    this._effortBody.append(this._effortTrackWrap)
+    this._effort.append(this._effortSummary, this._effortBody)
     c.append(this._effort)
     this._effortSummary.addEventListener('click', () => c.classList.remove('open'))
-    this._slider.addEventListener('input', () => this._updateEffortCaption())
+    this._slider.addEventListener('input', () => this._updateEffortCaption(true))
     this._slider.addEventListener('change', () => {
       if (this._effortMode === 'api') {
         this._effortValue = this._apiTiers[this._slider.valueAsNumber] || null
@@ -5719,7 +5735,48 @@ class ProviderModelPicker {
     return null
   }
 
-  _updateEffortCaption() {
+  _syncEffortVisual(animateStep = false) {
+    if (!this._effortTrackWrap || !this._slider) return
+    const max = Math.max(0, Number(this._slider.max || 0))
+    const val = Math.max(0, Math.min(max, Number(this._slider.value || 0)))
+    const ratio = max > 0 ? val / max : 0
+    const pct = `${ratio * 100}%`
+    this._effortTrackWrap.style.setProperty('--effort-ratio', String(ratio))
+    this._effortTrackWrap.style.setProperty('--range-pct', pct)
+    if (this._effortTicksEl) {
+      const count = max + 1
+      if (this._effortTicksEl.childElementCount !== count) {
+        this._effortTicksEl.replaceChildren()
+        for (let i = 0; i < count; i++) {
+          const tick = document.createElement('span')
+          tick.className = 'picker-effort-tick'
+          this._effortTicksEl.append(tick)
+        }
+      }
+      ;[...this._effortTicksEl.children].forEach((tick, i) => {
+        tick.classList.toggle('is-passed', i <= val)
+        tick.classList.toggle('is-current', i === val)
+      })
+    }
+    if (animateStep && !prefersReducedMotion()) {
+      if (this._effortThumbEl?.animate) {
+        this._effortThumbEl.classList.remove('is-snapped')
+        void this._effortThumbEl.offsetWidth
+        this._effortThumbEl.classList.add('is-snapped')
+      }
+      if (this._effortValueEl?.animate) {
+        this._effortValueEl.animate(
+          [
+            { opacity: 0.45, transform: 'translateY(3px) scale(0.94)' },
+            { opacity: 1, transform: 'translateY(0) scale(1)' },
+          ],
+          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        )
+      }
+    }
+  }
+
+  _updateEffortCaption(animateStep = false) {
     const rawTitle = t('settings:reasoningEffort')
     if (rawTitle === 'reasoningEffort' && !this._settingsNsRequested) {
       this._settingsNsRequested = true
@@ -5729,9 +5786,18 @@ class ProviderModelPicker {
     const level = this._effortMode === 'api'
       ? formatEffortTierLabel(this._apiTiers[this._slider.valueAsNumber])
       : this._variants[this._slider.valueAsNumber]?.label.split(' · ').pop() || ''
-    this._effortSummary.textContent = [title, level].filter(Boolean).join(' · ')
+    const prevLevel = this._effortValueEl?.textContent
+    if (this._effortTitleEl && this._effortValueEl) {
+      this._effortTitleEl.textContent = title
+      this._effortValueEl.textContent = level
+      this._effortValueEl.hidden = !level
+    } else {
+      this._effortSummary.textContent = [title, level].filter(Boolean).join(' · ')
+    }
     this._slider.setAttribute('aria-label', title)
     this._slider.setAttribute('aria-valuetext', level)
+    syncRangeInputProgress(this._slider)
+    this._syncEffortVisual(animateStep && prevLevel !== level)
   }
 
   _updateBtn() {
@@ -7083,6 +7149,7 @@ function syncFocusSettingsControls() {
   focusModeControls?.classList.toggle('hidden', !enabled)
   focusModeControls?.setAttribute('aria-hidden', String(!enabled))
   for (const control of [settingFocusBlur, settingFocusDim, settingFocusScale, settingFocusHideOverlays]) control.disabled = !enabled
+  for (const slider of [settingFocusBlur, settingFocusDim, settingFocusScale]) syncRangeInputProgress(slider)
   settingFocusBlurValue.value = `${settingFocusBlur.value}px`
   settingFocusDimValue.value = `${settingFocusDim.value}%`
   settingFocusScaleValue.value = `${settingFocusScale.value}%`
