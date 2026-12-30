@@ -488,4 +488,80 @@ test('SandboxVisual expand button opens a viewport lightbox modal on document.bo
   }
 })
 
+test('SandboxVisual renders viewport expand button even with maxHeight (Brief mode) and tracks active focus inside modal', () => {
+  const { doc, win } = createMiniDom()
+  // Add minimal contains() support on FakeElement prototype for activeElement focus checks
+  const proto = Object.getPrototypeOf(doc.body)
+  if (typeof proto.contains !== 'function') {
+    proto.contains = function (target) {
+      let cur = target
+      while (cur) {
+        if (cur === this) return true
+        cur = cur.parentNode
+      }
+      return false
+    }
+  }
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = undefined
+
+  try {
+    const wrap = createSandboxVisualElement(
+      {
+        id: 'brief_vis_1',
+        type: 'SandboxVisual',
+        title: 'Brief Thesis Visual',
+        height: 420,
+        html: '<div class="ep-card"><p>Brief visual content</p></div>',
+        css: '',
+        js: 'console.log("brief")',
+      },
+      {
+        maxHeight: 2400,
+        bridgeContext: { allowedDocIds: new Set(['doc1']), totalPagesByDoc: { doc1: 10 }, defaultDocId: 'doc1' },
+        t: (k) => ({
+          'chat:a2ui.sandboxReset': '초기화',
+          'chat:a2ui.sandboxExpand': '크게 보기',
+          'chat:a2ui.sandboxCollapse': '작게 보기',
+        }[k] || k),
+      },
+    )
+    doc.body.appendChild(wrap)
+
+    const expandBtn = wrap.querySelector('.a2ui-sandbox-btn[aria-expanded]')
+    assert.ok(expandBtn, 'Expected Expand button even when maxHeight is set for Brief')
+    assert.equal(expandBtn.textContent, '크게 보기')
+
+    // Unfocused / external activeElement returns false
+    doc.activeElement = doc.body
+    assert.equal(typeof wrap._a2uiContainsActiveElement, 'function')
+    assert.equal(wrap._a2uiContainsActiveElement(), false)
+
+    // Focus inside inline iframe returns true
+    const inlineIframe = wrap.querySelector('iframe.a2ui-sandbox-frame')
+    doc.activeElement = inlineIframe
+    assert.equal(wrap._a2uiContainsActiveElement(), true)
+
+    // Focus inside expanded lightbox iframe also returns true
+    expandBtn.click()
+    const overlay = doc.querySelector('.a2ui-expand-overlay')
+    assert.ok(overlay)
+    const modalIframe = overlay.querySelector('iframe.a2ui-sandbox-frame--expanded')
+    doc.activeElement = modalIframe
+    assert.equal(wrap._a2uiContainsActiveElement(), true)
+
+    wrap._a2uiCleanup()
+    doc.activeElement = modalIframe
+    assert.equal(wrap._a2uiContainsActiveElement(), false)
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+  }
+})
+
 

@@ -191,7 +191,38 @@ test('the controls of a picture are translated in Notes even when the chat texts
     await route.continue()
   })
   await openNotes(page)
-  await expect(page.locator('.notes-tab-content .a2ui-sandbox-controls')).toHaveText('초기화')
+  const controls = page.locator('.notes-tab-content .a2ui-sandbox-controls')
+  await expect(controls).toContainText('초기화')
+  await expect(controls).toContainText('크게 보기')
+})
+
+test('Brief visual expand button opens viewport lightbox above briefing modal and supports page jumps', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await setUp(page)
+  const reader = await openToolbarBrief(page)
+
+  const expandBtn = reader.locator('.brief-visual .a2ui-sandbox-btn[aria-expanded]')
+  await expect(expandBtn).toHaveText('크게 보기')
+  await expandBtn.click()
+
+  const overlay = reader.locator('.a2ui-expand-overlay')
+  await expect(overlay).toBeVisible()
+  const dialogBox = await overlay.locator('.a2ui-expand-dialog').boundingBox()
+  expect(dialogBox.width).toBeGreaterThanOrEqual(800)
+
+  // Escape closes only the expand lightbox and leaves the Brief modal open underneath
+  await page.keyboard.press('Escape')
+  await expect(overlay).toHaveCount(0)
+  await expect(reader.locator('#primer-modal')).toBeVisible()
+
+  // Re-open lightbox and click p. 2 inside expanded iframe -> closes both modals and jumps to page 2
+  await expandBtn.click()
+  await expect(overlay).toBeVisible()
+  const modalFrame = overlay.locator('iframe.a2ui-sandbox-frame--expanded').contentFrame()
+  await modalFrame.getByRole('button', { name: 'p. 2' }).click()
+  await expect(overlay).toHaveCount(0)
+  await expect(reader.locator('#primer-modal')).toBeHidden()
+  await expect(reader.locator('#page-input')).toHaveValue('2')
 })
 
 test('a picture that arrives late never shows up under another paper', async ({ page }) => {

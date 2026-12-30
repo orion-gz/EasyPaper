@@ -768,7 +768,7 @@ function mountSandboxFrameController(iframe, component, {
   return { reset: mountSrcdoc, cleanup }
 }
 
-// With `maxHeight` the frame shows its whole content up to that height, so it needs no expand button.
+// `maxHeight` lets inline frames (e.g. Brief) grow without vertical clipping, while Expand still opens a full-viewport lightbox.
 export function createSandboxVisualElement(component, { onAction, bridgeContext = {}, maxHeight, t: rawT } = {}) {
   const t = typeof rawT === 'function' ? rawT : (_k, fallback) => fallback || ''
   const wrap = document.createElement('section')
@@ -810,7 +810,7 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
   expandBtn.className = 'a2ui-sandbox-btn'
   expandBtn.setAttribute('aria-expanded', 'false')
   expandBtn.textContent = t('chat:a2ui.sandboxExpand') || 'Expand'
-  if (!maxHeight) controls.append(expandBtn)
+  controls.append(expandBtn)
 
   header.append(titleGroup, controls)
   wrap.appendChild(header)
@@ -993,6 +993,11 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
     inlineController.cleanup()
   }
 
+  wrap._a2uiContainsActiveElement = () => {
+    const active = document.activeElement
+    if (!active) return false
+    return wrap.contains(active) || Boolean(activeModal?.overlay?.contains(active))
+  }
   wrap._a2uiCleanup = cleanup
   return wrap
 }
