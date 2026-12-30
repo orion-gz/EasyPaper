@@ -152,6 +152,8 @@ def test_render_a2ui_skill_prompt_and_compile_reasons():
     assert "data-ep-page" in eph_html
     assert "window.easypaper.jumpPage" in eph_html
     assert "window.easypaper.viz.create3DStage" in eph_html
+    assert "kernelScan" in eph_html
+    assert "weightLinks" in eph_html
     assert "animateSvgFlow" in eph_html
     assert 'doc_id="doc1"' in eph_html
     assert "Korean (ko)" in eph_html

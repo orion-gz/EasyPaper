@@ -153,9 +153,12 @@ test('SandboxVisual built-in window.easypaper.viz 3D tensor stage and SVG flow h
           stage.begin();
           stage.box({ id: 'in', x: -150, y: 0, z: 0, w: 42, h: 64, d: 14, slices: 1, color: 'muted', label: 'Input', sublabel: '(1,64,128)' });
           stage.box({ id: 'c1', x: -30, y: 0, z: 0, w: 42, h: 64, d: 16 + f1 * 6, slices: Math.min(6, f1), color: 'accent', label: 'Temporal Conv', sublabel: '(' + f1 + ',64,128)', active: true });
-          stage.box({ id: 'c2', x: 105, y: 0, z: 0, w: 28, h: 36, d: 20 + f1 * 6, slices: Math.min(6, f1), color: 'info', label: 'Depthwise', sublabel: '(' + (f1 * 2) + ',1,32)' });
+          stage.box({ id: 'c2', x: 105, y: 0, z: 0, w: 28, h: 36, d: 20 + f1 * 6, fillRatio: 0.72, color: 'info', label: 'Depthwise', sublabel: '(' + (f1 * 2) + ',1,32)' });
+          stage.sphere({ id: 'out', x: 190, y: 0, z: 0, r: 16, color: 'success', label: 'Softmax' });
           stage.edge({ from: 'in', to: 'c1', color: 'accent', label: '1×64', active: true });
-          stage.edge({ from: 'c1', to: 'c2', color: 'info', label: 'C×1' });
+          stage.kernelScan({ from: 'in', to: 'c1', u: 0.45, v: 0.55, kw: 0.36, kh: 0.36, color: 'warning', label: 'Σ w·x = +1.18' });
+          stage.weightLinks({ from: 'c1', to: 'c2', weights: [0.82, -0.45, 0.64], showValues: true });
+          stage.edge({ from: 'c2', to: 'out', color: 'success', label: 'Dense' });
           stage.render(t);
         });
         window.easypaper.viz.animateSvgFlow(document.getElementById('flow-svg'), { speed: 0.4 });

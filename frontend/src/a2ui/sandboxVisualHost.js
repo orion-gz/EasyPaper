@@ -624,8 +624,11 @@ ${safeCss}
       var width = 360;
       var height = 260;
       var boxes = [];
+      var spheres = [];
       var boxById = {};
       var edges = [];
+      var kernelScans = [];
+      var weightLinkGroups = [];
       var hitRegions = [];
       var hoveredId = null;
       var dragging = false;
@@ -673,19 +676,36 @@ ${safeCss}
 
       function begin() {
         boxes = [];
+        spheres = [];
         boxById = {};
         edges = [];
+        kernelScans = [];
+        weightLinkGroups = [];
         hitRegions = [];
       }
 
       function box(spec) {
         if (!spec) return;
         var item = Object.assign({
+          _shape: 'box',
           x: 0, y: 0, z: 0, w: 46, h: 46, d: 28,
           color: 'accent', label: '', sublabel: '', badge: '',
-          slices: 1, active: false, dimmed: false, opacity: 0.92
+          slices: 1, fillRatio: null, active: false, dimmed: false, opacity: 0.92
         }, spec);
         boxes.push(item);
+        if (item.id !== undefined && item.id !== null) boxById[String(item.id)] = item;
+      }
+
+      function sphere(spec) {
+        if (!spec) return;
+        var r = typeof spec.r === 'number' ? spec.r : 22;
+        var item = Object.assign({
+          _shape: 'sphere',
+          x: 0, y: 0, z: 0, r: r, w: r * 2, h: r * 2, d: r * 2,
+          color: 'info', label: '', sublabel: '', badge: '',
+          active: false, dimmed: false, opacity: 0.95
+        }, spec);
+        spheres.push(item);
         if (item.id !== undefined && item.id !== null) boxById[String(item.id)] = item;
       }
 
@@ -694,6 +714,23 @@ ${safeCss}
         edges.push(Object.assign({
           color: 'accent', dashed: false, label: '', active: false,
           dimmed: false, pulse: true, curve: 0
+        }, spec));
+      }
+
+      function kernelScan(spec) {
+        if (!spec || !spec.from || !spec.to) return;
+        kernelScans.push(Object.assign({
+          u: 0.5, v: 0.5, kw: 0.36, kh: 0.36,
+          color: 'warning', label: '', active: true
+        }, spec));
+      }
+
+      function weightLinks(spec) {
+        if (!spec || !spec.from || !spec.to) return;
+        weightLinkGroups.push(Object.assign({
+          weights: [0.8, -0.4, 0.6], activeIdx: -1,
+          posColor: 'accent', negColor: 'warning',
+          pulse: true, spread: 0.72, showValues: false, dimmed: false
         }, spec));
       }
 
@@ -744,18 +781,20 @@ ${safeCss}
         var tw = ctx.measureText(text).width;
         var pw = tw + 10;
         var ph = fontSize + 6;
+        var cx = Math.max(pw * 0.5 + 4, Math.min(width - pw * 0.5 - 4, x));
+        var cy = Math.max(ph * 0.5 + 4, Math.min(height - ph * 0.5 - 4, y));
         ctx.fillStyle = bg;
         ctx.strokeStyle = border;
         ctx.lineWidth = 0.9;
         ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(x - pw * 0.5, y - ph * 0.5, pw, ph, 4);
-        else ctx.rect(x - pw * 0.5, y - ph * 0.5, pw, ph);
+        if (ctx.roundRect) ctx.roundRect(cx - pw * 0.5, cy - ph * 0.5, pw, ph, 4);
+        else ctx.rect(cx - pw * 0.5, cy - ph * 0.5, pw, ph);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = fg;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(text, x, y + 0.5);
+        ctx.fillText(text, cx, cy + 0.5);
       }
 
       function drawGridFloor() {
@@ -816,6 +855,11 @@ ${safeCss}
           var centerP = project(b.x, b.y, b.z);
           drawItems.push({ kind: 'box', depth: centerP.depth, item: b });
         }
+        for (var si = 0; si < spheres.length; si++) {
+          var sp = spheres[si];
+          var spP = project(sp.x, sp.y, sp.z);
+          drawItems.push({ kind: 'sphere', depth: spP.depth, item: sp, proj: spP });
+        }
         for (var j = 0; j < edges.length; j++) {
           var e = edges[j];
           var pA = resolveEndpoint(e.from, e.to);
@@ -823,6 +867,14 @@ ${safeCss}
           var mid = [(pA[0] + pB[0]) * 0.5, (pA[1] + pB[1]) * 0.5 + (e.curve || 0), (pA[2] + pB[2]) * 0.5];
           var midP = project(mid[0], mid[1], mid[2]);
           drawItems.push({ kind: 'edge', depth: midP.depth + 6, item: e, pA: pA, pB: pB, mid: mid, idx: j });
+        }
+        for (var wi = 0; wi < weightLinkGroups.length; wi++) {
+          var wg = weightLinkGroups[wi];
+          var wf = boxById[String(wg.from)];
+          var wt = boxById[String(wg.to)];
+          if (!wf || !wt) continue;
+          var wMidP = project((wf.x + wt.x) * 0.5, (wf.y + wt.y) * 0.5, (wf.z + wt.z) * 0.5);
+          drawItems.push({ kind: 'wlinks', depth: wMidP.depth + 4, item: wg, fromNode: wf, toNode: wt, idx: wi });
         }
 
         drawItems.sort(function (a, b) { return b.depth - a.depth; });
@@ -889,6 +941,96 @@ ${safeCss}
               labelQueue.push({ text: ed.label, x: mx, y: my, size: subFontSize, mono: false, fg: ed.active ? col : subFg, bg: surfBg, border: ed.active ? col : borderFg, priority: 0 });
             }
             ctx.restore();
+          } else if (entry.kind === 'wlinks') {
+            var wgItem = entry.item;
+            var fn = entry.fromNode;
+            var tn = entry.toNode;
+            var ws = Array.isArray(wgItem.weights) ? wgItem.weights : [];
+            var dirX = tn.x >= fn.x ? 1 : -1;
+            var spanH = Math.min(fn.h, tn.h) * (wgItem.spread || 0.72);
+            ctx.save();
+            for (var li = 0; li < ws.length; li++) {
+              var wVal = Number(ws[li]) || 0;
+              var mag = Math.min(1, Math.abs(wVal));
+              var frac = ws.length > 1 ? (li / (ws.length - 1) - 0.5) : 0;
+              var syOff = frac * spanH;
+              var tyOff = -frac * spanH * 0.55;
+              var szOff = frac * Math.min(fn.d, tn.d) * 0.45;
+              var pStart = project(fn.x + dirX * fn.w * 0.52, fn.y + syOff, fn.z + szOff);
+              var pEnd = project(tn.x - dirX * tn.w * 0.52, tn.y + tyOff, tn.z - szOff * 0.5);
+              var pCtrl = project((fn.x + tn.x) * 0.5, (fn.y + tn.y) * 0.5 + syOff * 0.6, (fn.z + tn.z) * 0.5 + szOff);
+              var isPos = wVal >= 0;
+              var lCol = resolveColor(isPos ? wgItem.posColor : wgItem.negColor);
+              var isHot = wgItem.activeIdx === li || (wgItem.activeIdx < 0 && mag >= 0.45);
+              ctx.globalAlpha = wgItem.dimmed ? 0.16 : (isHot ? 0.94 : 0.48 + mag * 0.32);
+              ctx.strokeStyle = lCol;
+              ctx.lineWidth = 0.9 + mag * 2.5;
+              if (!isPos) ctx.setLineDash([4, 3]);
+              ctx.beginPath();
+              ctx.moveTo(pStart.x, pStart.y);
+              ctx.quadraticCurveTo(pCtrl.x, pCtrl.y, pEnd.x, pEnd.y);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              if (wgItem.pulse !== false && !wgItem.dimmed && mag > 0.08) {
+                var wtPhase = (lastTime * (0.45 + mag * 0.55) + li * 0.31) % 1;
+                var wInv = 1 - wtPhase;
+                var wpx = wInv * wInv * pStart.x + 2 * wInv * wtPhase * pCtrl.x + wtPhase * wtPhase * pEnd.x;
+                var wpy = wInv * wInv * pStart.y + 2 * wInv * wtPhase * pCtrl.y + wtPhase * wtPhase * pEnd.y;
+                ctx.save();
+                ctx.shadowBlur = isHot ? 10 : 5;
+                ctx.shadowColor = lCol;
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(wpx, wpy, 2.0 + mag * 1.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = lCol;
+                ctx.lineWidth = 1.3;
+                ctx.stroke();
+                ctx.restore();
+              }
+              if (wgItem.showValues && !wgItem.dimmed && (wgItem.activeIdx === li || ws.length <= 4)) {
+                var lt = ws.length <= 1 ? 0.5 : (0.34 + (li % 2) * 0.32);
+                var lInv = 1 - lt;
+                var wx = lInv * lInv * pStart.x + 2 * lInv * lt * pCtrl.x + lt * lt * pEnd.x;
+                var wy = lInv * lInv * pStart.y + 2 * lInv * lt * pCtrl.y + lt * lt * pEnd.y + (frac * 28);
+                var wLbl = (wVal >= 0 ? '+' : '') + wVal.toFixed(2);
+                labelQueue.push({ text: wLbl, x: wx, y: wy, size: Math.max(7.8, subFontSize - 0.6), mono: true, fg: lCol, bg: surfBg, border: lCol, priority: 0 });
+              }
+            }
+            ctx.restore();
+          } else if (entry.kind === 'sphere') {
+            var sph = entry.item;
+            var spProj = entry.proj;
+            var sr = Math.max(5, sph.r * spProj.scale);
+            var sAlpha = sph.dimmed ? 0.24 : sph.opacity;
+            ctx.save();
+            ctx.globalAlpha = sAlpha;
+            if (sph.active) {
+              ctx.shadowBlur = 18;
+              ctx.shadowColor = resolveColor(sph.color);
+            }
+            var grad = ctx.createRadialGradient(
+              spProj.x - sr * 0.34, spProj.y - sr * 0.34, sr * 0.1,
+              spProj.x, spProj.y, sr
+            );
+            grad.addColorStop(0, shade(sph.color, 1.55, 1));
+            grad.addColorStop(0.55, shade(sph.color, 1.0, 1));
+            grad.addColorStop(1, shade(sph.color, 0.52, 1));
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(spProj.x, spProj.y, sr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = sph.active ? resolveColor(sph.color) : shade(sph.color, 1.35, 0.75);
+            ctx.lineWidth = sph.active ? 1.8 : 1.0;
+            ctx.stroke();
+            ctx.restore();
+            if (sph.id !== undefined && sph.id !== null) {
+              hitRegions.push({ id: sph.id, minX: spProj.x - sr - 4, maxX: spProj.x + sr + 4, minY: spProj.y - sr - 4, maxY: spProj.y + sr + 4, depth: entry.depth });
+            }
+            if (!sph.dimmed || sph.active) {
+              if (sph.label) labelQueue.push({ text: sph.label, x: spProj.x, y: spProj.y - sr - 12, size: labelFontSize, mono: false, fg: textFg, bg: surfBg, border: sph.active ? resolveColor(sph.color) : borderFg, priority: sph.active ? 2 : 1 });
+              if (sph.sublabel) labelQueue.push({ text: sph.sublabel, x: spProj.x, y: spProj.y + sr + 12, size: subFontSize, mono: true, fg: subFg, bg: surfBg, border: borderFg, priority: 1 });
+            }
           } else {
             var bx = entry.item;
             var alpha = bx.dimmed ? 0.22 : bx.opacity;
@@ -899,7 +1041,19 @@ ${safeCss}
               ctx.shadowColor = resolveColor(bx.color);
             }
             var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-            if (slices === 1) {
+            if (typeof bx.fillRatio === 'number') {
+              var ratio = Math.max(0.05, Math.min(1, bx.fillRatio));
+              var fillH = bx.h * ratio;
+              var fillCy = bx.y - bx.h * 0.5 + fillH * 0.5;
+              drawPrism(bx.x, fillCy, bx.z, bx.w * 0.92, fillH, bx.d * 0.92, bx.color, alpha * 0.94, bx.active);
+              var shellPts = drawPrism(bx.x, bx.y, bx.z, bx.w, bx.h, bx.d, bx.color, alpha * 0.16, bx.active);
+              for (var fIdx = 0; fIdx < shellPts.length; fIdx++) {
+                if (shellPts[fIdx].x < minX) minX = shellPts[fIdx].x;
+                if (shellPts[fIdx].x > maxX) maxX = shellPts[fIdx].x;
+                if (shellPts[fIdx].y < minY) minY = shellPts[fIdx].y;
+                if (shellPts[fIdx].y > maxY) maxY = shellPts[fIdx].y;
+              }
+            } else if (slices === 1) {
               var pts = drawPrism(bx.x, bx.y, bx.z, bx.w, bx.h, bx.d, bx.color, alpha, bx.active);
               for (var cIdx = 0; cIdx < pts.length; cIdx++) {
                 if (pts[cIdx].x < minX) minX = pts[cIdx].x;
@@ -943,6 +1097,93 @@ ${safeCss}
                 labelQueue.push({ text: bx.sublabel, x: botAnchor.x, y: Math.max(maxY + 12, botAnchor.y + 13), size: subFontSize, mono: true, fg: subFg, bg: surfBg, border: borderFg, priority: 1 });
               }
             }
+          }
+        }
+
+        // Render 3D kernel-scan receptive-field overlays & weight-projection rays cleanly above slabs
+        for (var ki = 0; ki < kernelScans.length; ki++) {
+          var ks = kernelScans[ki];
+          var kFrom = boxById[String(ks.from)];
+          var kTo = boxById[String(ks.to)];
+          if (!kFrom || !kTo) continue;
+          var kCol = resolveColor(ks.color);
+          var dirK = kTo.x >= kFrom.x ? 1 : -1;
+          var u = Math.max(0.15, Math.min(0.85, Number(ks.u)));
+          var v = Math.max(0.15, Math.min(0.85, Number(ks.v)));
+          var kw = Math.max(0.16, Math.min(0.65, Number(ks.kw) || 0.36));
+          var kh = Math.max(0.16, Math.min(0.65, Number(ks.kh) || 0.36));
+
+          // Receptive-field patch on the outer facing side of kFrom
+          var fx = kFrom.x + dirK * (kFrom.w * 0.5 + 1.2);
+          var fy = kFrom.y + (v - 0.5) * kFrom.h * (1 - kh);
+          var fz = kFrom.z + (u - 0.5) * kFrom.d * (1 - kw);
+          var halfH = kFrom.h * kh * 0.5;
+          var halfZ = kFrom.d * kw * 0.5;
+          var kCorners = [
+            project(fx, fy - halfH, fz - halfZ),
+            project(fx, fy + halfH, fz - halfZ),
+            project(fx, fy + halfH, fz + halfZ),
+            project(fx, fy - halfH, fz + halfZ)
+          ];
+
+          // Target activation voxel on the facing side of kTo
+          var tx = kTo.x - dirK * (kTo.w * 0.5 + 1.2);
+          var ty = kTo.y + (v - 0.5) * kTo.h * 0.72;
+          var tz = kTo.z + (u - 0.5) * kTo.d * 0.65;
+          var kTarget = project(tx, ty, tz);
+
+          ctx.save();
+          ctx.shadowBlur = 12;
+          ctx.shadowColor = kCol;
+          drawPoly(kCorners, shade(ks.color, 1.35, 0.34), kCol, 1.8);
+
+          // Fine 2x2 inner kernel grid lines showing individual filter weights
+          var gTop = project(fx, fy + halfH, fz);
+          var gBot = project(fx, fy - halfH, fz);
+          var gL = project(fx, fy, fz - halfZ);
+          var gR = project(fx, fy, fz + halfZ);
+          ctx.strokeStyle = shade(ks.color, 1.5, 0.65);
+          ctx.lineWidth = 0.85;
+          ctx.beginPath();
+          ctx.moveTo(gTop.x, gTop.y); ctx.lineTo(gBot.x, gBot.y);
+          ctx.moveTo(gL.x, gL.y); ctx.lineTo(gR.x, gR.y);
+          ctx.stroke();
+
+          // 4 converging weight-projection rays + racing dot-product pulses
+          for (var rIdx = 0; rIdx < 4; rIdx++) {
+            var cp = kCorners[rIdx];
+            ctx.strokeStyle = shade(ks.color, 1.25, 0.78);
+            ctx.lineWidth = 1.25;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(cp.x, cp.y);
+            ctx.lineTo(kTarget.x, kTarget.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            var rT = (lastTime * 1.15 + rIdx * 0.25) % 1;
+            var rpx = cp.x + (kTarget.x - cp.x) * rT;
+            var rpy = cp.y + (kTarget.y - cp.y) * rT;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(rpx, rpy, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Glowing output activation cell
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(kTarget.x, kTarget.y, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = kCol;
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
+          ctx.restore();
+
+          if (ks.label) {
+            var kx = (kCorners[1].x + kTarget.x) * 0.5;
+            var ky = Math.min(kCorners[1].y, kTarget.y) - 16;
+            labelQueue.push({ text: ks.label, x: kx, y: ky, size: subFontSize, mono: true, fg: kCol, bg: surfBg, border: kCol, priority: 3 });
           }
         }
 
@@ -1027,7 +1268,10 @@ ${safeCss}
       return {
         begin: begin,
         box: box,
+        sphere: sphere,
         edge: edge,
+        kernelScan: kernelScan,
+        weightLinks: weightLinks,
         project: project,
         render: render,
         hitTest: hitTest,

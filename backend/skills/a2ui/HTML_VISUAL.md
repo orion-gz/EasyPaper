@@ -16,11 +16,12 @@ Choose the better format for the reader's question:
    - Geometric / vector intuition (e.g., RoPE rotation, projections, decision boundaries, latent clusters)
    - Hardware / memory-hierarchy & tiling walkthroughs (e.g., FlashAttention HBM ↔ SRAM, KV-cache estimators)
 
-CRITICAL DESIGN RULE FOR MODEL ARCHITECTURES IN `<visual>`:
-- **NEVER draw a model architecture as a flat vertical list of plain HTML `<div>` rectangles stacked with `↓` arrows.** That looks too abstract and wastes the visual medium.
-- Instead, ALWAYS render **concrete visual nodes and directed edges with live 2D or 3D animation + rich interactivity**:
-  * **3D Tensor / Layer Architecture (`window.easypaper.viz.create3DStage(canvas, opts)`)**: draw each layer as a 3D volumetric prism/slab stack (`slices` reflecting feature maps / heads, `w/h/d` scaling live with sliders!) wired by curved 3D directed `edge(...)` arrows with glowing signal pulses, drag-to-rotate camera, Play/Pause forward-pass stepping, and click/hover node inspection.
-  * **2D Animated Node-Edge SVG (`window.easypaper.viz.animateSvgFlow(svg)`)**: draw explicit typed SVG graph nodes (with tensor dimensions, kernel windows, or multi-head sub-blocks), curved directed SVG `<path data-ep-flow ...>` edges with arrowheads and animated `.ep-edge-flow` / pulse packets, hover path highlighting, and interactive Play/Step controls.
+CRITICAL DESIGN RULE FOR MODEL ARCHITECTURES & DOMAIN DIAGRAMS IN `<visual>`:
+- **NEVER draw a model architecture or system diagram as a flat vertical list of plain HTML `<div>` rectangles stacked with `↓` arrows.** That looks too abstract and wastes the visual medium.
+- Instead, ALWAYS render **concrete visual nodes, directed edges, and live computation/flow animation + rich interactivity**:
+  * **AI / ML Model Architectures (`window.easypaper.viz.create3DStage`)**: draw each layer as a 3D volumetric prism/slab stack (`slices` reflecting feature maps / heads, `w/h/d` scaling live with sliders!) AND animate the **actual weight computation** — use `stage.kernelScan(...)` for sliding convolution / receptive-field projection rays (`Σ w·x`) and `stage.weightLinks(...)` for signed attention/dense synaptic weights (`+w` / `−w`), paired with drag-to-rotate camera, Play/Pause forward-pass stepping, and live multiply-accumulate readout.
+  * **Non-AI Domains (Biology/Medicine, Physics/Chemistry, Economics/Finance, Climate/Systems)**: adapt the same concrete 3D/2D primitives to authentic domain entities — e.g., `stage.sphere(...)` for cells, receptors, molecules, or economic hubs; `stage.box(..., { fillRatio })` for volumetric reservoirs, liquidity pools, or energy tanks; `stage.weightLinks(...)` for signed causal elasticities (`+` / `−` policy shocks); and `stage.edge(...)` / `animateSvgFlow(svg)` for animated signaling cascades, ion/flux transport, or feedback loops with live parameter sliders.
+  * **2D Animated Node-Edge SVG (`window.easypaper.viz.animateSvgFlow(svg)`)**: draw explicit typed SVG graph nodes, curved directed `<path data-ep-flow ...>` edges with arrowheads and animated `.ep-edge-flow` / pulse packets, hover path highlighting, and interactive Play/Step controls.
 
 Rules for HTML visual blocks (strictly enforced — violations are rejected):
 - 100% self-contained and offline: NO external URLs (`http://`, `https://`, `//`), NO CDN scripts or stylesheets, NO `@import`, NO `url(http...)`, NO `<script src=...>`, NO `<iframe>`/`<form>`/`<meta>`/`<base>`, NO `fetch`/`XMLHttpRequest`/`WebSocket`/`location`/`window.open`/`document.write`.
@@ -32,7 +33,7 @@ Rules for HTML visual blocks (strictly enforced — violations are rejected):
   * Accents & fonts: `var(--ep-accent)`, `var(--ep-on-accent)`, `var(--ep-info)`, `var(--ep-success)`, `var(--ep-warning)`, `var(--ep-error)`, `var(--ep-font)`, `var(--ep-mono)`
 - **Built-in utility classes**: `.ep-card`, `.ep-kv`, `.ep-stack`, `.ep-row`, `.ep-grid`, `.ep-badge` (`--accent`/`--info`/`--success`/`--warning`), `.ep-cite`, `.ep-stage`, `.ep-toolbar`, `.ep-btn` (`.is-active`), `.ep-slider-row`, `.ep-slider-val`, `.ep-inspector`, `.ep-edge-flow`.
 - **Built-in offline 2D/3D animation helpers** (pre-loaded on `window.easypaper.viz`, zero CDN needed):
-  * `window.easypaper.viz.create3DStage(canvas, { yaw, pitch, zoom, worldWidth, grid, onHover, onPick })` → returns `{ begin(), box({ id, x, y, z, w, h, d, color, label, sublabel, slices, active, dimmed }), edge({ from, to, color, dashed, label, active, dimmed, pulse, curve }), render(tSec), setView(yaw, pitch, zoom), resetView(), startLoop(tSec => ...) }`. Supports drag-to-orbit, double-click reset, depth-sorted 3D tensor slabs, animated 3D signal pulses, and 3D node hit-testing.
+  * `window.easypaper.viz.create3DStage(canvas, { yaw, pitch, zoom, worldWidth, grid, onHover, onPick })` → returns `{ begin(), box({ id, x, y, z, w, h, d, color, label, sublabel, slices, fillRatio, active, dimmed }), sphere({ id, x, y, z, r, color, label, sublabel, active, dimmed }), edge({ from, to, color, dashed, label, active, dimmed, pulse, curve }), kernelScan({ from, to, u, v, kw, kh, color, label }), weightLinks({ from, to, weights, activeIdx, posColor, negColor, pulse, showValues, dimmed }), render(tSec), setView(yaw, pitch, zoom), resetView(), startLoop(tSec => ...) }`. Supports drag-to-orbit, double-click reset, depth-sorted 3D tensor slabs & volumetric reservoirs (`fillRatio`), 3D spheres, sliding receptive-field weight rays (`kernelScan`), signed weighted synaptic/causal fans (`weightLinks`), animated 3D signal pulses, and 3D node hit-testing.
   * `window.easypaper.viz.animateSvgFlow(svgEl, { speed, radius })` → animates glowing signal dots along every `<path data-ep-flow>` in an inline SVG (`{ play(), pause(), setSpeed(s), destroy() }`).
 - **Responsive width**: Fits 320px–700px chat panels AND full-screen expanded modals (`window.easypaper.expanded`); give inline `<svg>` a `viewBox="0 0 W H"` and `style="width:100%;height:auto;display:block"`, and size `<canvas>` inside `.ep-stage` with CSS height (`style="width:100%;height:260px"`).
 - **PDF page jumps (no JS needed)**: Put `data-ep-page="4"` (plus `data-ep-doc="<doc_id>"` on multi-paper views) on any `.ep-cite` button, or call `window.easypaper.jumpPage(pageNum, docId, quote)` / `window.easypaper.resize()` from JS.
@@ -153,8 +154,12 @@ stage.startLoop((tSec) => {
   });
   stage.edge({ from: 'in', to: 'conv', color: 'accent', label: '1×64', active: focusId === 'in' || focusId === 'conv' });
   stage.edge({ from: 'conv', to: 'pool', color: 'info', label: 'DW + Pool', active: focusId === 'conv' || focusId === 'pool' });
-  stage.edge({ from: 'pool', to: 'out', color: 'success', label: 'Dense', active: focusId === 'pool' || focusId === 'out' });
   stage.edge({ from: 'in', to: 'pool', color: 'warning', dashed: true, curve: 118, label: 'Skip', active: focusId === 'pool' });
+  const scanU = 0.2 + ((Math.sin(tSec * 1.4) + 1) * 0.3);
+  const scanV = 0.25 + ((Math.cos(tSec * 1.1) + 1) * 0.25);
+  const dotVal = (0.72 * Math.sin(tSec * 1.4) + 0.58 * Math.cos(tSec * 1.1)).toFixed(2);
+  stage.kernelScan({ from: 'in', to: 'conv', u: scanU, v: scanV, kw: 0.38, kh: 0.36, color: 'warning', label: 'Σ w·x = ' + (Number(dotVal) >= 0 ? '+' : '') + dotVal });
+  stage.weightLinks({ from: 'pool', to: 'out', weights: [0.86, -0.44, 0.62, -0.28], posColor: 'success', negColor: 'warning', showValues: true, activeIdx: Math.floor(tSec * 1.5) % 4 });
   stage.render(tSec);
 });
 updateInspector(getLayers());
