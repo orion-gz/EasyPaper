@@ -6305,6 +6305,9 @@
   "settings:categoryAccountDescription": {
     "description": "Settings information architecture label or description for categoryAccountDescription."
   },
+  "settings:accountLogoutDescription": {
+    "description": "Short helper description shown beside the Sign out button in Settings > Account & Security."
+  },
   "settings:categoryAutomation": {
     "description": "Settings information architecture label or description for categoryAutomation."
   },

@@ -163,6 +163,7 @@
   "memory.counts": "질문과 답변 {{question}}개, 브리핑 {{brief}}개, 요약 {{summary}}개, 코드 {{code}}개, 화이트보드 {{whiteboard}}개, 논문 메모 {{memo}}개",
   "memory.availableNote": "원본을 그대로 읽습니다. 원본을 지우면 기억에서도 사라집니다.",
   "categoryAccountDescription": "아이디·비밀번호 변경과 자동 로그인 설정을 관리합니다.",
+  "accountLogoutDescription": "이 브라우저에서 현재 계정을 로그아웃합니다.",
   "categoryDataSystemDescription": "사용자 데이터를 내보내거나 복원하고 캐시를 정리합니다.",
   "categoryInfoDescription": "EasyPaper 프로젝트와 버전 정보를 확인하고 서버 또는 데스크톱 앱을 업데이트합니다.",
   "versionHistoryTitle": "버전 및 변경 이력",

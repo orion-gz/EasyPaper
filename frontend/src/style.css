@@ -10270,6 +10270,42 @@ body[data-theme-id]:not([data-theme-id="easypaper-light"]):not([data-theme-id="e
   margin-block: 14px;
 }
 
+.settings-account-logout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.settings-account-logout-copy {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.settings-account-logout-copy .settings-block-heading {
+  margin: 0 0 4px;
+}
+
+.settings-account-logout-copy p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+#account-logout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#account-logout-btn svg {
+  display: block;
+  flex-shrink: 0;
+}
+
 .settings-action-card > label:first-child,
 .settings-action-card > h3:first-child {
   color: var(--text-primary);
