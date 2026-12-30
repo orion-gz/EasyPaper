@@ -467,12 +467,13 @@ function renderResearchEntry(docs) {
   const currentPage = Math.max(1, ongoing.metadata.last_page)
   const pct = Math.min(100, Math.round((currentPage / totalPages) * 100))
   const enabled = localStorage.getItem(resumeNoticeKey) !== 'false'
-  return `<section class="dash-resume" data-resume-notice>
+  const visible = enabled && !resumeNoticeDismissed
+  return `<section class="dash-resume${visible ? '' : ' is-dismissed'}" data-resume-notice>
     <div class="dash-resume-controls">
       <label><input type="checkbox" data-show-resume ${enabled ? 'checked' : ''}> ${t('dashboard:showResumeNotice')}</label>
-      <button type="button" class="btn btn-secondary" data-dismiss-resume aria-label="${t('dashboard:dismissResumeNotice')}" ${enabled && !resumeNoticeDismissed ? '' : 'hidden'}>${icon('x', 15)}</button>
+      <button type="button" class="btn btn-secondary" data-dismiss-resume aria-label="${t('dashboard:dismissResumeNotice')}" ${visible ? '' : 'hidden'}>${icon('x', 15)}</button>
     </div>
-    <div class="dash-entry dash-resume-content" data-resume-content ${enabled && !resumeNoticeDismissed ? '' : 'hidden'}>
+    <div class="dash-entry dash-resume-content" data-resume-content ${visible ? '' : 'hidden'}>
       <div class="dash-resume-lead">
         <img class="dash-resume-cover" src="${coverSrc}" alt="" loading="lazy" onerror="this.style.display='none'" />
         <div class="dash-resume-details">
@@ -773,6 +774,39 @@ function renderGraphPreviewCard(graphData, heatmap) {
   `
 }
 
+function renderDashboardFooter(isGeneralDocumentMode = false) {
+  const workspaceLabel = isGeneralDocumentMode
+    ? t('navigation:generalDashboard')
+    : t('navigation:researchDashboard')
+  const links = isGeneralDocumentMode
+    ? [
+        { nav: 'library', label: t('navigation:library') },
+        { nav: 'history', label: t('navigation:history') },
+        { nav: 'chats', label: t('navigation:generalChats') },
+        { nav: 'notes', label: t('navigation:generalNotes') },
+      ]
+    : [
+        { nav: 'library', label: t('navigation:library') },
+        { nav: 'history', label: t('navigation:history') },
+        { nav: 'chats', label: t('navigation:chats') },
+        { nav: 'notes', label: t('navigation:notes') },
+        { nav: 'graph', label: t('navigation:graph') },
+      ]
+  return `
+    <footer class="dash-footer">
+      <div class="dash-footer-brand">
+        <span class="dash-footer-name">EasyPaper</span>
+        <span class="dash-footer-sep" aria-hidden="true">·</span>
+        <span class="dash-footer-mode">${escapeHtml(workspaceLabel)}</span>
+      </div>
+      <nav class="dash-footer-nav" aria-label="${escapeHtml(t('navigation:dashboard'))}">
+        ${links.map(link => `<a href="#${escapeHtml(link.nav)}" class="dash-footer-link" data-nav="${escapeHtml(link.nav)}">${escapeHtml(link.label)}</a>`).join('')}
+        <button type="button" class="dash-footer-link" data-open-settings>${escapeHtml(t('navigation:settings'))}</button>
+      </nav>
+    </footer>
+  `
+}
+
 // Research Graph 페이지(main.js의 renderLibraryGraphTab)가 로드된 뒤 이 키를
 // 확인해서, 있으면 그 노드를 실제로 클릭한 것과 동일하게 선택하고(showGraphDetailPanel
 // 호출 + 하이라이트) 지운다. main.js를 거치지 않고 URL만으로 넘기면 해시 라우터가
@@ -804,12 +838,13 @@ function attachHandlers(root, documentMode = 'research') {
     dismiss.addEventListener('click', () => {
       resumeNoticeDismissed = true
       updateVisibility()
-      preference.focus()
+      if (preference.offsetParent !== null) preference.focus()
     })
     updateVisibility()
   }
 
   root.querySelector('[data-add-pdf]')?.addEventListener('click', () => document.getElementById('file-input')?.click())
+  root.querySelector('[data-open-settings]')?.addEventListener('click', () => document.getElementById('sidebar-settings-btn')?.click())
   root.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return
     const target = event.target.closest(".dash-paper-item, .dash-question-item, .dash-timeline-item, .dash-heat-cell, .dash-graph-node")
@@ -1039,7 +1074,7 @@ function drawDashboard(el, documentMode, data, { partial, refreshed, retry }) {
   try {
     const docs = (libraryData && Array.isArray(libraryData.documents)) ? libraryData.documents : []
     if (!isGeneralDocumentMode && Array.isArray(libraryData?.documents) && docs.length === 0) {
-      el.innerHTML = `<div class="dash-root">${renderResearchEntry(docs)}</div>`
+      el.innerHTML = `<div class="dash-root">${renderResearchEntry(docs)}${renderDashboardFooter(false)}</div>`
       attachHandlers(el)
       return
     }
@@ -1112,6 +1147,7 @@ function drawDashboard(el, documentMode, data, { partial, refreshed, retry }) {
           </div>
           `}
         </div>
+        ${renderDashboardFooter(isGeneralDocumentMode)}
       </div>
     `
 

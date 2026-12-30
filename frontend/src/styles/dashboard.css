@@ -1,9 +1,18 @@
 /* ── 대시보드 페이지 — Option B Focus-First Asymmetric Hub ── */
 
+#page-dashboard.active {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  min-height: 100%;
+}
+
 .dash-root {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
+  flex: 1 0 auto;
+  width: 100%;
   gap: 0;
   max-width: 1440px;
   margin-inline: auto;
@@ -266,6 +275,15 @@ body.light-theme .dash-stat-delta.is-up {
   .dash-hero-band .dash-stat-grid,
   .dash-root.is-general .dash-hero-band .dash-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash-root.is-general .dash-stat-card:last-child { grid-column: span 2; }
+  .dash-paper-list,
+  .dash-question-list,
+  .dash-timeline-list,
+  .dash-rec-list {
+    flex: 0 1 auto;
+    height: auto;
+    min-height: 0;
+    max-height: 360px;
+  }
 }
 
 .dash-card {
@@ -631,19 +649,26 @@ body.light-theme .dash-stat-delta.is-up {
 .dash-paper-list {
   list-style: none;
   margin: 0;
-  padding: 0 4px 0 0;
+  padding: 0;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  height: 0;
+  min-height: 290px;
   overflow-y: auto;
-  max-height: 310px;
+  overflow-x: hidden;
 }
 .dash-paper-item {
   display: flex;
   gap: 12px;
   padding: 8px;
-  margin: 0 -8px;
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--border);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -666,6 +691,7 @@ body.light-theme .dash-stat-delta.is-up {
   font-weight: 650;
   color: var(--text-primary);
   line-height: 1.35;
+  overflow-wrap: anywhere;
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;
@@ -677,11 +703,19 @@ body.light-theme .dash-stat-delta.is-up {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
   font-size: 11px;
   color: var(--text-tertiary);
 }
+.dash-paper-meta > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .dash-paper-time { flex-shrink: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.dash-paper-progress-row { display: flex; align-items: center; gap: 8px; }
+.dash-paper-progress-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dash-paper-progress-row .dash-activity-track { min-width: 0; }
 .dash-paper-pct { flex-shrink: 0; font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .dash-paper-done-chip {
   display: inline-flex;
@@ -703,19 +737,26 @@ body.light-theme .dash-stat-delta.is-up {
 .dash-question-list {
   list-style: none;
   margin: 0;
-  padding: 0 4px 0 0;
+  padding: 0;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  height: 0;
+  min-height: 290px;
   overflow-y: auto;
-  max-height: 310px;
+  overflow-x: hidden;
 }
 .dash-question-item {
   display: flex;
   gap: 10px;
-  padding: 8px 8px;
-  margin: 0 -8px;
+  padding: 8px;
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background-color 0.15s ease;
@@ -739,18 +780,24 @@ body.light-theme .dash-stat-delta.is-up {
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.4;
+  overflow-wrap: anywhere;
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.dash-question-meta { margin-top: 4px; font-size: 11px; color: var(--text-tertiary); }
+.dash-question-meta {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
 .dash-dot { margin: 0 6px; }
 
 /* ── AI 추천 논문 ── */
 .dash-card-recs { display: flex; flex-direction: column; }
-.dash-recs-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.dash-recs-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
 .dash-recs-body > .dash-empty-note:has(+ .dash-recs-btn) {
   flex: 0 0 auto;
   margin-top: auto;
@@ -765,15 +812,19 @@ body.light-theme .dash-stat-delta.is-up {
 .dash-rec-list {
   list-style: none;
   margin: 0;
-  padding: 0 4px 0 0;
+  padding: 0;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  height: 0;
+  min-height: 290px;
   overflow-y: auto;
-  max-height: 310px;
+  overflow-x: hidden;
 }
-.dash-rec-item { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.dash-rec-item { padding-bottom: 12px; border-bottom: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
 .dash-rec-item:last-child { border-bottom: none; padding-bottom: 0; }
 .dash-rec-title { font-size: 13px; font-weight: 650; color: var(--text-primary); text-decoration: none; line-height: 1.4; }
 .dash-rec-title:hover { color: var(--control-accent-text); }
@@ -840,19 +891,32 @@ body.light-theme .dash-stat-delta.is-up {
 .dash-timeline-list {
   list-style: none;
   margin: 0;
-  padding: 0 4px 0 0;
+  padding: 0;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  height: 0;
+  min-height: 260px;
   overflow-y: auto;
-  max-height: 260px;
+  overflow-x: hidden;
+}
+.dash-root.is-general .dash-timeline-list {
+  flex: 0 1 auto;
+  height: auto;
+  min-height: 0;
+  max-height: 360px;
 }
 .dash-timeline-item {
   position: relative;
   display: flex;
   gap: 10px;
   padding: 6px 8px 12px;
-  margin: 0 -8px;
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   cursor: pointer;
   border-radius: var(--radius-sm);
   transition: background-color 0.15s ease;
@@ -862,7 +926,7 @@ body.light-theme .dash-stat-delta.is-up {
 .dash-timeline-item::before {
   content: '';
   position: absolute;
-  left: 12px;
+  left: 11.5px;
   top: 19px;
   bottom: -4px;
   width: 1px;
@@ -885,11 +949,11 @@ body.light-theme .dash-stat-delta.is-up {
 .dash-timeline-question .dash-timeline-dot { background: var(--activity-question); }
 .dash-timeline-note .dash-timeline-dot { background: var(--activity-note); }
 .dash-timeline-body { flex: 1 1 auto; min-width: 0; }
-.dash-timeline-top { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+.dash-timeline-top { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; min-width: 0; }
 .dash-timeline-type { font-size: 11px; font-weight: 650; color: var(--text-tertiary); }
 .dash-timeline-time { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
-.dash-timeline-title { font-size: 13px; font-weight: 600; color: var(--text-primary); line-height: 1.4; }
-.dash-timeline-summary { margin-top: 2px; font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
+.dash-timeline-title { font-size: 13px; font-weight: 600; color: var(--text-primary); line-height: 1.4; overflow-wrap: anywhere; }
+.dash-timeline-summary { margin-top: 2px; font-size: 12px; color: var(--text-secondary); line-height: 1.4; overflow-wrap: anywhere; }
 
 /* ── 연구 그래프 미리보기 ── */
 .dash-card-graph { display: flex; flex-direction: column; }
@@ -1168,3 +1232,54 @@ body:not(.light-theme) .dash-paper-cover {
   }
 }
 .dash-resume [hidden] { display: none; }
+
+/* ── 대시보드 푸터 ── */
+.dash-footer {
+  margin-top: 28px;
+  padding: 18px 0 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.dash-footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.dash-footer-name {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text-secondary);
+}
+.dash-footer-sep {
+  color: var(--text-muted);
+}
+.dash-footer-mode {
+  color: var(--text-tertiary);
+}
+.dash-footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.dash-footer-link {
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  font: inherit;
+  color: var(--text-tertiary);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.dash-footer-link:hover,
+.dash-footer-link:focus-visible {
+  color: var(--text-primary);
+}
