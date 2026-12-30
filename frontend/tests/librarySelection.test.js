@@ -5,6 +5,7 @@ import {
   createSelectionRect,
   measureFixedCoordinateFrame,
   resolveDragSelection,
+  resolveLibraryDragSelection,
   selectionRectsIntersect,
   toMarqueeStyleRect,
 } from '../src/library-selection.js'
@@ -121,4 +122,45 @@ test('clipRectToBounds clips partially scrolled items and excludes items outside
     clipRectToBounds({ left: 220, top: 320, right: 500, bottom: 480 }, bounds),
     { left: 220, top: 320, right: 500, bottom: 480, width: 280, height: 160 },
   )
+})
+
+test('resolveLibraryDragSelection selects folders alone and mixed with documents', () => {
+  const folderOnlySelection = createSelectionRect(0, 0, 120, 60)
+  const items = {
+    folders: [
+      { id: 'folder-1', rect: { left: 10, top: 10, right: 100, bottom: 50 } },
+      { id: 'folder-2', rect: { left: 140, top: 10, right: 230, bottom: 50 } },
+    ],
+    docs: [
+      { id: 'doc-1', rect: { left: 10, top: 90, right: 100, bottom: 180 } },
+    ],
+  }
+
+  const folderResult = resolveLibraryDragSelection(
+    { docIds: ['doc-1'], folderIds: [] },
+    items,
+    folderOnlySelection,
+    false,
+  )
+  assert.deepEqual([...folderResult.folderIds], ['folder-1'])
+  assert.deepEqual([...folderResult.docIds], [])
+
+  const mixedSelection = createSelectionRect(0, 0, 120, 120)
+  const mixedResult = resolveLibraryDragSelection(
+    { docIds: [], folderIds: [] },
+    items,
+    mixedSelection,
+    false,
+  )
+  assert.deepEqual([...mixedResult.folderIds], ['folder-1'])
+  assert.deepEqual([...mixedResult.docIds], ['doc-1'])
+
+  const toggledResult = resolveLibraryDragSelection(
+    { docIds: ['doc-1'], folderIds: ['folder-1'] },
+    items,
+    createSelectionRect(0, 0, 200, 60),
+    true,
+  )
+  assert.deepEqual([...toggledResult.folderIds], ['folder-2'])
+  assert.deepEqual([...toggledResult.docIds], ['doc-1'])
 })
