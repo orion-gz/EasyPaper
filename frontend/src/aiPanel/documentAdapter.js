@@ -26,7 +26,7 @@ export function createDocumentAdapter({ tabs, composerTools = null, loadDocument
       if (runtimeOf(target) || pageCounts.has(target.id)) return null
       return loadDocument(target.id).then(doc => { pageCounts.set(target.id, Number(doc?.total_pages) || 0) })
     },
-    stream({ target, conversationId, newConversation, regenerateId, messages, context = {}, image, onToken, onDone, onError, onEvent }) {
+    stream({ target, conversationId, newConversation, regenerateId, messages, context = {}, image, onToken, onDone, onError, onEvent, onJobId }) {
       const page = context.page || context.currentPage || null
       return streamChatAPI(target.id, messages, onToken, onDone, onError, image, {
         conversationId, newConversation, regenerateId,
@@ -39,7 +39,7 @@ export function createDocumentAdapter({ tabs, composerTools = null, loadDocument
         uiAction: context.uiAction,
         requestedSkills: context.requestedSkills ?? context.requested_skills,
         visualFormat: context.visualFormat,
-      }, onEvent)
+      }, onEvent, onJobId)
     },
     totalPages: target => Number(contextOf(target).totalPages) || 0,
     onCitation(target, citation) {

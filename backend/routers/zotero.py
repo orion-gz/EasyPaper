@@ -581,12 +581,28 @@ async def trigger_zotero_sync(
     """Trigger an immediate bidirectional Zotero Web API v3 delta sync for the current user."""
     _ensure_sync_authority(current_user, app=request.app)
     req = body or ZoteroSyncRequest()
-    return await sync_user_library(
+    from services.background_jobs import run_detached_coroutine
+
+    def _on_sync_success(result: Any, job) -> None:
+        if isinstance(result, dict):
+            job.meta["imported"] = int(result.get("imported") or 0)
+            job.meta["updated"] = int(result.get("updated") or 0)
+            job.meta["pushed"] = int(result.get("pushed") or 0)
+            job.meta["conflicts"] = int(result.get("conflicts") or 0)
+
+    return await run_detached_coroutine(
         current_user,
-        app=request.app,
-        request=request,
-        dry_run=req.dry_run,
-        force=req.force,
+        "zotero_sync",
+        lambda _job: sync_user_library(
+            current_user,
+            app=request.app,
+            request=request,
+            dry_run=req.dry_run,
+            force=req.force,
+        ),
+        title="Zotero",
+        meta={"dry_run": bool(req.dry_run)},
+        on_success=_on_sync_success,
     )
 
 
@@ -690,14 +706,30 @@ async def import_zotero_local_endpoint(
                 seen.add(key)
                 validated_keys.append(key)
 
-    try:
-        return await import_from_zotero_local(
-            current_user,
-            collection_keys=validated_keys,
-            fetch_pdfs=req.fetch_pdfs,
-            app=request.app,
-        )
-    except ZoteroLocalError as exc:
-        _raise_http_for_zotero_local_error(exc)
-    except ValueError as exc:
-        raise _invalid_config_error("collection_keys", str(exc)) from None
+    from services.background_jobs import run_detached_coroutine
+
+    def _on_local_import_success(result: Any, job) -> None:
+        if isinstance(result, dict):
+            job.meta["imported"] = int(result.get("imported") or 0)
+            job.meta["skipped"] = int(result.get("skipped") or 0)
+
+    async def _run_local_import(_job):
+        try:
+            return await import_from_zotero_local(
+                current_user,
+                collection_keys=validated_keys,
+                fetch_pdfs=req.fetch_pdfs,
+                app=request.app,
+            )
+        except ZoteroLocalError as exc:
+            _raise_http_for_zotero_local_error(exc)
+        except ValueError as exc:
+            raise _invalid_config_error("collection_keys", str(exc)) from None
+
+    return await run_detached_coroutine(
+        current_user,
+        "zotero_local_import",
+        _run_local_import,
+        title="Zotero",
+        on_success=_on_local_import_success,
+    )

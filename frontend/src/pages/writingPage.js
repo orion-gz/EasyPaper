@@ -2,7 +2,7 @@
 // The draft itself stays in the user's editor; nothing typed here is stored.
 
 import '../styles/writing.css'
-import { streamEvents } from '../api.js'
+import { replayBackgroundJobEventsAPI, streamEvents } from '../api.js'
 import { copyActionIconHtml, copyTextWithFeedback, formatCiteCommand, triggerBlobDownload } from '../citationCopy.js'
 import { getLocale, t } from '../i18n.js'
 import { icon } from '../icons.js'
@@ -61,7 +61,7 @@ const STAGES = {
   write: () => t('writing:stage.write'),
 }
 
-const freshRun = () => ({ running: false, stage: null, error: '', notices: [], items: null, verdicts: {} })
+const freshRun = () => ({ running: false, jobId: null, stage: null, error: '', notices: [], items: null, verdicts: {} })
 const freshState = () => ({
   tool: 'evidence',
   evidence: { ...freshRun(), input: '', terms: [] },
@@ -239,11 +239,7 @@ const REQUESTS = {
   draft: run => ({ doc_ids: [...run.selected], focus: run.focus.trim(), language: run.language }),
 }
 
-function start(tool) {
-  const run = Object.assign(state[tool], freshRun(), { running: true })
-  if (tool === 'evidence') run.terms = []
-  if (tool === 'check') run.skipped = 0
-  if (tool === 'draft') Object.assign(run, { papers: {}, sentences: [], active: null, bibtex: '', cited: [], writtenIn: run.language })
+function attachRunStream(tool, run, openStream) {
   const finish = (error = '') => {
     run.running = false
     run.error = error
@@ -261,11 +257,45 @@ function start(tool) {
     else if (name === 'error') failure = ERRORS[payload.code]?.() || payload.message
     if (name !== 'done' && name !== 'error') renderResults(tool)
   }
-  const abort = streamEvents(`/writing/${tool}`, REQUESTS[tool](run), {
-    onToken: () => {}, onEvent, onDone: () => finish(), onError: error => finish(failure || error.message),
+  const abort = openStream({
+    onToken: () => {},
+    onEvent,
+    onJobId: jobId => { run.jobId = jobId },
+    onDone: () => finish(),
+    onError: error => finish(failure || error.message),
   })
-  aborts[tool] = () => { abort(); if (run.running) finish() }
+  aborts[tool] = ({ cancelServer = true } = {}) => {
+    abort?.({ cancelServer })
+    if (run.running) finish()
+  }
   renderResults(tool)
+}
+
+function start(tool) {
+  const run = Object.assign(state[tool], freshRun(), { running: true })
+  if (tool === 'evidence') run.terms = []
+  if (tool === 'check') run.skipped = 0
+  if (tool === 'draft') Object.assign(run, { papers: {}, sentences: [], active: null, bibtex: '', cited: [], writtenIn: run.language })
+  attachRunStream(tool, run, handlers => streamEvents(`/writing/${tool}`, REQUESTS[tool](run), handlers))
+}
+
+export function getActiveWritingTool() {
+  return state.tool
+}
+
+export function openWritingTool(tool, { jobId = null } = {}) {
+  if (!TOOLS.includes(tool)) return
+  if (part(`#wr-tab-${tool}`)) selectTool(tool)
+  else state.tool = tool
+  if (!jobId) return
+  const current = state[tool]
+  if (current.jobId === jobId && (current.running || hasResults(tool, current))) return
+  aborts[tool]?.({ cancelServer: false })
+  const run = Object.assign(state[tool], freshRun(), { running: true, jobId })
+  if (tool === 'evidence') run.terms = []
+  if (tool === 'check') run.skipped = 0
+  if (tool === 'draft') Object.assign(run, { papers: {}, sentences: [], active: null, bibtex: '', cited: [], writtenIn: run.language })
+  attachRunStream(tool, run, handlers => replayBackgroundJobEventsAPI(jobId, handlers))
 }
 
 // ── the page ──

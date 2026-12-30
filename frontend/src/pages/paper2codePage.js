@@ -438,6 +438,14 @@ export function getPaper2CodeAiContext() {
   return activeController?.getAiContext?.() || null
 }
 
+export function getPaper2CodeSelectedDocId() {
+  return activeController?.getSelectedDocId?.() || null
+}
+
+export async function focusPaper2CodeTarget(docId, targetType = null) {
+  return activeController?.focusTarget?.(docId, targetType)
+}
+
 /**
  * Resume an already-mounted Paper2Code workspace without resetting editor scroll or state,
  * while still honoring new `easypaper_paper2code_doc` handoffs and refreshing the paper list.
@@ -2911,21 +2919,25 @@ function mountPaper2CodePage(root, initialHost) {
     isStreamingProgress = false
     if (streamAbortController === ctrl) streamAbortController = null
 
+    const isHiddenInShell = () => Boolean(root?.closest?.('.page-outlet') && !root?.classList?.contains?.('active'))
+    const isVisibleHere = () => !destroyed && selectedDocId === docId && !isHiddenInShell()
     const outcome = classifyTerminalSseOutcome(terminalEvent)
     if (outcome.status === 'cancelled') {
-      toast(t('paper2code:progress.cancelledToast'), 'info')
+      if (isVisibleHere()) toast(t('paper2code:progress.cancelledToast'), 'info')
     } else if (outcome.status === 'failed') {
       const errMsg = resolveTaskErrorMessage(outcome.event, t('paper2code:progress.failedFallback'))
       lastRunError = errMsg
-      toast(errMsg, 'error')
+      if (isVisibleHere()) toast(errMsg, 'error')
     } else if (outcome.status === 'complete') {
       lastRunError = null
-      toast(
-        initialKind === 'paper2code_full_example'
-          ? t('paper2code:progress.fullExampleCompletedToast')
-          : t('paper2code:progress.completedToast'),
-        'success',
-      )
+      if (isVisibleHere()) {
+        toast(
+          initialKind === 'paper2code_full_example'
+            ? t('paper2code:progress.fullExampleCompletedToast')
+            : t('paper2code:progress.completedToast'),
+          'success',
+        )
+      }
       // The new example replaces the old one, along with any edit of it still waiting to be saved.
       if (initialKind === 'paper2code_full_example') unsavedEdits.delete(editKey({ docId, type: 'full_example' }))
     }
@@ -3349,9 +3361,25 @@ function mountPaper2CodePage(root, initialHost) {
     renderCurrentStage()
   }
 
+  const onBackgroundJobFinished = (event) => {
+    if (destroyed) return
+    const job = event?.detail
+    if (!job || (job.kind !== 'paper2code_generate' && job.kind !== 'paper2code_full_example')) return
+    void refreshPapersList()
+    if (selectedDocId && job.doc_id === selectedDocId && !isStreamingProgress) {
+      void refreshSelectedProjectAndPapers(selectedDocId, {
+        preferTarget: job.status === 'succeeded'
+          ? (job.kind === 'paper2code_full_example' ? 'full_example' : 'first_concept')
+          : null,
+        runKind: job.kind,
+      })
+    }
+  }
+
   doc.addEventListener('click', onDocClick)
   doc.addEventListener('keydown', onDocKeyDown)
   doc.addEventListener('easypaper:locale-changed', onLocaleChanged)
+  doc.addEventListener('easypaper:background-job-finished', onBackgroundJobFinished)
   globalThis.addEventListener?.('beforeunload', onBeforeUnload)
 
   navToggleBtn.addEventListener('click', () => setNavOpen(!navOpen))
@@ -3432,6 +3460,21 @@ function mountPaper2CodePage(root, initialHost) {
       await flushActiveEditorSave()
     },
     getAiContext,
+    getSelectedDocId: () => selectedDocId,
+    async focusTarget(docId, targetType = null) {
+      if (!docId || destroyed) return
+      if (selectedDocId !== docId) {
+        await selectPaper(docId, { forceReload: true })
+      } else if (!isStreamingProgress) {
+        await refreshSelectedProjectAndPapers(docId, {
+          preferTarget: targetType === 'full_example' ? 'full_example' : null,
+        })
+      }
+      if (destroyed || selectedDocId !== docId) return
+      if (targetType === 'full_example' && projectState?.concepts?.length) {
+        await switchTarget({ type: 'full_example', conceptId: null })
+      }
+    },
     destroy() {
       if (destroyed) return
       destroyed = true
@@ -3443,6 +3486,7 @@ function mountPaper2CodePage(root, initialHost) {
       doc.removeEventListener('click', onDocClick)
       doc.removeEventListener('keydown', onDocKeyDown)
       doc.removeEventListener('easypaper:locale-changed', onLocaleChanged)
+      doc.removeEventListener('easypaper:background-job-finished', onBackgroundJobFinished)
       globalThis.removeEventListener?.('beforeunload', onBeforeUnload)
       root.replaceChildren()
     },

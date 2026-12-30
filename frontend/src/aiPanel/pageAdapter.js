@@ -38,7 +38,7 @@ export function createPageAdapter({ kind, mode, label, context, composerTools = 
         id: dataset.docId, page: dataset.pageCitation, quote: (dataset.evidenceQuote || '').slice(0, 300), occurrence: '1',
       })}`)
     },
-    stream({ target, conversationId, newConversation, regenerateId, messages, context: live = {}, onToken, onDone, onError, onEvent }) {
+    stream({ target, conversationId, newConversation, regenerateId, messages, context: live = {}, onToken, onDone, onError, onEvent, onJobId }) {
       return streamPageChatAPI({
         kind,
         mode: target.id,
@@ -49,7 +49,7 @@ export function createPageAdapter({ kind, mode, label, context, composerTools = 
         selected_doc_ids: (live.selectedDocIds || []).slice(0, 500), // server caps; ids order the context and scope the text search
         visible_doc_ids: (live.visibleDocIds || []).slice(0, 5000),
         period_days: live.periodDays ?? null,
-      }, { onToken, onDone, onError, onEvent })
+      }, { onToken, onDone, onError, onEvent, onJobId })
     },
   }
 }

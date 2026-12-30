@@ -37,7 +37,7 @@ async def cancel_document_task(task_id: str, current_user: str = Depends(get_cur
     task = _owned_task(task_id, current_user)
     if task["status"] not in {"queued", "running", "retry_wait"}:
         return task
-    from services import translation_job, insight_job, chapter_summaries, document_classification, figure_explanation
+    from services import translation_job, insight_job, chapter_summaries, document_classification, figure_explanation, paper2code, parse_job
     from routers import primer
     workers = []
     if task["kind"] == "translate":
@@ -50,11 +50,17 @@ async def cancel_document_task(task_id: str, current_user: str = Depends(get_cur
         workers = [chapter_summaries._running.get(task_id)]
     elif task["kind"] == "classification":
         workers = [document_classification._running.get(task_id)]
+    elif task["kind"] == "parse":
+        workers = [parse_job._running_parse_tasks.get(task_id)]
+    elif task["kind"] in {"paper2code_eligibility", "paper2code_generate", "paper2code_full_example"}:
+        workers = [paper2code._running.get(task_id)]
     elif task["kind"] == "primer":
         options = task["options"]
         prefix = f'{task["doc_id"]}:{options.get("source_lang", "auto")}:{options.get("target_lang", "ko")}'
         workers = [worker for key, worker in primer._pending_generations.items() if key == prefix or key.startswith(prefix + ':')]
     request_cancel(task_id)
+    if task["kind"] in {"paper2code_eligibility", "paper2code_generate", "paper2code_full_example"}:
+        paper2code.cleanup_aborted_task(task["doc_id"], task_id, task["kind"], cancelled=True, emit_event=True)
     workers = [worker for worker in workers if worker and not worker.done()]
     for worker in workers:
         worker.cancel()

@@ -13088,5 +13088,95 @@
   },
   "onboarding:features.moreBackupText": {
     "description": "Feature tour list. Text of the backup entry. Names the settings tab settings:categoryDataSystem."
+  },
+  "common:notifications.regionLabel": {
+    "description": "ARIA region label for the top-right background task notification stack."
+  },
+  "common:notifications.dismiss": {
+    "description": "ARIA label for the close button on a background task notification card."
+  },
+  "common:notifications.action.open": {
+    "description": "Primary action button label on a background task notification card to open the finished document or view."
+  },
+  "common:notifications.action.openChat": {
+    "description": "Primary action button label on an AI reply completion notification to open the conversation."
+  },
+  "common:notifications.action.openBoard": {
+    "description": "Primary action button label on a whiteboard task notification to open the target board."
+  },
+  "common:notifications.action.openCompare": {
+    "description": "Primary action button label on a reparse preview notification to open the comparison modal."
+  },
+  "common:notifications.action.openLibrary": {
+    "description": "Primary action button label on a library or Zotero sync notification to open the library."
+  },
+  "common:notifications.action.openWriting": {
+    "description": "Primary action button label on a writing assistant notification to open the results."
+  },
+  "common:notifications.action.openSettings": {
+    "description": "Primary action button label on a Zotero conflict or failure notification to open settings."
+  },
+  "common:notifications.kind.translate": {
+    "description": "Short task category label for document or page translation."
+  },
+  "common:notifications.kind.chat": {
+    "description": "Short task category label for AI chat reply generation."
+  },
+  "common:notifications.kind.paper2code": {
+    "description": "Short task category label for Paper2Code generation."
+  },
+  "common:notifications.kind.whiteboard": {
+    "description": "Short task category label for whiteboard AI auto-build or note synthesis."
+  },
+  "common:notifications.kind.writing": {
+    "description": "Short task category label for writing assistant tasks."
+  },
+  "common:notifications.kind.parse": {
+    "description": "Short task category label for document parsing."
+  },
+  "common:notifications.kind.webImport": {
+    "description": "Short task category label for URL web import."
+  },
+  "common:notifications.kind.primer": {
+    "description": "Short task category label for pre-reading briefing generation."
+  },
+  "common:notifications.kind.summary": {
+    "description": "Short task category label for chapter or full document summary generation."
+  },
+  "common:notifications.kind.insight": {
+    "description": "Short task category label for page keyword or summary insights."
+  },
+  "common:notifications.kind.figure": {
+    "description": "Short task category label for figure and equation explanations."
+  },
+  "common:notifications.kind.reparse": {
+    "description": "Short task category label for PDF parser reparse preview."
+  },
+  "common:notifications.kind.easyEnglish": {
+    "description": "Short task category label for Easy English rewriting."
+  },
+  "common:notifications.kind.zotero": {
+    "description": "Short task category label for Zotero sync and local import."
+  },
+  "common:notifications.status.completed": {
+    "description": "Notification title when a background task finishes successfully. Placeholder {{kind}} is the task category label."
+  },
+  "common:notifications.status.partialFailed": {
+    "description": "Notification title when a multi-page background task finishes with some failed pages. Placeholder {{kind}} is the task category label."
+  },
+  "common:notifications.status.failed": {
+    "description": "Notification title when a background task fails. Placeholder {{kind}} is the task category label."
+  },
+  "common:notifications.meta.page": {
+    "description": "Compact tabular badge for a single page number on a notification card. Placeholder {{page}} is 1-based page number."
+  },
+  "common:notifications.meta.pages": {
+    "description": "Compact tabular badge for completed/total pages on a notification card. Placeholders {{done}} and {{total}}."
+  },
+  "common:notifications.meta.items": {
+    "description": "Compact tabular badge for item count on a notification card. Placeholder {{count}}."
+  },
+  "common:notifications.detail.partialPages": {
+    "description": "Secondary line explaining how many pages failed in a partially failed task. Placeholder {{failed}}."
   }
 }

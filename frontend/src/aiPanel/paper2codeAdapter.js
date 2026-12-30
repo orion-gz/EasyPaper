@@ -98,7 +98,7 @@ export function createPaper2CodeAdapter({ page, composerTools = null, modelSelec
       params.set('occurrence', citation.dataset.evidenceOccurrence || '1')
       navigate(`#viewer?${params}`)
     },
-    stream({ target, conversationId, newConversation, regenerateId, messages, context, onToken, onDone, onError, onEvent }) {
+    stream({ target, conversationId, newConversation, regenerateId, messages, context, onToken, onDone, onError, onEvent, onJobId }) {
       const question = messages.findLast(message => message.role === 'user')?.content || ''
       return streamChat(`/paper2code/${encodeURIComponent(target.id)}/chat/stream`, {
         ...buildCodeChatRequestPayload({
@@ -112,7 +112,7 @@ export function createPaper2CodeAdapter({ page, composerTools = null, modelSelec
         conversation_id: conversationId || undefined,
         new_conversation: newConversation || undefined,
         regenerate_message_id: regenerateId || undefined,
-      }, { onToken, onDone, onError, onEvent })
+      }, { onToken, onDone, onError, onEvent, onJobId })
     },
   }
 }

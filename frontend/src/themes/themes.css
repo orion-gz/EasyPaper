@@ -29,10 +29,10 @@ body[data-theme-id] #tab-workspace .workspace-topnav { background: var(--topbar-
 body[data-theme-id] .sidebar-nav-item.active { background: var(--sidebar-selected); color: var(--sidebar-text); }
 body[data-theme-id] :is(.doc-card, .doc-list-row).doc-card-selected { background: var(--card-selected) !important; border-color: var(--card-border) !important; }
 body[data-theme-id] .chat-message.user .message-bubble { background: var(--chat-selected); color: var(--chat-text); }
-body[data-theme-id] .toast { border-color: var(--info); }
-body[data-theme-id] .toast.success { border-color: var(--success); }
-body[data-theme-id] .toast.warning { border-color: var(--warning); }
-body[data-theme-id] .toast.error { color: var(--error); border-color: var(--error); }
+body[data-theme-id] .toast { border-color: color-mix(in srgb, var(--info) 36%, var(--border-strong)); }
+body[data-theme-id] .toast.success { border-color: color-mix(in srgb, var(--success) 42%, var(--border-strong)); }
+body[data-theme-id] .toast.warning { border-color: color-mix(in srgb, var(--warning) 44%, var(--border-strong)); }
+body[data-theme-id] .toast.error { color: var(--error); border-color: color-mix(in srgb, var(--error) 44%, var(--border-strong)); }
 body[data-theme-id].document-workspace-runtime #chat-sidebar { background: var(--chat-bg); color: var(--chat-text); border-color: var(--chat-border); }
 body[data-theme-id] :is(.provider-picker-panel, .upload-popup-body) { background: linear-gradient(var(--bg-elevated), var(--bg-elevated)), var(--bg-base); }
 body[data-theme-id] a:not([class]) { color: var(--link); }

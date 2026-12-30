@@ -140,8 +140,9 @@ async def cancel_account_work(username):
     """Cancel both live streams and durable workers, including retry waits."""
     from services.db import db_list_documents
     from services.document_workers import cancel_document_now
+    from services import background_jobs
     cancel(username)
-    workers = set()
+    workers = set(background_jobs.cancel_user_jobs(username))
     for document in db_list_documents(username, include_deleted=True):
         workers.update(cancel_document_now(document['id']))
     if workers:

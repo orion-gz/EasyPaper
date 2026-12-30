@@ -781,7 +781,7 @@ async function _consumeChatStreamResponse(res, { onToken, onDone, onError, onEve
   return { retryOriginal, failed }
 }
 
-export function streamChatAPI(sessionId, messages, onToken, onDone, onError, imageBase64, context = {}, onEvent = null) {
+export function streamChatAPI(sessionId, messages, onToken, onDone, onError, imageBase64, context = {}, onEvent = null, onJobId = null) {
   const requestedSkills = context?.requestedSkills ?? context?.requested_skills
   return streamChat('/chat/stream', {
     session_id: sessionId,
@@ -799,17 +799,17 @@ export function streamChatAPI(sessionId, messages, onToken, onDone, onError, ima
     conversation_id: context.conversationId || undefined,
     new_conversation: context.newConversation ? true : undefined,
     regenerate_message_id: context.regenerateId || undefined,
-  }, { onToken, onDone, onError, onEvent })
+  }, { onToken, onDone, onError, onEvent, onJobId })
 }
 
 /**
  * 채팅 스트림 공용 클라이언트: SSE(answer/done/error 등) 또는 plain text 응답을 읽는다.
- * @returns {function} abort
+ * @returns {function} abort - pass { cancelServer: true } when user clicks Stop explicitly
  */
-export function streamEvents(path, body, { onToken, onDone, onError, onEvent = null }) {
+export function streamEvents(path, body, { onToken, onDone, onError, onEvent = null, onJobId = null }) {
   const controller = new AbortController()
-  let completed = false
   let failed = false
+  let activeJobId = null
   const requestBody = JSON.stringify(body)
 
   const runRequest = async () => {
@@ -819,6 +819,11 @@ export function streamEvents(path, body, { onToken, onDone, onError, onEvent = n
         signal: controller.signal,
       }).catch(serverUnreachable)
       if (!res.ok) { failed = true; onError(await apiError(res)); return }
+      const jobId = res.headers?.get?.('X-Background-Job-Id') || null
+      if (jobId) {
+        activeJobId = jobId
+        onJobId?.(jobId)
+      }
       const outcome = await _consumeChatStreamResponse(res, { onToken, onDone, onError, onEvent })
       if (outcome.retryOriginal && !outcome.failed && !controller.signal.aborted) {
         await runRequest()
@@ -829,7 +834,95 @@ export function streamEvents(path, body, { onToken, onDone, onError, onEvent = n
   }
 
   runRequest()
+  return ({ cancelServer = false } = {}) => {
+    controller.abort()
+    if (cancelServer && activeJobId) {
+      void cancelBackgroundJobAPI(activeJobId).catch(() => {})
+    }
+  }
+}
+
+export async function getBackgroundJobsAPI() {
+  const res = await fetch(`${API_BASE}/background-jobs`, { cache: 'no-store' })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+export async function cancelBackgroundJobAPI(jobId) {
+  if (!jobId) return null
+  const res = await fetch(`${API_BASE}/background-jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST',
+  })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+export function replayBackgroundJobEventsAPI(jobId, { after = 0, onToken = () => {}, onDone = () => {}, onError = () => {}, onEvent = null } = {}) {
+  const controller = new AbortController()
+  let failed = false
+
+  const run = async () => {
+    try {
+      const qs = after > 0 ? `?after=${encodeURIComponent(after)}` : ''
+      const res = await fetch(`${API_BASE}/background-jobs/${encodeURIComponent(jobId)}/events${qs}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      }).catch(serverUnreachable)
+      if (!res.ok) { failed = true; onError(await apiError(res)); return }
+      await _consumeChatStreamResponse(res, { onToken, onDone, onError, onEvent })
+    } catch (error) {
+      if (error.name !== 'AbortError' && !failed) { failed = true; onError(error) }
+    }
+  }
+
+  run()
   return () => controller.abort()
+}
+
+export async function streamBackgroundJobEventsAPI({ onSnapshot, onJobUpdate, signal } = {}) {
+  const res = await fetch(`${API_BASE}/background-jobs/events`, {
+    cache: 'no-store',
+    signal,
+  })
+  if (!res.ok) throw await apiError(res)
+  if (!res.body) return
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  const consume = () => {
+    let boundary
+    while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+      const frame = buffer.slice(0, boundary).replace(/\r/g, '')
+      buffer = buffer.slice(boundary + 2)
+      if (!frame.trim()) continue
+      let eventName = 'message'
+      const dataLines = []
+      for (const rawLine of frame.split('\n')) {
+        if (rawLine.startsWith(':')) continue
+        if (rawLine.startsWith('event:')) eventName = rawLine.slice(6).trim()
+        else if (rawLine.startsWith('data:')) dataLines.push(rawLine.slice(5).trimStart())
+      }
+      if (!dataLines.length) continue
+      let payload
+      try {
+        payload = JSON.parse(dataLines.join('\n'))
+      } catch {
+        continue
+      }
+      if (eventName === 'snapshot') onSnapshot?.(payload)
+      else if (eventName === 'job_update') onJobUpdate?.(payload?.job || payload)
+    }
+  }
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+    consume()
+  }
+  buffer += decoder.decode().replace(/\r\n/g, '\n')
+  consume()
 }
 
 /** An AI chat's stream. Its request says whether the model may look up other chats and results. */

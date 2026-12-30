@@ -1440,6 +1440,7 @@ export function createWorkspaceTabs(adapter) {
   })
   const api = {
     focusedTab() { return store?.tabs.find(tab => tab.id === focusedId) || null },
+    visibleTabs() { return [...visibleIds].map(id => store?.tabs.find(tab => tab.id === id)).filter(Boolean) },
     focusedRuntime() { return frames.get(focusedId)?.frame.contentWindow?.__easypaperDocument || null },
     /** Runtime of a visible-or-not document tab in the current scope, by document id. */
     documentRuntime(docId) {

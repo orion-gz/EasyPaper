@@ -119,6 +119,20 @@ export async function mockBaseRoutes(page, {
     if (url.includes('/api/availability')) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ antigravity: false, claude_code: false, codex: false }) })
     }
+    if (new URL(url).pathname === '/api/background-jobs/events') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: 'event: snapshot\ndata: {"jobs":[]}\n\n',
+      })
+    }
+    if (new URL(url).pathname === '/api/background-jobs') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ jobs: [], document_tasks: [] }),
+      })
+    }
     if (url.includes('/api/settings/update-check-config')) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ interval: 'never', last_checked_at: null }) })
     }

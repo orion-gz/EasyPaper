@@ -56,7 +56,9 @@ def _library_papers(username: str) -> list[dict]:
     return papers
 
 
-def _stream(events) -> StreamingResponse:
+def _stream(events, *, username: str, tool: str, title: str = "", extra_meta: dict | None = None) -> StreamingResponse:
+    from services.background_jobs import parse_sse_frame, start_detached_sse, stream_job_response
+
     async def frames():
         try:
             async for name, payload in events:
@@ -65,8 +67,30 @@ def _stream(events) -> StreamingResponse:
             logger.exception("Writing assistant failed")
             yield _sse("error", {"code": "failed", "message": str(exc)[:500]})
 
-    return StreamingResponse(frames(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    def _inspect_writing_frame(frame: str, job) -> None:
+        if not frame.startswith(("event: error", "event: candidates", "event: claims", "event: sentence")):
+            return
+        event_name, payload = parse_sse_frame(frame)
+        if not payload:
+            return
+        if event_name == "error":
+            job.error = payload
+            job.meta["_failed"] = True
+        elif event_name in ("candidates", "claims"):
+            job.meta["item_count"] = len(payload.get("items") or [])
+        elif event_name == "sentence":
+            job.meta["sentence_count"] = int(job.meta.get("sentence_count") or 0) + 1
+
+    meta = {"tool": tool, **(extra_meta or {})}
+    job = start_detached_sse(
+        username,
+        "writing",
+        frames,
+        title=title,
+        meta=meta,
+        on_frame=_inspect_writing_frame,
+    )
+    return stream_job_response(job)
 
 
 @router.post("/writing/evidence")
@@ -77,7 +101,7 @@ async def evidence(body: EvidenceRequest, current_user: str = Depends(get_curren
     enforce_rate_limit("chat", current_user)
     papers = await asyncio.to_thread(_library_papers, current_user)
     language = resolve_output_language(scope="workspace", username=current_user)
-    return _stream(writing_assist.find_evidence(claim, papers, language))
+    return _stream(writing_assist.find_evidence(claim, papers, language), username=current_user, tool="evidence", title=claim[:80])
 
 
 @router.post("/writing/check")
@@ -85,7 +109,7 @@ async def check(body: CheckRequest, current_user: str = Depends(get_current_user
     enforce_rate_limit("chat", current_user)
     papers = await asyncio.to_thread(_library_papers, current_user)
     language = resolve_output_language(scope="workspace", username=current_user)
-    return _stream(writing_assist.check_citations(body.text, papers, language))
+    return _stream(writing_assist.check_citations(body.text, papers, language), username=current_user, tool="check")
 
 
 @router.post("/writing/draft")
@@ -96,4 +120,11 @@ async def draft(body: DraftRequest, current_user: str = Depends(get_current_user
     papers = [by_id[doc_id] for doc_id in body.doc_ids]
     ensure_documents_processing_allowed([paper["doc"] for paper in papers], "chat")
     enforce_rate_limit("chat", current_user)
-    return _stream(writing_assist.draft_related_work(papers, body.focus.strip(), body.language))
+    focus = body.focus.strip()
+    return _stream(
+        writing_assist.draft_related_work(papers, focus, body.language),
+        username=current_user,
+        tool="draft",
+        title=focus[:80],
+        extra_meta={"paper_count": len(papers)},
+    )

@@ -437,3 +437,22 @@ export function resetAiChatsPage() {
   openPaper = null
   document.getElementById('page-chats')?.replaceChildren()
 }
+
+export function getInlineChatVisibility() {
+  return inlinePanel?.getVisibleConversation?.() || null
+}
+
+export function openInlineConversationById(conversationId, messageId = null) {
+  if (!inlinePanel || !conversationId) return false
+  const row = page.rows.find(item => item.id === conversationId)
+  if (!row) return false
+  openRow(row)
+  if (messageId != null) {
+    inlinePanel.open({
+      target: targetOf(row),
+      conversationId: row.id,
+      messageId,
+    })
+  }
+  return true
+}
