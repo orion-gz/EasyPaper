@@ -36,6 +36,29 @@ export function computeDockStudioMenuPosition({
   }
 }
 
+export function resolveDockStudioClickAction({
+  lastStudioPage,
+  activePage,
+  activeIsDocument,
+  hasDocTabs,
+  clickedCaret,
+  menuOpen,
+}) {
+  if (!lastStudioPage || !STUDIO_PAGES.includes(lastStudioPage)) {
+    return 'toggle-menu'
+  }
+  if (menuOpen) {
+    return 'toggle-menu'
+  }
+  if (!hasDocTabs && clickedCaret) {
+    return 'toggle-menu'
+  }
+  if (!activeIsDocument && STUDIO_PAGES.includes(activePage)) {
+    return 'toggle-menu'
+  }
+  return 'navigate-recent'
+}
+
 function loadLastStudioPage() {
   try {
     const saved = localStorage.getItem(LAST_STUDIO_STORAGE_KEY)
@@ -182,6 +205,7 @@ export function installWorkspaceLayoutChrome({
     if (textSlot) textSlot.textContent = labelText
     const tipSlot = studioBtn.querySelector('.dock-nav-tip')
     if (tipSlot) tipSlot.textContent = labelText
+    dockNavIndicator?.sync(false)
   }
 
   function renderStudioMenu(activePage) {
@@ -282,7 +306,7 @@ export function installWorkspaceLayoutChrome({
     dockNavCluster.innerHTML = items.map(item => `
       <button type="button" class="dock-nav-item" ${item.studio ? `data-dock-studio data-recent-studio="${lastStudioPage || ''}" aria-haspopup="menu" aria-expanded="false"` : `data-dock-page="${item.page}"`} aria-label="${item.tip}">
         <span class="dock-nav-icon" aria-hidden="true">${icon(item.icon, 16)}</span>
-        <span class="dock-nav-label">${item.studio ? `<span class="dock-studio-label-text">${item.label}</span><span class="dock-caret" aria-hidden="true">▾</span>` : item.label}</span>
+        <span class="dock-nav-label">${item.studio ? `<span class="dock-studio-label-text">${item.label}</span><span class="dock-caret" data-dock-studio-caret aria-hidden="true">▾</span>` : item.label}</span>
         <span class="dock-nav-tip" aria-hidden="true">${item.tip}</span>
       </button>
     `).join('')
@@ -293,7 +317,20 @@ export function installWorkspaceLayoutChrome({
     const studioBtn = event.target.closest('[data-dock-studio]')
     if (studioBtn) {
       event.stopPropagation()
-      toggleStudioMenu(studioBtn)
+      const action = resolveDockStudioClickAction({
+        lastStudioPage,
+        activePage: lastActivePage,
+        activeIsDocument: lastActiveIsDocument,
+        hasDocTabs: document.body.classList.contains('dock-has-doc-tabs'),
+        clickedCaret: Boolean(event.target.closest('[data-dock-studio-caret]')),
+        menuOpen: !dockStudioMenu.hidden && dockStudioMenu.classList.contains('is-open'),
+      })
+      if (action === 'navigate-recent') {
+        closeStudioMenu(true)
+        openPage(lastStudioPage)
+      } else {
+        toggleStudioMenu(studioBtn)
+      }
       return
     }
     const pageBtn = event.target.closest('[data-dock-page]')
@@ -301,6 +338,25 @@ export function installWorkspaceLayoutChrome({
       closeStudioMenu()
       openPage(pageBtn.dataset.dockPage)
     }
+  })
+
+  dockNavCluster.addEventListener('contextmenu', event => {
+    const studioBtn = event.target.closest('[data-dock-studio]')
+    if (!studioBtn) return
+    event.preventDefault()
+    event.stopPropagation()
+    toggleStudioMenu(studioBtn)
+  })
+
+  dockNavCluster.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowDown') return
+    const studioBtn = event.target.closest('[data-dock-studio]')
+    if (!studioBtn) return
+    event.preventDefault()
+    if (dockStudioMenu.hidden || !dockStudioMenu.classList.contains('is-open')) {
+      toggleStudioMenu(studioBtn)
+    }
+    dockStudioMenu.querySelector('.dock-studio-item')?.focus()
   })
 
   dockStudioMenu.addEventListener('click', event => {
