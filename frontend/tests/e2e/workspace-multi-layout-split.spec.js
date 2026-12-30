@@ -85,6 +85,14 @@ test('Floating Dock: drag dock button & Studio item to split, Mode A bound capsu
   await expect(pagePair.locator('.workspace-split-half[data-tab-id="page:dashboard"]')).toHaveCount(1)
   await expect(pagePair.locator('.workspace-split-half[data-tab-id="page:library"]')).toHaveCount(1)
 
+  // Reloading during a zero-document Page + Page split restores the morphed Dock and bound pair.
+  await page.reload()
+  await expect(page.locator('#workspace-tab-panel')).toHaveClass(/is-split/)
+  await expect(page.locator('body')).toHaveClass(/dock-has-doc-tabs/)
+  await expect(pagePair).toHaveCount(1)
+  await expect(pagePair.locator('.workspace-split-half[data-tab-id="page:dashboard"]')).toHaveCount(1)
+  await expect(pagePair.locator('.workspace-split-half[data-tab-id="page:library"]')).toHaveCount(1)
+
   // Right-click split pair -> Unsplit morphs Dock back to centered text pill (no docs open).
   await pagePair.locator('.workspace-split-half[data-tab-id="page:library"]').click({ button: 'right' })
   const menu = page.locator('.workspace-tab-context-menu')
@@ -168,6 +176,20 @@ test('Floating Dock: drag dock button & Studio item to split, Mode A bound capsu
   await dragToViewportSide(page, historyStudioItem, 'right')
   await expect(page.locator('#workspace-tab-panel')).toHaveClass(/is-split/)
   await expect(page.locator('.workspace-split-half[data-tab-id="page:history"]')).toHaveAttribute('data-split-side', 'right')
+
+  // Closing the page:history split half must not displace previously closed BERT from Reopen closed tab.
+  await page.locator('.workspace-split-half[data-tab-id="page:history"] .workspace-tab-close').click()
+  await expect(page.locator('#workspace-tab-panel')).not.toHaveClass(/is-split/)
+  await page.locator('.workspace-tab[data-tab-id="document:split-a"]').click({ button: 'right' })
+  await menu.locator('[data-action="reopen"]').click()
+  await expect(page.locator('.workspace-tab[data-tab-id="document:split-b"]')).toHaveCount(1)
+  await expect(reader(page, 'split-b').locator('.pdf-page-wrapper canvas')).toBeVisible({ timeout: 20000 })
+
+  // Refresh on an inactive open tab activates and refreshes it cleanly.
+  await page.locator('.workspace-tab[data-tab-id="document:split-a"]').click({ button: 'right' })
+  await menu.locator('[data-action="refresh"]').click()
+  await expect(page.locator('.workspace-tab[data-tab-id="document:split-a"]')).toHaveClass(/active/)
+  await expect(reader(page, 'split-a').locator('.pdf-page-wrapper canvas')).toBeVisible({ timeout: 20000 })
 })
 
 test('Arc Expanded: tab-to-tab drag, sidebar-to-canvas drag, bound 2-column split row, Mode A switching, and context menu', async ({ page }) => {
@@ -255,6 +277,12 @@ test('Arc Collapsed (58px): compact dual-icon split pill, tab-to-tab drag, sideb
   const pairBox = await boxOf(collapsedPair)
   expect(pairBox.width).toBeLessThanOrEqual(48)
   expect(pairBox.x + pairBox.width).toBeLessThanOrEqual(sidebarBox.x + sidebarBox.width + 1)
+
+  // Clicking each compact icon half inside the collapsed 44x34 pair independently focuses left vs right pane.
+  await collapsedPair.locator('.arc-split-half[data-arc-tab="document:split-a"]').click()
+  await expect(collapsedPair.locator('.arc-split-half[data-arc-tab="document:split-a"]')).toHaveClass(/active/)
+  await collapsedPair.locator('.arc-split-half[data-arc-tab="document:split-b"]').click()
+  await expect(collapsedPair.locator('.arc-split-half[data-arc-tab="document:split-b"]')).toHaveClass(/active/)
 
   // 2. Right-click collapsed split half -> context menu stays within viewport -> Unsplit.
   await collapsedPair.locator('.arc-split-half[data-arc-tab="document:split-a"]').click({ button: 'right' })

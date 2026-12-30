@@ -181,4 +181,10 @@ test('workspaceTabs.js syncs splitMode on layout changes, renders Dock bound spl
   assert.match(source, /workspace-split-half/)
   assert.match(source, /openWorkspaceTabMenu\(/)
   assert.match(source, /buildTabContextMenuItems\(/)
+  // Keyboard split-half reorder sync, keyboard closeSplitHalf hygiene, paired updateDropTarget guard, and Classic keepTabId unsplit.
+  assert.match(source, /prevActivePairId\s*=\s*store\.activeSplitPairId/)
+  assert.match(source, /closeSplitHalf\(store\.activeTabId\)/)
+  assert.match(source, /closeSplitHalf\(item\.dataset\.tabId\)/)
+  assert.match(source, /if\s*\(store\?\.splitMode\s*===\s*'pairs'\)\s*\{[\s\S]*?if\s*\(!event\)\s*return/)
+  assert.match(source, /exitSplit\(splitSide,\s*targetDescriptor\.id\)/)
 })

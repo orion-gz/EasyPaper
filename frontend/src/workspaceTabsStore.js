@@ -375,6 +375,7 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
         splitMode = 'groups'
         activeSplitPairId = null
         if (activePair) {
+          splitPairs = splitPairs.filter(pair => pair.id !== activePair.id)
           const remainingIds = tabs.map(item => item.id).filter(itemId => itemId !== activePair.rightId)
           split = {
             leftIds: remainingIds,
@@ -780,15 +781,20 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
       notify('split-ratio')
       return api.split
     },
-    closeSplit(keepSide) {
+    closeSplit(keepSide, explicitKeepTabId) {
       if (splitMode === 'pairs') {
         const pair = findVisiblePairById(activeSplitPairId)
         if (!pair) return api.active
-        const keepTabId = keepSide === 'left' ? pair.leftId : keepSide === 'right' ? pair.rightId : activeTabId
+        const keepTabId = (explicitKeepTabId === pair.leftId || explicitKeepTabId === pair.rightId)
+          ? explicitKeepTabId
+          : keepSide === 'left' ? pair.leftId : keepSide === 'right' ? pair.rightId : activeTabId
         return api.unsplitPair(pair.id, { keepTabId })
       }
       if (!split) return api.active
-      const keepId = keepSide === 'left' ? split.leftActiveId : keepSide === 'right' ? split.rightActiveId : activeTabId
+      const hasExplicit = typeof explicitKeepTabId === 'string' && api.visibleTabs.some(tab => tab.id === explicitKeepTabId)
+      const keepId = hasExplicit
+        ? explicitKeepTabId
+        : keepSide === 'left' ? split.leftActiveId : keepSide === 'right' ? split.rightActiveId : activeTabId
       syncTabsOrderFromSplit()
       split = null
       if (keepId) setActiveId(keepId)
@@ -916,7 +922,7 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
 
       const kept = []
       for (const tab of tabs) {
-        if (preservedIds.has(tab.id)) {
+        if (preservedIds.has(tab.id) || (minimal && !isMinimalTabAllowed(tab))) {
           kept.push(tab)
         } else {
           closedTabs.push(structuredClone(tab))

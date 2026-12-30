@@ -527,4 +527,18 @@ test('workspace-layouts.css and workspaceLayoutChrome.js style and wire multi-la
   assert.match(chrome, /classifyVerticalTabDrop\(/)
   assert.match(chrome, /arc-split-pair/)
   assert.match(chrome, /is-drag-hidden/)
+
+  // Critical XSS guard: never interpolate untrusted tab titles or IDs into close button innerHTML attributes.
+  assert.doesNotMatch(chrome, /data-arc-close-tab="\$\{/)
+  assert.doesNotMatch(chrome, /class="arc-doc-close"[^>]*aria-label="\$\{/)
+  assert.match(chrome, /dataset\.arcCloseTab\s*=/)
+
+  // Important Studio popover recovery: closeStudioMenu & toggleStudioMenu always clear is-drag-hidden.
+  const closeStudioMatch = chrome.match(/function closeStudioMenu\([^)]*\)\s*\{[\s\S]*?\n  \}/)
+  assert.ok(closeStudioMatch && /is-drag-hidden/.test(closeStudioMatch[0]), 'closeStudioMenu must clear is-drag-hidden')
+
+  // Important collapsed Arc overflow guard: hide horizontal overflow & scrollbars and cap pair width cleanly.
+  assert.match(clean, /\.arc-open-docs-list\s*\{[\s\S]*?overflow-x\s*:\s*hidden[\s\S]*?scrollbar-width\s*:\s*none/)
+  assert.match(clean, /\.arc-open-docs-list::-webkit-scrollbar\s*\{[\s\S]*?display\s*:\s*none/)
+  assert.match(clean, /\.app-sidebar\.collapsed\s+\.arc-split-pair\s*\{[\s\S]*?width\s*:\s*min\(44px,\s*100%\)/)
 })

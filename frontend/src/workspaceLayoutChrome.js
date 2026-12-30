@@ -127,6 +127,7 @@ export function installWorkspaceLayoutChrome({
   })
 
   let studioCloseTimer = null
+  let studioDragging = false
   let lastStudioPage = loadLastStudioPage()
 
   function closeStudioMenu(immediate = false) {
@@ -134,19 +135,27 @@ export function installWorkspaceLayoutChrome({
       clearTimeout(studioCloseTimer)
       studioCloseTimer = null
     }
+    const wasStudioDragging = studioDragging
+    studioDragging = false
+    dockStudioMenu.classList.remove('is-drag-hidden')
     const trigger = dockNavCluster.querySelector('[data-dock-studio]')
     trigger?.setAttribute('aria-expanded', 'false')
-    if (dockStudioMenu.hidden) return
+    if (dockStudioMenu.hidden) {
+      if (wasStudioDragging) endExternalDrag?.()
+      return
+    }
     dockStudioMenu.classList.remove('is-open')
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     if (immediate || reduced) {
       dockStudioMenu.hidden = true
+      if (wasStudioDragging) endExternalDrag?.()
       return
     }
     studioCloseTimer = window.setTimeout(() => {
       dockStudioMenu.hidden = true
       studioCloseTimer = null
     }, 200)
+    if (wasStudioDragging) endExternalDrag?.()
   }
 
   function syncStudioButton() {
@@ -185,7 +194,8 @@ export function installWorkspaceLayoutChrome({
       studioCloseTimer = null
     }
     renderStudioMenu(lastActivePage)
-    dockStudioMenu.classList.remove('is-open')
+    studioDragging = false
+    dockStudioMenu.classList.remove('is-open', 'is-drag-hidden')
     dockStudioMenu.hidden = false
     trigger.setAttribute('aria-expanded', 'true')
 
@@ -302,7 +312,6 @@ export function installWorkspaceLayoutChrome({
     }, { x: event.clientX, y: event.clientY, anchor: btn })
   })
 
-  let studioDragging = false
   dockStudioMenu.addEventListener('pointerdown', armDockPointerDown)
   dockStudioMenu.addEventListener('mousedown', armDockPointerDown)
   dockStudioMenu.addEventListener('dragstart', event => {
@@ -787,9 +796,14 @@ export function installWorkspaceLayoutChrome({
           <span class="arc-doc-title"></span>
           ${pane ? `<span class="arc-doc-pane">${pane}</span>` : ''}
           ${tab.status ? `<span class="workspace-tab-status ${tab.status}">${icon(tab.status === 'busy' ? 'refreshCw' : tab.status === 'error' ? 'alertTriangle' : 'checkCircle', 11, 'aria-hidden="true"')}</span>` : ''}
-          <button type="button" class="arc-doc-close" data-arc-close-tab="${tab.id}" aria-label="${t('navigation:tabs.close', { title: tab.title })}">×</button>
+          <button type="button" class="arc-doc-close">×</button>
         `
         row.querySelector('.arc-doc-title').textContent = tab.title
+        const closeBtn = row.querySelector('.arc-doc-close')
+        if (closeBtn) {
+          closeBtn.dataset.arcCloseTab = tab.id
+          closeBtn.setAttribute('aria-label', t('navigation:tabs.close', { title: tab.title }))
+        }
       }
 
       const renderArcPairRow = (row, entry) => {
@@ -824,9 +838,14 @@ export function installWorkspaceLayoutChrome({
             <span class="arc-doc-icon">${icon(tabDisplayIcon(tab), 13, 'aria-hidden="true"')}</span>
             <span class="arc-doc-title"></span>
             ${tab.status ? `<span class="workspace-tab-status ${tab.status}">${icon(tab.status === 'busy' ? 'refreshCw' : tab.status === 'error' ? 'alertTriangle' : 'checkCircle', 10, 'aria-hidden="true"')}</span>` : ''}
-            <button type="button" class="arc-doc-close" data-arc-close-tab="${tab.id}" aria-label="${t('navigation:tabs.close', { title: halfTitle })}">×</button>
+            <button type="button" class="arc-doc-close">×</button>
           `
           half.querySelector('.arc-doc-title').textContent = halfTitle
+          const closeBtn = half.querySelector('.arc-doc-close')
+          if (closeBtn) {
+            closeBtn.dataset.arcCloseTab = tab.id
+            closeBtn.setAttribute('aria-label', t('navigation:tabs.close', { title: halfTitle }))
+          }
           return half
         }
 

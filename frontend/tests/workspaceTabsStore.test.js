@@ -660,3 +660,53 @@ test('pairs mode persists splitPairs and activeSplitPairId across reload and san
   assert.deepEqual(generalRestored.splitPairs.map(p => p.id), [p1.id])
   assert.equal(generalRestored.splitPairs.some(p => p.id === p2.id), false)
 })
+
+test('Classic exit-split then navigating elsewhere does not resurrect exited pair on return to Dock/Arc', () => {
+  const { store } = setup(null, { splitMode: 'pairs' })
+  store.restoreWorkspace()
+  store.openTab('document', 'a', 'EEGNet.pdf')
+  store.openTab('page', 'library', 'Library')
+  store.openTab('document', 'b', 'BERT.pdf')
+  store.openTab('page', 'notes', 'Notes')
+
+  const p1 = store.pairTabs('document:a', 'page:library', { focused: 'left', ratio: 0.6 })
+  const p2 = store.pairTabs('document:b', 'page:notes', { focused: 'right', ratio: 0.45 })
+  store.activateTab('document:a')
+  assert.equal(store.activeSplitPairId, p1.id)
+
+  // Switch to Classic -> exit split -> navigate to Dashboard -> switch back to Dock/Arc.
+  store.setSplitMode('groups')
+  store.closeSplit('right')
+  store.activateTab('page:dashboard')
+  store.setSplitMode('pairs')
+
+  assert.equal(store.activeSplitPairId, null)
+  assert.equal(store.activeTabId, 'page:dashboard')
+  assert.equal(store.getPairOf('document:a'), null)
+  assert.equal(store.getPairOf('page:library'), null)
+  assert.deepEqual(store.splitPairs.map(p => p.id), [p2.id])
+})
+
+test('Classic closeSplit honors explicit keepTabId and minimal closeOtherTabs preserves hidden non-minimal tabs', () => {
+  const { store } = setup()
+  store.restoreWorkspace()
+  store.openTab('page', 'notes', 'Notes')
+  store.openTab('page', 'graph', 'Graph')
+  store.openTab('document', 'a', 'A.pdf')
+  store.openTab('document', 'b', 'B.pdf')
+  store.activateTab('document:a')
+  store.splitTab('document:b', 'right')
+  // Left group has [dashboard, notes, graph, a] with a active; closing split keeping inactive page:notes lands on page:notes.
+  store.closeSplit('left', 'page:notes')
+  assert.equal(store.split, null)
+  assert.equal(store.activeTabId, 'page:notes')
+
+  // Minimal mode closeOtherTabs closes other visible tabs without deleting hidden non-minimal tabs.
+  store.setMinimal(true)
+  store.activateTab('document:a')
+  store.closeOtherTabs('document:a', { keepPair: false, keepStandalonePages: false })
+  assert.equal(store.tabs.some(t => t.id === 'document:b'), false)
+  assert.equal(store.tabs.some(t => t.id === 'page:library'), true)
+  assert.equal(store.tabs.some(t => t.id === 'page:notes'), true)
+  assert.equal(store.tabs.some(t => t.id === 'page:graph'), true)
+})

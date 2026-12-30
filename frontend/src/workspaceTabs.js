@@ -376,7 +376,7 @@ export function createWorkspaceTabs(adapter) {
       sidebar: adapter.toggleSidebar,
       fullscreen: () => document.fullscreenElement ? document.exitFullscreen() : shell.requestFullscreen(),
       canClose: () => Boolean(store?.active) && !(isMinimalUi() && store.activeTabId === 'page:library'),
-      closeTab: () => enqueue(() => closeTab(store.activeTabId)),
+      closeTab: () => enqueue(() => closeSplitHalf(store.activeTabId)),
       canReopen: () => Boolean(store?.canReopen),
       reopenTab: () => enqueue(async () => {
         const tab = store.reopenTab()
@@ -681,7 +681,8 @@ export function createWorkspaceTabs(adapter) {
   }
   function updateDropTarget(list, groupEl, event = null) {
     clearDropTarget()
-    if (store?.splitMode === 'pairs' && event) {
+    if (store?.splitMode === 'pairs') {
+      if (!event) return
       const halfEl = event.target?.closest?.('.workspace-split-half')
       if (halfEl && list.contains(halfEl)) {
         if (halfEl.dataset.tabId === dragId) return
@@ -721,9 +722,22 @@ export function createWorkspaceTabs(adapter) {
         dropPairAction = { type: 'reorder', beforeId }
         return
       }
-      if (dragSource?.origin === 'dock-nav' || dragSource?.origin === 'dock-studio') {
+      if (dragSource?.origin === 'dock-nav' || dragSource?.origin === 'dock-studio' || dragSource?.kind !== 'document') {
         return
       }
+      const entries = [...list.children].filter(el =>
+        el.matches?.('.workspace-tab, .workspace-split-pair') && el.dataset.tabId !== dragId,
+      )
+      const nextEntry = entries.find(el => {
+        const rect = el.getBoundingClientRect()
+        return dragX < rect.left + rect.width / 2
+      })
+      const beforeId = nextEntry?.dataset.tabId || nextEntry?.querySelector?.('[data-tab-id]')?.dataset.tabId
+      dropBeforeId = beforeId
+      dropTarget = nextEntry || entries.at(-1)
+      dropTarget?.classList.add(nextEntry ? 'drop-before' : 'drop-after')
+      dropPairAction = { type: 'reorder', beforeId }
+      return
     }
     const items = [...list.children].filter(item => item.matches?.('.workspace-tab') && item.dataset.tabId !== dragId)
     const next = items.find(item => {
@@ -813,7 +827,7 @@ export function createWorkspaceTabs(adapter) {
           enqueue(() => splitWithTarget(source, pairAction.side, { companionId: pairAction.companionId }))
         } else if (pairAction?.type === 'reorder') {
           enqueue(() => reorderOrUnbindTab(id, pairAction.beforeId))
-        } else if (source?.origin !== 'dock-nav' && source?.origin !== 'dock-studio') {
+        } else if (source?.kind === 'document' && source?.origin !== 'dock-nav' && source?.origin !== 'dock-studio') {
           enqueue(() => reorderOrUnbindTab(id, beforeId))
         }
         return
@@ -1467,9 +1481,9 @@ export function createWorkspaceTabs(adapter) {
     if (!store.swapSplit(pairId)) return
     await syncView({ push: false })
   }
-  async function exitSplit(keepSide) {
+  async function exitSplit(keepSide, keepTabId) {
     if (!store.activeViewSplit) return
-    store.closeSplit(keepSide)
+    store.closeSplit(keepSide, keepTabId)
     await syncView({ push: true })
   }
   async function closeSplitHalf(id) {
@@ -1629,7 +1643,7 @@ export function createWorkspaceTabs(adapter) {
             if (wasActive) await syncView({ push: true })
             else render()
           } else if (store.split) {
-            await exitSplit(splitSide)
+            await exitSplit(splitSide, targetDescriptor.id)
           }
           return
         }
@@ -1652,8 +1666,9 @@ export function createWorkspaceTabs(adapter) {
         if (action === 'refresh') {
           if (targetDescriptor.kind === 'page') {
             ensureDescriptorTab(targetDescriptor)
-            if (!visibleIds.has(targetDescriptor.id)) await activate(targetDescriptor.id)
-            await syncView({ push: false, refreshPageIds: new Set([targetDescriptor.id]) })
+            const wasVisible = visibleIds.has(targetDescriptor.id)
+            if (!wasVisible) store.activateTab(targetDescriptor.id)
+            await syncView({ push: !wasVisible, refreshPageIds: new Set([targetDescriptor.id]) })
           } else {
             if (!visibleIds.has(targetDescriptor.id)) await activate(targetDescriptor.id)
             if (frames.get(targetDescriptor.id)?.frame.contentWindow?.__easypaperDocument?.ready) {
@@ -1736,7 +1751,7 @@ export function createWorkspaceTabs(adapter) {
     if (event.key === 'ArrowLeft') next = (index + visible.length - 1) % visible.length
     if (event.key === 'Home') next = 0
     if (event.key === 'End') next = visible.length - 1
-    if (event.key === 'Delete') { event.preventDefault(); enqueue(() => closeTab(item.dataset.tabId)); return }
+    if (event.key === 'Delete') { event.preventDefault(); enqueue(() => closeSplitHalf(item.dataset.tabId)); return }
     if (next !== undefined) {
       event.preventDefault()
       if (event.altKey && event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
@@ -1748,13 +1763,17 @@ export function createWorkspaceTabs(adapter) {
         const destination = event.key === 'ArrowRight' ? index + 2 : next
         const prevSplit = store.split
         const prevGroup = prevSplit ? store.getGroupOf(item.dataset.tabId) : null
+        const prevActivePairId = store.activeSplitPairId
         suppressNextTabFlip = true
         try {
           store.reorderTabs(item.dataset.tabId, visible[destination]?.id)
         } finally {
           suppressNextTabFlip = false
         }
-        if (prevSplit && (!store.split || store.getGroupOf(item.dataset.tabId) !== prevGroup)) {
+        if (
+          (prevSplit && (!store.split || store.getGroupOf(item.dataset.tabId) !== prevGroup))
+          || prevActivePairId !== store.activeSplitPairId
+        ) {
           enqueue(() => syncView({ push: true }))
         }
         tabGroupsEl.querySelector(`[data-tab-id="${CSS.escape(item.dataset.tabId)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -1771,7 +1790,7 @@ export function createWorkspaceTabs(adapter) {
     const key = event.key.toLowerCase()
     if (!event.shiftKey && key === 'w') {
       event.preventDefault()
-      if (!event.repeat) enqueue(() => closeTab(store.activeTabId))
+      if (!event.repeat) enqueue(() => closeSplitHalf(store.activeTabId))
       return
     }
     if (!event.shiftKey && key === 'b') {

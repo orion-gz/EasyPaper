@@ -986,6 +986,11 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-nav-sect
   gap: 2px;
   max-height: 176px;
   overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.arc-open-docs-list::-webkit-scrollbar {
+  display: none;
 }
 body[data-ui-layout="arc"]:not(.minimal-ui) .arc-open-docs-list > .ui-sliding-arc-doc {
   border-radius: 6px;
@@ -1154,7 +1159,7 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-doc-clos
   opacity: 0.9;
 }
 body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-split-pair {
-  width: 44px;
+  width: min(44px, 100%);
   height: 34px;
   margin-inline: auto;
   padding: 2px;
