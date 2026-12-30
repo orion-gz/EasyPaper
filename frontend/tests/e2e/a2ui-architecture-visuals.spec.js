@@ -236,16 +236,27 @@ test('Brief modal renders thesis-first SandboxVisual with setupCanvas, theme(), 
         height: 360,
         html: `
           <div class="ep-stack">
-            <div class="ep-row" style="justify-content:space-between">
-              <span id="brief-hz" class="ep-badge ep-badge--accent">10 Hz</span>
-              <button type="button" class="ep-cite" data-ep-page="3">p. 3</button>
+            <div class="ep-toolbar" style="justify-content:space-between">
+              <div class="ep-segmented" role="group">
+                <button type="button" class="ep-btn is-active" data-freq="10">Motor (10 Hz)</button>
+                <button type="button" class="ep-btn" data-freq="16">SSVEP (16 Hz)</button>
+              </div>
+              <div class="ep-row">
+                <select id="b-mult" class="ep-select"><option value="2" selected>D=2</option><option value="4">D=4</option></select>
+                <label class="ep-check"><input id="b-dw" type="checkbox" checked><span>Depthwise</span></label>
+                <input id="b-note" class="ep-input" type="text" value="C3,Cz,C4" style="width:88px">
+                <button type="button" class="ep-cite" data-ep-page="3">p. 3</button>
+              </div>
             </div>
-            <div class="ep-card ep-slider-row">
-              <label for="bf">Bandpass</label>
-              <input id="bf" type="range" min="4" max="24" value="10">
-              <span id="bf-v" class="ep-slider-val">10</span>
+            <div class="ep-stage"><canvas id="brief-cv" style="width:100%;height:160px"></canvas></div>
+            <div class="ep-grid">
+              <div class="ep-kpi">
+                <span class="ep-kpi-label">Active Mode</span>
+                <output id="brief-hz" class="ep-kpi-value">10 Hz · D=2 · DW</output>
+                <div class="ep-bar"><div id="brief-bar" class="ep-bar-fill ep-bar-fill--success" style="width:12%"></div></div>
+              </div>
+              <table class="ep-table"><thead><tr><th>Ch</th><th>Filter</th></tr></thead><tbody><tr><td id="brief-ch-cell">C3,Cz,C4</td><td id="brief-mode-cell">Depthwise</td></tr></tbody></table>
             </div>
-            <div class="ep-stage"><canvas id="brief-cv" style="width:100%;height:180px"></canvas></div>
             <div class="ep-stage" style="padding:6px">
               <svg id="brief-svg" viewBox="0 0 220 36" style="width:100%;height:auto;display:block">
                 <path data-ep-flow d="M 10 18 Q 110 2, 210 18" fill="none" stroke="var(--ep-accent)" stroke-width="2"/>
@@ -254,24 +265,40 @@ test('Brief modal renders thesis-first SandboxVisual with setupCanvas, theme(), 
           </div>`,
         css: '',
         js: `
-          const sl = document.getElementById('bf');
+          let freq = 10;
+          const mult = document.getElementById('b-mult');
+          const dw = document.getElementById('b-dw');
+          const note = document.getElementById('b-note');
           const hz = document.getElementById('brief-hz');
-          const val = document.getElementById('bf-v');
+          const bar = document.getElementById('brief-bar');
+          const chCell = document.getElementById('brief-ch-cell');
+          const modeCell = document.getElementById('brief-mode-cell');
+          const btns = Array.from(document.querySelectorAll('.ep-segmented .ep-btn'));
+          function sync() {
+            hz.textContent = freq + ' Hz · D=' + mult.value + ' · ' + (dw.checked ? 'DW' : 'Dense');
+            bar.style.width = dw.checked ? '12%' : '100%';
+            chCell.textContent = note.value;
+            modeCell.textContent = dw.checked ? 'Depthwise' : 'Dense';
+          }
+          btns.forEach(b => b.addEventListener('click', () => {
+            freq = Number(b.dataset.freq);
+            btns.forEach(x => x.classList.toggle('is-active', x === b));
+            sync();
+          }));
+          mult.addEventListener('change', sync);
+          dw.addEventListener('change', sync);
+          note.addEventListener('input', sync);
+          sync();
           const cv = window.easypaper.viz.setupCanvas(document.getElementById('brief-cv'));
-          sl.addEventListener('input', () => {
-            hz.textContent = sl.value + ' Hz';
-            val.textContent = sl.value;
-          });
           cv.startLoop((ctx, { width, height, t, theme }) => {
             ctx.clearRect(0, 0, width, height);
             ctx.fillStyle = theme.accent;
             ctx.fillRect(14, 14, Math.max(40, width - 28), 18);
-            ctx.strokeStyle = theme.success;
+            ctx.strokeStyle = dw.checked ? theme.success : theme.warning;
             ctx.lineWidth = 3;
             ctx.beginPath();
-            const f = Number(sl.value);
             for (let x = 14; x < width - 14; x += 3) {
-              const y = height * 0.62 + Math.sin((x / 36) * (f / 4) + t * 2.5) * 28;
+              const y = height * 0.62 + Math.sin((x / 36) * (freq / 4) + t * 2.5) * 28;
               x === 14 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
             }
             ctx.stroke();
@@ -315,9 +342,14 @@ test('Brief modal renders thesis-first SandboxVisual with setupCanvas, theme(), 
   expect(nonEmptyPixels).toBeGreaterThan(1500)
   await expect(frame.locator('#brief-svg .ep-flow-dot')).toHaveCount(1)
 
-  await frame.locator('#bf').fill('16')
-  await frame.locator('#bf').dispatchEvent('input')
-  await expect(frame.locator('#brief-hz')).toHaveText('16 Hz')
+  // Diverse I/O controls (segmented mode button, dropdown, checkbox, text input) all update live outputs
+  await frame.getByRole('button', { name: 'SSVEP (16 Hz)' }).click()
+  await frame.locator('#b-mult').selectOption('4')
+  await frame.locator('#b-dw').uncheck()
+  await frame.locator('#b-note').fill('O1,Oz,O2')
+  await expect(frame.locator('#brief-hz')).toHaveText('16 Hz · D=4 · Dense')
+  await expect(frame.locator('#brief-ch-cell')).toHaveText('O1,Oz,O2')
+  await expect(frame.locator('#brief-mode-cell')).toHaveText('Dense')
 
   // Clicking p. 3 closes Brief modal and jumps viewer to page 3
   await frame.getByRole('button', { name: 'p. 3' }).click()

@@ -171,6 +171,8 @@ def test_render_a2ui_skill_prompt_and_compile_reasons():
     assert "window.easypaper.jumpPage" in eph_html
     assert "window.easypaper.viz.setupCanvas" in eph_html
     assert "animateSvgFlow" in eph_html
+    assert ".ep-segmented" in eph_html and ".ep-select" in eph_html and ".ep-input" in eph_html
+    assert ".ep-check" in eph_html and ".ep-table" in eph_html and ".ep-bar" in eph_html
     assert "create3DStage" not in eph_html
     assert 'doc_id="doc1"' in eph_html
     assert "Korean (ko)" in eph_html
@@ -180,6 +182,10 @@ def test_render_a2ui_skill_prompt_and_compile_reasons():
     visual_blocks = re.findall(r"^<visual\b[\s\S]*?^</visual>", eph_html, flags=re.IGNORECASE | re.MULTILINE)
     assert len(visual_blocks) >= 2
     assert any("setupCanvas" in vb for vb in visual_blocks)
+    # Examples themselves should demonstrate diverse I/O components beyond sliders alone
+    all_examples = "\n".join(visual_blocks)
+    assert "<select" in all_examples or 'type="checkbox"' in all_examples
+    assert "<output" in all_examples or ".ep-bar" in all_examples or "ep-bar" in all_examples
     for idx, vblock in enumerate(visual_blocks):
         vsurf, vreason = compile_html_visual_surface_with_reason(
             vblock,

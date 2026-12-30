@@ -338,11 +338,14 @@ code, pre {
   font-size: 12px;
 }
 svg { font-family: var(--ep-font, system-ui, -apple-system, sans-serif); max-width: 100%; }
-button, input, select {
+button, input, select, textarea {
   font: inherit;
   color: inherit;
 }
-input[type="range"] { accent-color: var(--ep-accent, #2563eb); cursor: pointer; }
+input[type="range"], input[type="checkbox"], input[type="radio"] {
+  accent-color: var(--ep-accent, #2563eb);
+  cursor: pointer;
+}
 .ep-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ep-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .ep-grid {
@@ -473,6 +476,124 @@ input[type="range"] { accent-color: var(--ep-accent, #2563eb); cursor: pointer; 
   border-color: color-mix(in srgb, var(--ep-accent, #2563eb) 54%, var(--ep-border, transparent));
   background: color-mix(in srgb, var(--ep-accent, #2563eb) 14%, transparent);
   color: var(--ep-accent, #2563eb);
+}
+.ep-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--ep-border-subtle, var(--ep-border, rgba(148, 163, 184, 0.24)));
+  background: var(--ep-well, rgba(148, 163, 184, 0.05));
+}
+.ep-segmented .ep-btn {
+  border-color: transparent;
+  background: transparent;
+  padding: 3px 9px;
+}
+.ep-segmented .ep-btn.is-active {
+  border-color: color-mix(in srgb, var(--ep-accent, #2563eb) 46%, var(--ep-border, transparent));
+  background: var(--ep-surface, rgba(148, 163, 184, 0.14));
+  color: var(--ep-accent, #2563eb);
+}
+.ep-select, .ep-input {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ep-border, rgba(148, 163, 184, 0.32));
+  background: var(--ep-surface, transparent);
+  color: var(--ep-text, inherit);
+  font-size: 12px;
+  line-height: 1.35;
+  min-width: 0;
+  max-width: 100%;
+}
+.ep-select { cursor: pointer; }
+.ep-input:focus-visible, .ep-select:focus-visible, .ep-btn:focus-visible {
+  outline: 2px solid var(--ep-accent, #2563eb);
+  outline-offset: 1px;
+}
+.ep-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ep-border-subtle, var(--ep-border, rgba(148, 163, 184, 0.24)));
+  background: var(--ep-well, rgba(148, 163, 184, 0.04));
+  color: var(--ep-text-secondary, inherit);
+  font-size: 11.5px;
+  cursor: pointer;
+  user-select: none;
+}
+.ep-check:hover {
+  background: var(--ep-hover, rgba(148, 163, 184, 0.1));
+  color: var(--ep-text, inherit);
+}
+.ep-kpi {
+  border: 1px solid var(--ep-border-subtle, var(--ep-border, rgba(148, 163, 184, 0.24)));
+  border-radius: 7px;
+  background: var(--ep-well, rgba(148, 163, 184, 0.05));
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ep-kpi-label {
+  font-size: 11px;
+  color: var(--ep-text-muted, var(--ep-text-secondary, inherit));
+}
+.ep-kpi-value {
+  font-family: var(--ep-mono, ui-monospace, monospace);
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ep-text, inherit);
+}
+.ep-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ep-border-subtle, rgba(148, 163, 184, 0.18));
+  overflow: hidden;
+}
+.ep-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ep-accent, #2563eb);
+  transition: width 0.2s ease;
+}
+.ep-bar-fill--success { background: var(--ep-success, #10b981); }
+.ep-bar-fill--warning { background: var(--ep-warning, #f59e0b); }
+.ep-bar-fill--info { background: var(--ep-info, #0ea5e9); }
+.ep-bar-fill--error { background: var(--ep-error, #ef4444); }
+.ep-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.ep-table th, .ep-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--ep-border-subtle, rgba(148, 163, 184, 0.18));
+  text-align: left;
+}
+.ep-table th {
+  font-weight: 600;
+  color: var(--ep-text-secondary, inherit);
+  background: var(--ep-well, rgba(148, 163, 184, 0.05));
+}
+.ep-log {
+  border: 1px solid var(--ep-border-subtle, var(--ep-border, rgba(148, 163, 184, 0.24)));
+  border-radius: 7px;
+  background: var(--ep-well, rgba(148, 163, 184, 0.05));
+  padding: 7px 10px;
+  font-family: var(--ep-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.5;
+  max-height: 140px;
+  overflow-y: auto;
+  color: var(--ep-text-secondary, inherit);
 }
 .ep-slider-row {
   display: grid;

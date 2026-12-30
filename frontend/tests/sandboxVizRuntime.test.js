@@ -11,10 +11,19 @@ test('buildSandboxSrcdoc injects unopinionated canvas/SVG/theme viz helpers and 
     channelToken: 'tok_viz_1',
   })
 
-  // Built-in neutral stage/toolbar/animation CSS utilities injected before user CSS
+  // Built-in neutral stage/toolbar/I-O/animation CSS utilities injected before user CSS
   assert.match(doc, /\.ep-stage\s*\{/)
   assert.match(doc, /\.ep-toolbar\s*\{/)
   assert.match(doc, /\.ep-btn\s*\{/)
+  assert.match(doc, /\.ep-segmented\s*\{/)
+  assert.match(doc, /\.ep-select\s*\{/)
+  assert.match(doc, /\.ep-input\s*\{/)
+  assert.match(doc, /\.ep-check\s*\{/)
+  assert.match(doc, /\.ep-kpi\s*\{/)
+  assert.match(doc, /\.ep-bar\s*\{/)
+  assert.match(doc, /\.ep-bar-fill\s*\{/)
+  assert.match(doc, /\.ep-table\s*\{/)
+  assert.match(doc, /\.ep-log\s*\{/)
   assert.match(doc, /\.ep-edge-flow\s*\{/)
   assert.match(doc, /@keyframes\s+ep-dash-flow/)
   assert.ok(doc.indexOf('.ep-stage {') < doc.indexOf('.ep-stage { min-height: 240px; }'))

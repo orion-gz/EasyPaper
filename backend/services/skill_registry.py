@@ -517,7 +517,9 @@ def render_a2ui_skill_prompt(
         else:
             html_hint = (
                 f"For research document ({document_type}), design a thesis-first interactive visual around the paper's actual claim, bottleneck, or mechanism: "
-                "use custom `<canvas>` (`window.easypaper.viz.setupCanvas` + `theme()`) or inline SVG (`animateSvgFlow`) to animate the domain's real signal/data transformation, baseline-vs-proposed contrast, or mathematical/physical/biological/economic dynamics — never flat vertical card stacks or repetitive generic box templates — with EasyPaper `--ep-*` tokens and `.ep-cite` page-jump buttons."
+                "use custom `<canvas>` (`window.easypaper.viz.setupCanvas` + `theme()`) or inline SVG (`animateSvgFlow`) paired with whichever standalone I/O components fit best "
+                "(segmented switches, `<select>`, checkboxes, text/number inputs, step/play controls, clickable canvas/SVG, sliders, live `<output>` KPIs, `.ep-bar` bars, `.ep-table` tables, `.ep-log` traces — never `<form>`, never flat card stacks or generic box templates) "
+                "with EasyPaper `--ep-*` tokens and `.ep-cite` page-jump buttons."
             )
         html_template = _load_builtin_html_visual_body()
         rendered_html = (

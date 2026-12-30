@@ -77,8 +77,12 @@ How to build it:
   page buttons in normal HTML outside `<script>` so the core message and page links stay visible and clickable
   even without JavaScript.
 - Use `<canvas>` (`window.easypaper.viz.setupCanvas` + `theme()`) or inline `<svg>` (`animateSvgFlow` + CSS/JS)
-  for the animated centerpiece, with 1–2 meaningful paper-grounded interactive controls (sliders, mode toggles,
-  or step/play buttons) when adjusting a variable clarifies how the method or result works.
+  for the animated centerpiece. Do NOT restrict interactivity to sliders alone — pick the input and output
+  components that fit the paper (standalone, NEVER wrapped in `<form>`): segmented scenario/ablation switches
+  (`.ep-segmented`), `<select class="ep-select">` dataset/case pickers, checkboxes (`.ep-check`), text/number
+  inputs (`.ep-input`), play/step buttons, direct canvas/SVG click-or-drag interaction, or sliders only for
+  continuous parameters, paired with live `<output>` KPI cards (`.ep-kpi`), comparison bars (`.ep-bar`),
+  compact data/matrix tables (`.ep-table`), or event logs (`.ep-log`).
 - It must fit any width from 260px to 900px+ (Brief modal, Notes tab, and expanded full-screen lightbox) without
   horizontal scrolling. Stack multi-column strips to a single column below 480px. Keep initial height compact
   (~380–560px at 560px width) and never use `vh` units.

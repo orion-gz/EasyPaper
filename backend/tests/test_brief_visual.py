@@ -67,8 +67,41 @@ def test_instruction_carries_thesis_first_design_principles_and_viz_helpers():
     assert "window.easypaper.viz.setupCanvas" in text
     assert "window.easypaper.viz.animateSvgFlow" in text
     assert "window.easypaper.viz.theme()" in text
+    assert ".ep-segmented" in text and ".ep-select" in text and ".ep-input" in text and ".ep-check" in text
+    assert ".ep-table" in text and ".ep-bar" in text
     assert "Prefer HTML boxes laid out with CSS grid or flex" not in text
     assert "Animate with CSS only" not in text
+
+
+def test_diverse_io_components_without_form_validate_cleanly_in_brief():
+    io_visual = '''<visual title="Sparse vs Dense Routing Comparison" height="400">
+<div class="ep-stack">
+  <div class="ep-toolbar">
+    <div class="ep-segmented" role="group">
+      <button type="button" class="ep-btn is-active" data-mode="proposed">Proposed</button>
+      <button type="button" class="ep-btn" data-mode="baseline">Baseline</button>
+    </div>
+    <select id="ds" class="ep-select"><option value="a">Dataset A</option><option value="b">Dataset B</option></select>
+    <label class="ep-check"><input id="ablate" type="checkbox"><span>Ablate gate</span></label>
+    <input id="tok" class="ep-input" type="text" value="alpha beta" aria-label="Sample input">
+  </div>
+  <div class="ep-stage"><canvas id="io-cv" style="width:100%;height:160px"></canvas></div>
+  <div class="ep-grid">
+    <div class="ep-kpi"><span class="ep-kpi-label">Accuracy</span><output id="acc" class="ep-kpi-value">94.2%</output></div>
+    <div class="ep-card"><div class="ep-bar"><div class="ep-bar-fill" style="width:72%"></div></div></div>
+  </div>
+  <table class="ep-table"><thead><tr><th>Variant</th><th>FLOPs</th></tr></thead><tbody><tr><td>Sparse</td><td>1.2G</td></tr></tbody></table>
+  <button type="button" class="ep-cite" data-ep-page="4">p. 4</button>
+</div>
+<script>
+const out = document.getElementById('acc');
+document.getElementById('ds').addEventListener('change', (e) => { out.textContent = e.target.value === 'a' ? '94.2%' : '91.8%'; });
+</script>
+</visual>'''
+    surface = brief_visual.validate_visual(io_visual, "doc", 12)
+    root = brief_visual._root(surface)
+    assert root["type"] == "SandboxVisual"
+    assert "<select" in root["html"] and "<table" in root["html"] and "<output" in root["html"]
 
 
 def test_thesis_first_canvas_visual_with_static_framing_validates_cleanly():
