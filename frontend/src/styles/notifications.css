@@ -1,0 +1,740 @@
+/* ==========================================================================
+   Background Task Completion Notifications — 3-Design Native Surface System
+   Each workspace layout gets its own unmistakable notification architecture:
+     1. dock    (default): Floating 20px squircle island, 34px circular medallion,
+                           open airy interior, right-aligned 999px monochrome pill CTA
+     2. arc              : Linear/Raycast 10px compact horizontal command toast,
+                           0px topbar clearance, 6px icon tile, 5px mono metric chip,
+                           inline 6px command action button on the right
+     3. classic          : Zotero 7 sharp 5px archival desktop notice, 1px hairline
+                           frame, 4px framed icon, clean right-aligned 4px archival ink button
+   Single-elevation rule, zero left accent bars, zero neon glows, zero CJK italic,
+   full 32-preset CSS custom property integrity, and prefers-reduced-motion.
+   ========================================================================== */
+
+/* ── 0. Shared Base & Stack Region (Minimal UI & Fallback) ── */
+.bg-notifications {
+  --notice-top: calc(var(--topbar-h, 48px) + 12px);
+  --notice-right: 16px;
+  --notice-shift-x: 0px;
+  position: fixed;
+  top: var(--notice-top);
+  right: var(--notice-right);
+  z-index: var(--z-toast, 12500);
+  width: min(368px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  transform: translate3d(var(--notice-shift-x), 0, 0);
+  transition: transform 240ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.bg-notifications:empty {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  body.ai-panel-open .bg-notifications {
+    --notice-shift-x: calc(-1 * var(--ai-panel-width, 400px));
+  }
+}
+
+.bg-notice {
+  --notice-tone: var(--control-accent, #264b8a);
+  position: relative;
+  pointer-events: auto;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md, 8px);
+  box-shadow: var(--shadow-floating);
+  font-family: var(--font-body);
+  cursor: default;
+  transition:
+    background-color 140ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 140ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow 180ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 180ms ease,
+    transform 200ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1));
+  animation: bg-notice-in 220ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.bg-notice[data-tone="success"] {
+  --notice-tone: var(--success, #15803d);
+}
+.bg-notice[data-tone="warning"] {
+  --notice-tone: var(--warning, #b45309);
+}
+.bg-notice[data-tone="error"] {
+  --notice-tone: var(--error, #dc2626);
+}
+.bg-notice[data-tone="info"] {
+  --notice-tone: var(--control-accent, #264b8a);
+}
+
+.bg-notice.is-clickable {
+  cursor: pointer;
+}
+
+.bg-notice.is-leaving {
+  pointer-events: none;
+  animation: bg-notice-out 160ms var(--ease-in-quick, cubic-bezier(0.4, 0, 1, 1)) forwards;
+}
+
+.bg-notice-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+}
+
+.bg-notice-icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm, 6px);
+  background: color-mix(in srgb, var(--notice-tone) 12%, var(--bg-elevated));
+  color: var(--notice-tone);
+  margin-top: 1px;
+}
+
+.bg-notice-icon svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.bg-notice-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bg-notice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bg-notice-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bg-notice-meta {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs, 4px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.bg-notice-target {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+body[data-ui-style="editorial"] .bg-notice-target {
+  font-family: var(--font-serif-editorial);
+}
+
+.bg-notice-detail {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bg-notice[data-tone="error"] .bg-notice-detail {
+  color: var(--danger-text, var(--error));
+}
+
+.bg-notice-close {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  margin: -2px -2px 0 0;
+  transition: background-color 140ms var(--ease-ui), color 140ms var(--ease-ui), transform 120ms var(--ease-ui);
+}
+
+.bg-notice-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.bg-notice-close:active {
+  transform: scale(0.92);
+}
+
+.bg-notice-close:focus-visible,
+.bg-notice-action:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--control-accent));
+  outline-offset: 2px;
+}
+
+.bg-notice-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 12px 10px 54px;
+}
+
+.bg-notice-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ease-ui),
+    border-color 140ms var(--ease-ui),
+    color 140ms var(--ease-ui),
+    transform 100ms var(--ease-ui);
+}
+
+.bg-notice-action:hover {
+  background: var(--ink-btn-hover, var(--text-primary));
+}
+
+.bg-notice-action:active {
+  transform: scale(0.97);
+}
+
+.bg-notice-action svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+@keyframes bg-notice-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bg-notice-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(10px, 0, 0) scale(0.98);
+  }
+}
+
+/* ==========================================================================
+   1. FLOATING DOCK ("dock") — Floating 20px Squircle Island + 999px Capsules
+   ========================================================================== */
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notifications {
+  --notice-top: 68px;
+  --notice-right: 16px;
+  width: min(376px, calc(100vw - 24px));
+  gap: 10px;
+}
+
+@media (min-width: 1024px) {
+  body[data-ui-layout="dock"]:not(.minimal-ui).ai-panel-open .bg-notifications {
+    --notice-shift-x: calc(-1 * (var(--ai-panel-width, 400px) + 20px));
+  }
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--dock-pill-sh, var(--shadow-floating));
+  animation: bg-notice-dock-in 280ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice.is-clickable:hover {
+  border-color: var(--border-strong);
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice.is-leaving {
+  animation: bg-notice-dock-out 180ms var(--ease-in-quick, cubic-bezier(0.4, 0, 1, 1)) forwards;
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice-main {
+  padding: 14px 14px 10px 14px;
+  gap: 12px;
+}
+
+/* 34px circular floating medallion matching Dock's morphed floating buttons */
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--notice-tone) 13%, var(--bg-elevated));
+  margin-top: 0;
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice-title {
+  font-size: 13.5px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice-meta {
+  border-radius: 999px;
+  padding: 2px 8px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+}
+
+/* Open airy Bento footer without divider lines */
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice-footer {
+  padding: 2px 14px 13px 60px;
+}
+
+/* 999px monochrome ink capsule CTA */
+body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice-action {
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+
+@keyframes bg-notice-dock-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bg-notice-dock-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.97);
+  }
+}
+
+/* ==========================================================================
+   2. ARC RAIL ("arc") — Linear/Raycast Compact 10px Horizontal Command Toast
+   ========================================================================== */
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notifications {
+  --notice-top: 14px;
+  --notice-right: 16px;
+  width: min(392px, calc(100vw - 24px));
+  gap: 8px;
+}
+
+body.desktop-window[data-ui-layout="arc"]:not(.minimal-ui) .bg-notifications {
+  --notice-top: calc(48px / var(--desktop-ui-scale, 1) + 10px);
+}
+
+@media (max-width: 540px) {
+  body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notifications {
+    --notice-top: 56px;
+  }
+}
+
+@media (min-width: 1024px) {
+  body[data-ui-layout="arc"]:not(.minimal-ui).ai-panel-open .bg-notifications {
+    --notice-shift-x: calc(-1 * var(--ai-panel-width, 400px));
+  }
+}
+
+/* Horizontal two-column command bar: content on left, inline 6px action on right */
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 10px 10px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.34);
+  animation: bg-notice-arc-in 200ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui).light-theme .bg-notice {
+  box-shadow: 0 10px 24px -12px rgba(16, 17, 20, 0.16);
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice.is-clickable:hover {
+  border-color: color-mix(in srgb, var(--text-primary) 24%, var(--border-strong));
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice.is-leaving {
+  animation: bg-notice-arc-out 150ms var(--ease-in-quick, cubic-bezier(0.4, 0, 1, 1)) forwards;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+/* Compact 6px rounded tonal square matching Arc rail tiles */
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--notice-tone) 11%, var(--bg-elevated));
+  margin-top: 1px;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Keycap-style 5px mono metric chip matching .arc-cmd-kbd / .arc-doc-pane */
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-meta {
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-target {
+  font-size: 12px;
+  -webkit-line-clamp: 1;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-detail {
+  font-size: 11.5px;
+  -webkit-line-clamp: 1;
+}
+
+/* Keep close button tucked neatly at the right edge of the command bar */
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-main .bg-notice-close {
+  display: none;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-footer {
+  flex: 0 0 auto;
+  padding: 0;
+  gap: 6px;
+  background: transparent;
+  border-top: 0;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-footer .bg-notice-close-inline {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  margin: 0;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-action {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice-action:hover {
+  background: var(--ink-btn-bg, var(--text-primary));
+  border-color: transparent;
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+
+.bg-notice-close-inline {
+  display: none;
+}
+
+body:not([data-ui-layout="arc"]) .bg-notice-footer-close-only,
+body.minimal-ui .bg-notice-footer-close-only {
+  display: none;
+}
+
+@keyframes bg-notice-arc-in {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bg-notice-arc-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+}
+
+/* ==========================================================================
+   3. CLASSIC ("classic") — Native Archival Desktop Notice (Zotero 7)
+   ========================================================================== */
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notifications {
+  --notice-top: calc(var(--topbar-h, 44px) + 10px);
+  --notice-right: 12px;
+  width: min(348px, calc(100vw - 24px));
+  gap: 6px;
+}
+
+@media (min-width: 1024px) {
+  body[data-ui-layout="classic"]:not(.minimal-ui).ai-panel-open .bg-notifications {
+    --notice-shift-x: calc(-1 * var(--ai-panel-width, 400px));
+  }
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  box-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.22);
+  animation: bg-notice-classic-in 170ms var(--ease-ui, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui).light-theme .bg-notice {
+  box-shadow: 0 6px 18px -6px rgba(23, 24, 26, 0.14);
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice.is-clickable:hover {
+  border-color: var(--text-muted);
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice.is-leaving {
+  animation: bg-notice-classic-out 130ms ease forwards;
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-main {
+  padding: 10px 10px 8px 12px;
+  gap: 10px;
+}
+
+/* Sharp 4px archival framed icon box echoing .folder-card-icon */
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--notice-tone) 32%, var(--border));
+  background: color-mix(in srgb, var(--notice-tone) 8%, var(--bg-elevated));
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-title {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-meta {
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 10.5px;
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-close {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+}
+
+/* Clean seamless archival footer row without bottom divider */
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-footer {
+  padding: 0 10px 9px 46px;
+  background: transparent;
+  border-top: 0;
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-action {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 4px;
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+@keyframes bg-notice-classic-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bg-notice-classic-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* ==========================================================================
+   4. HARMONIZED BOTTOM-CENTER SHORT TOAST (#toast) ACROSS ALL 3 DESIGNS
+   ========================================================================== */
+body[data-ui-layout="dock"]:not(.minimal-ui) .toast {
+  border-radius: 999px;
+  padding: 9px 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--dock-pill-sh, var(--shadow-floating));
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .toast.toast-action {
+  border-radius: 18px;
+  padding: 10px 14px 10px 16px;
+}
+
+body[data-ui-layout="dock"]:not(.minimal-ui) .toast-action-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .toast-close-btn {
+  border-radius: 999px;
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .toast {
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 10px 26px -10px rgba(0, 0, 0, 0.34);
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui).light-theme .toast {
+  box-shadow: 0 8px 22px -10px rgba(16, 17, 20, 0.16);
+}
+
+body[data-ui-layout="arc"]:not(.minimal-ui) .toast-action-btn {
+  border-radius: 6px;
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .toast {
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.22);
+}
+
+body[data-ui-layout="classic"]:not(.minimal-ui) .toast-action-btn,
+body[data-ui-layout="classic"]:not(.minimal-ui) .toast-close-btn {
+  border-radius: 4px;
+}
+
+/* ==========================================================================
+   5. RESPONSIVE & ACCESSIBILITY
+   ========================================================================== */
+@media (max-width: 640px) {
+  .bg-notifications,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notifications,
+  body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notifications,
+  body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notifications {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    --notice-shift-x: 0px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-notifications {
+    transition: none;
+  }
+  .bg-notice,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice,
+  body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice,
+  body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice {
+    animation: ui-fade-reduced 110ms ease-out both;
+    transition: opacity 110ms ease, background-color 110ms ease, border-color 110ms ease;
+  }
+  .bg-notice.is-leaving,
+  body[data-ui-layout="dock"]:not(.minimal-ui) .bg-notice.is-leaving,
+  body[data-ui-layout="arc"]:not(.minimal-ui) .bg-notice.is-leaving,
+  body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice.is-leaving {
+    animation: ui-fade-out-reduced 100ms ease forwards;
+  }
+}

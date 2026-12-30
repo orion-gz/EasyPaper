@@ -380,6 +380,7 @@ async def _run_preview(task_id: str, pdf_path: str) -> None:
                 (json.dumps(report, ensure_ascii=False), _now(), task_id),
             )
             conn.commit()
+        _notify_preview_status(preview, task_id, "succeeded")
     except asyncio.CancelledError:
         if process is not None and process.returncode is None:
             process.kill()
@@ -393,6 +394,7 @@ async def _run_preview(task_id: str, pdf_path: str) -> None:
                 (_now(), task_id),
             )
             conn.commit()
+        _notify_preview_status(preview, task_id, "cancelled")
         raise
     except Exception as exc:
         if process is not None and process.returncode is None:
@@ -406,9 +408,33 @@ async def _run_preview(task_id: str, pdf_path: str) -> None:
                 (code, _now(), task_id),
             )
             conn.commit()
+        _notify_preview_status(preview, task_id, "failed", error_code=code)
     finally:
         if _preview_workers.get(task_id) is asyncio.current_task():
             _preview_workers.pop(task_id, None)
+
+
+def _notify_preview_status(preview: dict, task_id: str, status: str, *, error_code: str | None = None) -> None:
+    try:
+        from services.db import db_get_document
+        from services.background_jobs import publish_external_job
+        doc = db_get_document(preview["doc_id"])
+        if not doc or doc.get("is_deleted") or not doc.get("username"):
+            return
+        meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
+        title = meta.get("title") or doc.get("filename") or ""
+        publish_external_job(
+            str(doc["username"]),
+            job_id=f"reparse:{task_id}",
+            kind="reparse_preview",
+            status=status,
+            doc_id=preview["doc_id"],
+            title=str(title),
+            meta={"preview_id": task_id, "engine": preview.get("candidate_engine")},
+            error={"code": error_code} if error_code else None,
+        )
+    except Exception:
+        pass
 
 
 

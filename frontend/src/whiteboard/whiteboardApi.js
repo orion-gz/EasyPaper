@@ -84,7 +84,7 @@ export async function fetchSuggestedLinksAPI(docIds) {
   return res.json()
 }
 
-export async function streamSynthesizeNoteAPI(payload, { onToken, signal } = {}) {
+export async function streamSynthesizeNoteAPI(payload, { onToken, onJobId, signal } = {}) {
   const res = await fetch(`${API_BASE}/whiteboards/ai-synthesize`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -92,6 +92,8 @@ export async function streamSynthesizeNoteAPI(payload, { onToken, signal } = {})
     signal,
   })
   if (!res.ok) throw await parseError(res, 'Failed to synthesize research note')
+  const jobId = res.headers?.get?.('X-Background-Job-Id') || null
+  if (jobId) onJobId?.(jobId)
   if (!res.body) return ''
 
   const reader = res.body.getReader()
@@ -153,7 +155,7 @@ export async function fetchAutoBuildCandidatesAPI(payload = {}) {
 
 export async function streamAutoBuildWhiteboardAPI(
   payload,
-  { onStage, onCommand, onWarning, onDone, signal } = {},
+  { onStage, onCommand, onWarning, onDone, onJobId, signal } = {},
 ) {
   const res = await fetch(`${API_BASE}/whiteboards/ai-auto-build`, {
     method: 'POST',
@@ -162,6 +164,8 @@ export async function streamAutoBuildWhiteboardAPI(
     signal,
   })
   if (!res.ok) throw await parseError(res, 'Failed to auto-build whiteboard')
+  const jobId = res.headers?.get?.('X-Background-Job-Id') || null
+  if (jobId) onJobId?.(jobId)
   if (!res.body) return null
 
   const reader = res.body.getReader()

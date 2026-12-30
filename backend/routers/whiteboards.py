@@ -68,6 +68,8 @@ class WhiteboardSynthesizeRequest(BaseModel):
     docs: List[SynthesisDocSelection] = Field(default_factory=list, max_length=12)
     notes: List[SynthesisNoteItem] = Field(default_factory=list, max_length=24)
     language: Optional[str] = Field(default=None, max_length=16)
+    board_id: Optional[str] = Field(default=None, max_length=128)
+    board_title: Optional[str] = Field(default=None, max_length=200)
 
 
 class WhiteboardAutoBuildCandidatesRequest(BaseModel):
@@ -103,6 +105,9 @@ class WhiteboardAutoBuildRequest(BaseModel):
     relation_mode: str = Field(default="all", max_length=24)
     skeleton: bool = False
     board_links: List[WhiteboardBoardLink] = Field(default_factory=list, max_length=60)
+    board_id: Optional[str] = Field(default=None, max_length=128)
+    board_title: Optional[str] = Field(default=None, max_length=200)
+    mode: Optional[str] = Field(default=None, max_length=24)
 
 
 @router.get("/whiteboards")
@@ -168,11 +173,32 @@ async def api_whiteboard_ai_synthesize(
         except Exception as exc:
             yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
 
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    from services.background_jobs import parse_sse_frame, start_detached_sse, stream_job_response
+
+    def _inspect_synth_frame(frame: str, job) -> None:
+        if '"error"' not in frame:
+            return
+        _, payload = parse_sse_frame(frame)
+        if payload and payload.get("error"):
+            job.error = {"message": str(payload["error"])}
+            job.meta["_failed"] = True
+
+    resolved_title = (body.board_title or "").strip()
+    if not resolved_title and body.board_id:
+        try:
+            resolved_title = str(get_whiteboard(body.board_id, current_user).get("title") or "")
+        except Exception:
+            resolved_title = ""
+
+    job = start_detached_sse(
+        current_user,
+        "whiteboard_synthesize",
+        event_generator,
+        title=resolved_title,
+        meta={"board_id": body.board_id, "board_title": resolved_title},
+        on_frame=_inspect_synth_frame,
     )
+    return stream_job_response(job)
 
 
 @router.post("/whiteboards/ai-auto-build/candidates")
@@ -237,19 +263,44 @@ async def api_whiteboard_ai_auto_build(
             if first_event is not None:
                 yield f"data: {json.dumps(first_event, ensure_ascii=False)}\n\n"
             async for event in stream:
-                if await request.is_disconnected():
-                    break
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'type': 'error', 'error': str(exc)}, ensure_ascii=False)}\n\n"
         finally:
             await stream.aclose()
 
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    from services.background_jobs import parse_sse_frame, start_detached_sse, stream_job_response
+
+    def _inspect_autobuild_frame(frame: str, job) -> None:
+        if '"error"' not in frame and '"done"' not in frame:
+            return
+        _, payload = parse_sse_frame(frame)
+        if not payload:
+            return
+        if payload.get("type") == "error" or payload.get("error"):
+            job.error = {"message": str(payload.get("error") or payload.get("message") or "Auto-build failed")}
+            job.meta["_failed"] = True
+        elif payload.get("type") == "done":
+            if isinstance(payload.get("summary"), dict):
+                job.meta["summary"] = payload["summary"]
+
+    resolved_title = (body.board_title or "").strip()
+    if not resolved_title and body.board_id:
+        try:
+            resolved_title = str(get_whiteboard(body.board_id, current_user).get("title") or "")
+        except Exception:
+            resolved_title = ""
+
+    build_mode = body.mode or ("skeleton" if body.skeleton else "build")
+    job = start_detached_sse(
+        current_user,
+        "whiteboard_auto_build",
+        event_generator,
+        title=resolved_title,
+        meta={"board_id": body.board_id, "board_title": resolved_title, "mode": build_mode},
+        on_frame=_inspect_autobuild_frame,
     )
+    return stream_job_response(job)
 
 
 @router.get("/whiteboards/{board_id}")

@@ -70,169 +70,195 @@ async def import_url(body: UrlImportRequest, current_user: str = Depends(get_cur
         session_dir.mkdir(parents=True, exist_ok=False)
     except FileExistsError:
         raise HTTPException(status_code=409, detail={"code": "upload_id_conflict"})
-    try:
-        fetched = await asyncio.to_thread(fetch_url, body.url)
-    except WebImportError as exc:
-        shutil.rmtree(session_dir, ignore_errors=True)
-        raise HTTPException(status_code=422, detail={"code": exc.code, "message": str(exc)}) from exc
-    except BaseException:
-        shutil.rmtree(session_dir, ignore_errors=True)
-        raise
 
-    if fetched.kind == "remote_pdf":
+    from urllib.parse import urlparse
+    from services.background_jobs import run_detached_coroutine
+
+    parsed_url = urlparse(body.url)
+    initial_title = parsed_url.netloc or body.url[:80]
+
+    async def _run_web_import(_job) -> UploadResponse:
         try:
-            pdf_path = session_dir / "document.pdf"
-            partial_path = session_dir / "document.pdf.part"
-            shutil.copyfile(fetched.temp_path, partial_path)
-            with partial_path.open("rb+") as source:
-                os.fsync(source.fileno())
-            os.replace(partial_path, pdf_path)
-            downloaded_size = pdf_path.stat().st_size
-            fetched.cleanup()
-            from services.document_tasks import create_task
-            from services.parse_job import execute_parse_task
-            from services.pdf_parser import extract_pages, get_pdf_metadata
-            from services.translation_job import start_job
-            from services.insight_job import start_keyword_job, start_summary_job
-            from routers.upload import sessions
-            filename = Path(fetched.final_url.split("?", 1)[0]).name or "remote-document.pdf"
-            if not filename.lower().endswith(".pdf"):
-                filename += ".pdf"
-            options = body.model_dump(exclude={"url", "upload_id"}) | {"filename": filename, "username": current_user, "source_lang": source_lang, "target_lang": target_lang, "file_size_mb": downloaded_size / 1048576}
-            from config import get_pdf_parser_engine
-            options["parser_engine"] = get_pdf_parser_engine()
-            task = create_task(doc_id, "parse", options, status="queued")
-            parsed = await execute_parse_task(task["id"], sessions, page_extractor=extract_pages, metadata_reader=get_pdf_metadata, translation_starter=start_job, keyword_starter=start_keyword_job, summary_starter=start_summary_job, upload_root=UPLOAD_DIR)
-            from services.db import get_db
-            from datetime import datetime, timezone
-            fetched_at = datetime.now(timezone.utc).isoformat()
-            with get_db() as conn:
-                conn.execute("UPDATE documents SET source_origin='web', source_url=?, canonical_url=?, fetched_at=?, content_unit_count=total_pages WHERE id=?", (body.url, fetched.final_url, fetched_at, doc_id))
-                conn.commit()
-            parsed.update(file_size_mb=round(downloaded_size / 1048576, 2), source_origin="web", content_kind="pdf", source_url=body.url, canonical_url=fetched.final_url, fetched_at=fetched_at, total_units=parsed["total_pages"], capabilities=_capabilities("pdf"))
-            return UploadResponse(**parsed)
-        except HTTPException:
-            fetched.cleanup()
+            fetched = await asyncio.to_thread(fetch_url, body.url)
+        except WebImportError as exc:
+            shutil.rmtree(session_dir, ignore_errors=True)
+            raise HTTPException(status_code=422, detail={"code": exc.code, "message": str(exc)}) from exc
+        except BaseException:
             shutil.rmtree(session_dir, ignore_errors=True)
             raise
+
+        if fetched.kind == "remote_pdf":
+            try:
+                pdf_path = session_dir / "document.pdf"
+                partial_path = session_dir / "document.pdf.part"
+                shutil.copyfile(fetched.temp_path, partial_path)
+                with partial_path.open("rb+") as source:
+                    os.fsync(source.fileno())
+                os.replace(partial_path, pdf_path)
+                downloaded_size = pdf_path.stat().st_size
+                fetched.cleanup()
+                from services.document_tasks import create_task
+                from services.parse_job import execute_parse_task
+                from services.pdf_parser import extract_pages, get_pdf_metadata
+                from services.translation_job import start_job
+                from services.insight_job import start_keyword_job, start_summary_job
+                from routers.upload import sessions
+                filename = Path(fetched.final_url.split("?", 1)[0]).name or "remote-document.pdf"
+                if not filename.lower().endswith(".pdf"):
+                    filename += ".pdf"
+                options = body.model_dump(exclude={"url", "upload_id"}) | {"filename": filename, "username": current_user, "source_lang": source_lang, "target_lang": target_lang, "file_size_mb": downloaded_size / 1048576}
+                from config import get_pdf_parser_engine
+                options["parser_engine"] = get_pdf_parser_engine()
+                task = create_task(doc_id, "parse", options, status="queued")
+                parsed = await execute_parse_task(task["id"], sessions, page_extractor=extract_pages, metadata_reader=get_pdf_metadata, translation_starter=start_job, keyword_starter=start_keyword_job, summary_starter=start_summary_job, upload_root=UPLOAD_DIR)
+                from services.db import get_db
+                from datetime import datetime, timezone
+                fetched_at = datetime.now(timezone.utc).isoformat()
+                with get_db() as conn:
+                    conn.execute("UPDATE documents SET source_origin='web', source_url=?, canonical_url=?, fetched_at=?, content_unit_count=total_pages WHERE id=?", (body.url, fetched.final_url, fetched_at, doc_id))
+                    conn.commit()
+                parsed.update(file_size_mb=round(downloaded_size / 1048576, 2), source_origin="web", content_kind="pdf", source_url=body.url, canonical_url=fetched.final_url, fetched_at=fetched_at, total_units=parsed["total_pages"], capabilities=_capabilities("pdf"))
+                return UploadResponse(**parsed)
+            except HTTPException:
+                fetched.cleanup()
+                shutil.rmtree(session_dir, ignore_errors=True)
+                raise
+            except Exception as exc:
+                fetched.cleanup()
+                from services.db import db_delete_document
+                db_delete_document(doc_id)
+                shutil.rmtree(Path(LIBRARY_DIR) / doc_id, ignore_errors=True)
+                shutil.rmtree(session_dir, ignore_errors=True)
+                raise HTTPException(status_code=422, detail={"code": "invalid_pdf", "message": f"PDF 처리 실패: {exc}"}) from exc
+
+        staging = Path(LIBRARY_DIR) / f".{doc_id}.importing"
+        final_dir = Path(LIBRARY_DIR) / doc_id
+        try:
+            article_dir = staging / "article"
+            try:
+                downloaded_size = Path(fetched.temp_path).stat().st_size if fetched.temp_path else len(fetched.content or b"")
+                manifest, pages = await asyncio.to_thread(extract_article, fetched, article_dir, body.full_document)
+            finally:
+                fetched.cleanup()
+            (staging / "translations").mkdir(parents=True, exist_ok=True)
+            staging.rename(final_dir)
+            manifest_path = final_dir / "article" / "article.json"
+            from services.languages import detect_document_language
+            detection = detect_document_language(pages)
+            from services.db import db_save_document
+            metadata = {"title": manifest["title"], "source_url": body.url, "canonical_url": manifest["canonical_url"]}
+            classification_status = "pending" if body.classification_method == "ai" else "confirmed"
+            db_save_document(doc_id, current_user, f"{manifest['title']}.html", str(manifest_path), len(pages), metadata, document_mode=body.document_mode, document_type=body.document_type, classification_status=classification_status, source_language=source_lang, detected_source_language=str(detection["language"]), source_language_confidence=float(detection["confidence"]), preferred_target_language=target_lang, parser_engine="readability", parser_version="1", source_origin="web", content_kind="html_article", source_url=body.url, canonical_url=manifest["canonical_url"], fetched_at=manifest["fetched_at"], content_schema_version=1, content_unit_count=len(pages))
+            from services.cache import save_pages_cache
+            save_pages_cache(doc_id, str(manifest_path), pages, "readability", "1", strict=True)
+            from services.context_retrieval import index_document_chunks
+            index_document_chunks(doc_id, pages)
+            from routers.upload import sessions
+            from services.db import db_get_language_settings
+            from services.languages import DOCUMENT_LANGUAGE_CODES, resolve_source_language
+            from services.library import attach_reading_mode
+            user_settings = db_get_language_settings(current_user)
+            resolved_source = resolve_source_language(
+                {"detected_source_language": str(detection["language"])}, source_lang,
+            )
+            session_doc = attach_reading_mode(
+                {
+                    "pdf_path": str(manifest_path),
+                    "filename": f"{manifest['title']}.html",
+                    "pages": pages,
+                    "total_pages": len(pages),
+                    "metadata": metadata,
+                    "from_library": True,
+                    "username": current_user,
+                    "document_mode": body.document_mode,
+                    "document_type": body.document_type,
+                    "classification_status": classification_status,
+                    "processing_options": body.model_dump(exclude={"url", "upload_id"}) | {"source_lang": source_lang, "target_lang": target_lang},
+                    "source_language": source_lang,
+                    "detected_source_language": str(detection["language"]),
+                    "source_language_confidence": float(detection["confidence"]),
+                    "preferred_target_language": target_lang,
+                    "processing_policy": "inherit",
+                    "content_revision": 1,
+                    "parser_engine": "readability",
+                    "parser_version": "1",
+                    "content_kind": "html_article",
+                    "source_origin": "web",
+                },
+                user_settings=user_settings,
+            )
+            translation_skipped_reason = None
+            if resolved_source not in DOCUMENT_LANGUAGE_CODES:
+                translation_skipped_reason = "unsupported_source_language"
+            elif resolved_source == target_lang:
+                translation_skipped_reason = "same_source_and_target_language"
+            elif session_doc["effective_reading_mode"] == "source_only":
+                translation_skipped_reason = "source_only_mode"
+            session_doc["translation_skipped_reason"] = translation_skipped_reason
+            sessions[doc_id] = session_doc
+            if body.classification_method == "ai":
+                from services.document_classification import start_classification_task
+                start_classification_task(doc_id, manifest["title"], pages)
+            elif (
+                body.translation_mode == "auto"
+                and len(pages) < 50
+                and translation_skipped_reason is None
+            ):
+                from services.translation_job import start_job
+                start_job(
+                    doc_id, pages, target_lang=target_lang, source_lang=resolved_source,
+                    style=body.style, ignore_math=body.ignore_math,
+                    ignore_table=body.ignore_table, ignore_refs=body.ignore_refs,
+                )
+            return UploadResponse(
+                session_id=doc_id,
+                filename=f"{manifest['title']}.html",
+                total_pages=len(pages),
+                file_size_mb=round(downloaded_size / 1048576, 2),
+                metadata=metadata,
+                document_mode=body.document_mode,
+                document_type=body.document_type,
+                classification_status=classification_status,
+                source_language=source_lang,
+                detected_source_language=str(detection["language"]),
+                source_language_confidence=float(detection["confidence"]),
+                preferred_target_language=target_lang,
+                reading_mode_override=session_doc["reading_mode_override"],
+                effective_reading_mode=session_doc["effective_reading_mode"],
+                translation_skipped_reason=translation_skipped_reason,
+                source_origin="web",
+                content_kind="html_article",
+                source_url=body.url,
+                canonical_url=manifest["canonical_url"],
+                fetched_at=manifest["fetched_at"],
+                total_units=len(pages),
+                capabilities=_capabilities("html_article"),
+            )
+        except WebImportError as exc:
+            shutil.rmtree(staging, ignore_errors=True); shutil.rmtree(final_dir, ignore_errors=True)
+            raise HTTPException(status_code=422, detail={"code": exc.code, "message": str(exc)}) from exc
         except Exception as exc:
-            fetched.cleanup()
             from services.db import db_delete_document
             db_delete_document(doc_id)
-            shutil.rmtree(Path(LIBRARY_DIR) / doc_id, ignore_errors=True)
-            shutil.rmtree(session_dir, ignore_errors=True)
-            raise HTTPException(status_code=422, detail={"code": "invalid_pdf", "message": f"PDF 처리 실패: {exc}"}) from exc
-
-    staging = Path(LIBRARY_DIR) / f".{doc_id}.importing"
-    final_dir = Path(LIBRARY_DIR) / doc_id
-    try:
-        article_dir = staging / "article"
-        try:
-            downloaded_size = Path(fetched.temp_path).stat().st_size if fetched.temp_path else len(fetched.content or b"")
-            manifest, pages = await asyncio.to_thread(extract_article, fetched, article_dir, body.full_document)
+            shutil.rmtree(staging, ignore_errors=True); shutil.rmtree(final_dir, ignore_errors=True)
+            raise HTTPException(status_code=422, detail={"code": "article_processing_failed", "message": f"웹 문서 처리 실패: {exc}"}) from exc
         finally:
-            fetched.cleanup()
-        (staging / "translations").mkdir(parents=True, exist_ok=True)
-        staging.rename(final_dir)
-        manifest_path = final_dir / "article" / "article.json"
-        from services.languages import detect_document_language
-        detection = detect_document_language(pages)
-        from services.db import db_save_document
-        metadata = {"title": manifest["title"], "source_url": body.url, "canonical_url": manifest["canonical_url"]}
-        classification_status = "pending" if body.classification_method == "ai" else "confirmed"
-        db_save_document(doc_id, current_user, f"{manifest['title']}.html", str(manifest_path), len(pages), metadata, document_mode=body.document_mode, document_type=body.document_type, classification_status=classification_status, source_language=source_lang, detected_source_language=str(detection["language"]), source_language_confidence=float(detection["confidence"]), preferred_target_language=target_lang, parser_engine="readability", parser_version="1", source_origin="web", content_kind="html_article", source_url=body.url, canonical_url=manifest["canonical_url"], fetched_at=manifest["fetched_at"], content_schema_version=1, content_unit_count=len(pages))
-        from services.cache import save_pages_cache
-        save_pages_cache(doc_id, str(manifest_path), pages, "readability", "1", strict=True)
-        from services.context_retrieval import index_document_chunks
-        index_document_chunks(doc_id, pages)
-        from routers.upload import sessions
-        from services.db import db_get_language_settings
-        from services.languages import DOCUMENT_LANGUAGE_CODES, resolve_source_language
-        from services.library import attach_reading_mode
-        user_settings = db_get_language_settings(current_user)
-        resolved_source = resolve_source_language(
-            {"detected_source_language": str(detection["language"])}, source_lang,
-        )
-        session_doc = attach_reading_mode(
-            {
-                "pdf_path": str(manifest_path),
-                "filename": f"{manifest['title']}.html",
-                "pages": pages,
-                "total_pages": len(pages),
-                "metadata": metadata,
-                "from_library": True,
-                "username": current_user,
-                "document_mode": body.document_mode,
-                "document_type": body.document_type,
-                "classification_status": classification_status,
-                "processing_options": body.model_dump(exclude={"url", "upload_id"}) | {"source_lang": source_lang, "target_lang": target_lang},
-                "source_language": source_lang,
-                "detected_source_language": str(detection["language"]),
-                "source_language_confidence": float(detection["confidence"]),
-                "preferred_target_language": target_lang,
-                "processing_policy": "inherit",
-                "content_revision": 1,
-                "parser_engine": "readability",
-                "parser_version": "1",
-                "content_kind": "html_article",
-                "source_origin": "web",
-            },
-            user_settings=user_settings,
-        )
-        translation_skipped_reason = None
-        if resolved_source not in DOCUMENT_LANGUAGE_CODES:
-            translation_skipped_reason = "unsupported_source_language"
-        elif resolved_source == target_lang:
-            translation_skipped_reason = "same_source_and_target_language"
-        elif session_doc["effective_reading_mode"] == "source_only":
-            translation_skipped_reason = "source_only_mode"
-        session_doc["translation_skipped_reason"] = translation_skipped_reason
-        sessions[doc_id] = session_doc
-        if body.classification_method == "ai":
-            from services.document_classification import start_classification_task
-            start_classification_task(doc_id, manifest["title"], pages)
-        elif (
-            body.translation_mode == "auto"
-            and len(pages) < 50
-            and translation_skipped_reason is None
-        ):
-            from services.translation_job import start_job
-            start_job(
-                doc_id, pages, target_lang=target_lang, source_lang=resolved_source,
-                style=body.style, ignore_math=body.ignore_math,
-                ignore_table=body.ignore_table, ignore_refs=body.ignore_refs,
-            )
-        return UploadResponse(
-            session_id=doc_id,
-            filename=f"{manifest['title']}.html",
-            total_pages=len(pages),
-            file_size_mb=round(downloaded_size / 1048576, 2),
-            metadata=metadata,
-            document_mode=body.document_mode,
-            document_type=body.document_type,
-            classification_status=classification_status,
-            source_language=source_lang,
-            detected_source_language=str(detection["language"]),
-            source_language_confidence=float(detection["confidence"]),
-            preferred_target_language=target_lang,
-            reading_mode_override=session_doc["reading_mode_override"],
-            effective_reading_mode=session_doc["effective_reading_mode"],
-            translation_skipped_reason=translation_skipped_reason,
-            source_origin="web",
-            content_kind="html_article",
-            source_url=body.url,
-            canonical_url=manifest["canonical_url"],
-            fetched_at=manifest["fetched_at"],
-            total_units=len(pages),
-            capabilities=_capabilities("html_article"),
-        )
-    except WebImportError as exc:
-        shutil.rmtree(staging, ignore_errors=True); shutil.rmtree(final_dir, ignore_errors=True)
-        raise HTTPException(status_code=422, detail={"code": exc.code, "message": str(exc)}) from exc
-    except Exception as exc:
-        from services.db import db_delete_document
-        db_delete_document(doc_id)
-        shutil.rmtree(staging, ignore_errors=True); shutil.rmtree(final_dir, ignore_errors=True)
-        raise HTTPException(status_code=422, detail={"code": "article_processing_failed", "message": f"웹 문서 처리 실패: {exc}"}) from exc
-    finally:
-        shutil.rmtree(session_dir, ignore_errors=True)
+            shutil.rmtree(session_dir, ignore_errors=True)
+
+    def _on_web_import_success(response: UploadResponse, job) -> None:
+        meta = response.metadata if isinstance(response.metadata, dict) else {}
+        job.title = str(meta.get("title") or response.filename or job.title)
+        job.doc_id = response.session_id
+        job.meta["doc_id"] = response.session_id
+        job.meta["content_kind"] = response.content_kind
+        job.meta["total_pages"] = response.total_pages
+
+    return await run_detached_coroutine(
+        current_user,
+        "web_import",
+        _run_web_import,
+        doc_id=doc_id,
+        title=initial_title,
+        meta={"url": body.url, "doc_id": doc_id},
+        on_success=_on_web_import_success,
+    )

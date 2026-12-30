@@ -195,8 +195,31 @@ def start_generation(doc_id: str, session: dict, page: dict, key: str, provider:
     def finished(done):
         if _running.get(identity) is done:
             _running.pop(identity, None)
-        if not done.cancelled():
-            done.exception()  # Consume failure even when every streaming client disconnected.
+        if done.cancelled():
+            return
+        exc = done.exception()  # Consume failure even when every streaming client disconnected.
+        try:
+            from services.background_jobs import publish_external_job
+            username = session.get("username")
+            if not username:
+                from services.db import db_get_document
+                doc = db_get_document(doc_id)
+                username = doc.get("username") if doc and not doc.get("is_deleted") else None
+            if username:
+                meta = session.get("metadata") if isinstance(session.get("metadata"), dict) else {}
+                title = meta.get("title") or session.get("filename") or ""
+                publish_external_job(
+                    str(username),
+                    job_id=f"easy_english:{doc_id}:{key}",
+                    kind="easy_english",
+                    status="failed" if exc else "succeeded",
+                    doc_id=doc_id,
+                    title=str(title),
+                    meta={"page_num": page.get("page_num")},
+                    error={"message": str(exc)[:300]} if exc else None,
+                )
+        except Exception:
+            pass
     task.add_done_callback(finished)
     return task
 

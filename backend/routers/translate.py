@@ -95,20 +95,21 @@ async def translate_page(
     )
     suffix = suffix_candidates[0]
 
-    async def event_stream():
-        # 1순위: 라이브러리 저장 번역 확인
-        full_cached = {}
-        for candidate_suffix in suffix_candidates:
-            full_cached = (
-                lib_get_translation_full(session_id, page_num, candidate_suffix, fallback=False)
-                or get_cached_translation_full(session_id, page_num, candidate_suffix)
-            )
-            if full_cached.get("translation"):
-                break
-        cached_text = full_cached.get("translation")
+    # 1순위: 라이브러리 저장 번역 확인 (캐시 히트 / 빈 페이지는 백그라운드 작업 없이 즉시 반환)
+    full_cached = {}
+    for candidate_suffix in suffix_candidates:
+        full_cached = (
+            lib_get_translation_full(session_id, page_num, candidate_suffix, fallback=False)
+            or get_cached_translation_full(session_id, page_num, candidate_suffix)
+        )
+        if full_cached.get("translation"):
+            break
+    cached_text = full_cached.get("translation")
+
+    if cached_text:
         cached_sentences = place_sentences(session_id, page_num, full_cached.get("sentences", []))
 
-        if cached_text:
+        async def cached_stream():
             chunk_size = 100
             for i in range(0, len(cached_text), chunk_size):
                 chunk = cached_text[i:i + chunk_size]
@@ -116,23 +117,43 @@ async def translate_page(
                 yield f"data: {data}\n\n"
                 await asyncio.sleep(0.01)
             yield f"data: {json.dumps({'content': '', 'done': True, 'cached': True, 'sentences': cached_sentences, 'warnings': full_cached.get('warnings', [])}, ensure_ascii=False)}\n\n"
-            return
 
-        # 텍스트가 없는 페이지 처리
-        if not page_text:
+        return StreamingResponse(
+            cached_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+            },
+        )
+
+    if not page_text:
+        async def empty_stream():
             msg = "이 페이지에는 번역할 텍스트가 없습니다."
             data = json.dumps({"content": msg, "done": False, "cached": False}, ensure_ascii=False)
             yield f"data: {data}\n\n"
             yield f"data: {json.dumps({'content': '', 'done': True, 'cached': False, 'sentences': []}, ensure_ascii=False)}\n\n"
-            return
 
+        return StreamingResponse(
+            empty_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+            },
+        )
+
+    doc_title = session.get("metadata", {}).get("title") or session.get("filename", "")
+
+    async def event_stream():
         # 원문 태깅 처리
         tagged_page_text, src_sentences = tag_source_text(page_text)
 
         # 청크 분할
         chunks = split_into_chunks(tagged_page_text)
         full_translation = []
-        doc_title = session.get("metadata", {}).get("title") or session.get("filename", "")
         sentences = []
 
         # vision을 지원하는 provider면 페이지 원본 이미지를 함께 보내 수식(LaTeX)
@@ -227,16 +248,29 @@ async def translate_page(
 
         yield f"data: {json.dumps({'content': '', 'done': True, 'cached': False, 'sentences': sentences, 'warnings': warnings}, ensure_ascii=False)}\n\n"
 
+    from services.background_jobs import parse_sse_frame, start_detached_sse, stream_job_response
 
-    return StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
+    def _inspect_translate_frame(frame: str, job) -> None:
+        if '"error"' not in frame and '"done": true' not in frame:
+            return
+        _, payload = parse_sse_frame(frame)
+        if not payload:
+            return
+        if payload.get("error"):
+            job.error = payload["error"]
+            job.meta["_failed"] = True
+
+    job = start_detached_sse(
+        current_user,
+        "translate_page",
+        event_stream,
+        doc_id=session_id,
+        title=str(doc_title),
+        meta={"doc_id": session_id, "page_num": page_num, "target_lang": target_lang},
+        dedupe_key=f"translate_page:{session_id}:{page_num}:{suffix}",
+        on_frame=_inspect_translate_frame,
     )
+    return stream_job_response(job)
 
 
 @router.get("/health")

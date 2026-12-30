@@ -16,6 +16,7 @@ import {
   fetchLibraryFolders,
   fetchLibraryTranslation,
 } from '../library.js'
+import { cancelBackgroundJobAPI } from '../api.js'
 import { syncDocumentAnnotations } from '../annotationSync.js'
 import { fitsKeepalive } from '../keepalive.js'
 import {
@@ -123,6 +124,10 @@ export function getWhiteboardAiContext() {
   return activeController?.getAiContext?.() || null
 }
 
+export function getActiveWhiteboardId() {
+  return activeController?.getActiveBoardId?.() || null
+}
+
 export async function renderWhiteboardPage(host = {}) {
   const root = document.getElementById('page-whiteboard')
   if (!root) return
@@ -204,6 +209,7 @@ function mountWhiteboardPage(root, initialHost) {
   let presentation = null // { slides: [...], index: 0, prevTool: 'select' }
   let isAutoBuilding = false
   let activeAutoBuildAbort = null
+  let activeAutoBuildRun = null
   let toolOptions = {
     penColor: '#ef4444',
     penWidth: 3,
@@ -1556,6 +1562,9 @@ function mountWhiteboardPage(root, initialHost) {
       <button type="button" class="wb-sel-btn danger" id="wb-ai-hud-stop">${icon('x', 13)}<span>${escapeHtml(t('whiteboard:autoBuild.stopBtn'))}</span></button>
     `
     aiBuildHudEl.querySelector('#wb-ai-hud-stop')?.addEventListener('click', () => {
+      if (activeAutoBuildRun?.jobId) {
+        void cancelBackgroundJobAPI(activeAutoBuildRun.jobId).catch(() => {})
+      }
       activeAutoBuildAbort?.abort()
     })
     aiBuildHudEl.classList.remove('hidden')
@@ -1658,8 +1667,10 @@ function mountWhiteboardPage(root, initialHost) {
       controller = new AbortController()
       activeAutoBuildAbort = controller
 
+      const runState = boardState
+      const runInitialTitle = boardTitle
       const wasEmpty = isCurrentBoardEmpty()
-      const canAutoRename = config.targetMode === 'new-board' || ((wasEmpty || config.fill) && isDefaultBoardTitle(boardTitle))
+      const canAutoRename = config.targetMode === 'new-board' || ((wasEmpty || config.fill) && isDefaultBoardTitle(runInitialTitle))
 
       // Pre-populate any already-cached PDF page dimensions instantaneously (never block SSE start)
       const dimsByDoc = new Map()
@@ -1669,8 +1680,8 @@ function mountWhiteboardPage(root, initialHost) {
       }
 
       const executor = config.fill
-        ? createWhiteboardFillExecutor(boardState, { papersById, pageDimensionsByDoc: dimsByDoc })
-        : createWhiteboardCommandExecutor(boardState, {
+        ? createWhiteboardFillExecutor(runState, { papersById, pageDimensionsByDoc: dimsByDoc })
+        : createWhiteboardCommandExecutor(runState, {
           papersById,
           pageDimensionsByDoc: dimsByDoc,
           paperDisplayMode: config.paperDisplayMode || 'cover-stack',
@@ -1679,6 +1690,15 @@ function mountWhiteboardPage(root, initialHost) {
         })
 
       let stageLabel = t('whiteboard:autoBuild.stageStarting')
+      const buildRun = {
+        boardId: runBoardId,
+        controller,
+        jobId: null,
+        runState,
+        executor,
+        getStageLabel: () => stageLabel,
+      }
+      activeAutoBuildRun = buildRun
       renderAiBuildHud(stageLabel, executor.getSummary())
 
       let lastRenderAt = 0
@@ -1705,6 +1725,7 @@ function mountWhiteboardPage(root, initialHost) {
       }
 
       const scheduleVisualUpdate = () => {
+        if (activeBoardId !== runBoardId) return
         const now = performance.now()
         if (now - lastRenderAt > 85) {
           lastRenderAt = now
@@ -1737,20 +1758,29 @@ function mountWhiteboardPage(root, initialHost) {
             skeleton: Boolean(config.skeleton),
             board_links: config.boardLinks || [],
             language: targetLanguage,
+            board_id: runBoardId || null,
+            board_title: runInitialTitle || null,
+            mode: config.fill ? 'fill' : (config.skeleton ? 'skeleton' : 'build'),
           },
           {
             signal: controller.signal,
+            onJobId: jobId => {
+              buildRun.jobId = jobId
+            },
             onStage: evt => {
-              if (activeBoardId !== runBoardId) return
               if (evt?.message) stageLabel = evt.message
-              renderAiBuildHud(stageLabel, executor.getSummary())
+              if (activeBoardId === runBoardId) {
+                renderAiBuildHud(stageLabel, executor.getSummary())
+              }
             },
             onWarning: evt => {
-              if (activeBoardId !== runBoardId) return
-              if (evt?.message) toast(evt.message, 'info')
+              const visibleOnScreen = !(root?.closest?.('.page-outlet') && !root?.classList?.contains?.('active'))
+              if (activeBoardId === runBoardId && visibleOnScreen && evt?.message) {
+                toast(evt.message, 'info')
+              }
             },
             onCommand: cmd => {
-              if (activeBoardId !== runBoardId || controller.signal.aborted) return
+              if (controller.signal.aborted) return
               const res = executor.applyCommand(cmd)
               if (res?.applied) {
                 appliedCommands += 1
@@ -1768,10 +1798,41 @@ function mountWhiteboardPage(root, initialHost) {
         if (renderTimer) clearTimeout(renderTimer)
       }
 
-      // If user switched to a different board while streaming, do not mutate the new board
-      if (activeBoardId !== runBoardId) return
-
+      const isBoardVisibleOnScreen = () => !(root?.closest?.('.page-outlet') && !root?.classList?.contains?.('active'))
       const summary = executor.getSummary()
+      const viewingThisBoard = activeBoardId === runBoardId && isBoardVisibleOnScreen()
+
+      // If user navigated to another board or Home while building, persist the finished board in the background.
+      if (activeBoardId !== runBoardId) {
+        if (appliedCommands > 0 && runBoardId) {
+          try {
+            const latest = await getWhiteboardAPI(runBoardId)
+            const nextTitle = (!wasAborted && !buildError && canAutoRename && summary.suggestedTitle && summary.suggestedTitle !== runInitialTitle)
+              ? summary.suggestedTitle
+              : undefined
+            const saved = await updateWhiteboardAPI(runBoardId, {
+              ...(nextTitle ? { title: nextTitle } : {}),
+              state: runState,
+              expected_version: latest.version,
+            })
+            const entry = boards.find(b => b.id === runBoardId)
+            if (entry) {
+              if (nextTitle) entry.title = nextTitle
+              if (saved?.version) entry.version = saved.version
+            }
+            if (shell.classList.contains('is-home')) {
+              await fetchBoards()
+              renderHome()
+            } else {
+              renderBoardSelect()
+            }
+          } catch (saveErr) {
+            console.warn('[Whiteboard] Background auto-build save failed:', saveErr)
+          }
+        }
+        return
+      }
+
       if (appliedCommands > 0) {
         if (!wasAborted && !buildError && canAutoRename && summary.suggestedTitle && summary.suggestedTitle !== boardTitle) {
           boardTitle = summary.suggestedTitle
@@ -1783,6 +1844,7 @@ function mountWhiteboardPage(root, initialHost) {
         if (summary.bounds) canvas.focusBounds(summary.bounds)
         handleMutate({ recordHistory: true })
         if (buildError) throw buildError
+        if (!viewingThisBoard) return
         if (wasAborted) {
           toast(t('whiteboard:autoBuild.stoppedToast'), 'info')
         } else if (config.fill) {
@@ -1811,19 +1873,27 @@ function mountWhiteboardPage(root, initialHost) {
             'success',
           )
         }
-      } else if (wasAborted) {
+      } else if (wasAborted && viewingThisBoard) {
         toast(t('whiteboard:autoBuild.stoppedToast'), 'info')
-      } else {
+      } else if (viewingThisBoard) {
         toast(t('whiteboard:autoBuild.emptyResult'), 'info')
       }
     } catch (err) {
-      toast(err?.message || t('whiteboard:autoBuild.failed'), 'error')
+      const visibleOnScreen = !(root?.closest?.('.page-outlet') && !root?.classList?.contains?.('active'))
+      if (activeBoardId === runBoardId && visibleOnScreen) {
+        toast(err?.message || t('whiteboard:autoBuild.failed'), 'error')
+      }
     } finally {
       if (activeAutoBuildAbort === controller) {
         activeAutoBuildAbort = null
       }
+      if (activeAutoBuildRun?.controller === controller) {
+        activeAutoBuildRun = null
+      }
       isAutoBuilding = false
-      renderAiBuildHud(null)
+      if (activeBoardId === runBoardId || !activeAutoBuildRun) {
+        renderAiBuildHud(null)
+      }
     }
   }
 
@@ -2730,6 +2800,7 @@ function mountWhiteboardPage(root, initialHost) {
       canvas.renderAll()
       canvas.selectSingleItem(noteId)
 
+      const synthBoardTitle = boardTitle
       let lastRender = 0
       try {
         const finalText = await streamSynthesizeNoteAPI(
@@ -2738,6 +2809,8 @@ function mountWhiteboardPage(root, initialHost) {
             docs: docsPayload,
             notes: notesPayload,
             language: getModeSetting('targetLang', 'research') || getLocale() || 'en',
+            board_id: boardId || null,
+            board_title: synthBoardTitle || null,
           },
           {
             onToken: (_token, full) => {
@@ -2745,7 +2818,7 @@ function mountWhiteboardPage(root, initialHost) {
               const now = performance.now()
               if (now - lastRender > 90) {
                 lastRender = now
-                canvas.refreshItem(noteItem)
+                if (activeBoardId === boardId) canvas.refreshItem(noteItem)
               }
             },
           },
@@ -2757,16 +2830,24 @@ function mountWhiteboardPage(root, initialHost) {
           boardState.items[noteId] = noteItem
           canvas.renderItems()
           handleMutate({ recordHistory: true })
+          const visibleOnScreen = !(root?.closest?.('.page-outlet') && !root?.classList?.contains?.('active'))
+          if (visibleOnScreen) {
+            toast(t('whiteboard:ai.generatedSuccess'), 'success')
+          }
         } else {
           const board = await getWhiteboardAPI(boardId)
           board.state.items[noteId] = noteItem
           await updateWhiteboardAPI(boardId, { state: board.state, expected_version: board.version })
         }
-        toast(t('whiteboard:ai.generatedSuccess'), 'success')
       } catch (err) {
         noteItem.content = `${err?.partial ? `${err.partial}\n\n` : ''}> [!WARNING]\n> ${err?.message || t('whiteboard:ai.generateFailed')}`
-        canvas.refreshItem(noteItem)
-        toast(err?.message || t('whiteboard:ai.generateFailed'), 'error')
+        if (activeBoardId === boardId) {
+          canvas.refreshItem(noteItem)
+          const visibleOnScreen = !(root?.closest?.('.page-outlet') && !root?.classList?.contains?.('active'))
+          if (visibleOnScreen) {
+            toast(err?.message || t('whiteboard:ai.generateFailed'), 'error')
+          }
+        }
       }
     })
     document.body.appendChild(overlay)
@@ -2928,11 +3009,6 @@ function mountWhiteboardPage(root, initialHost) {
   }
 
   async function loadBoard(boardId, { preserveAutoBuild = false, isCurrent = () => true } = {}) {
-    if (!preserveAutoBuild && activeAutoBuildAbort) {
-      activeAutoBuildAbort.abort()
-      activeAutoBuildAbort = null
-      renderAiBuildHud(null)
-    }
     await flushSave()
     const detail = await getWhiteboardAPI(boardId)
     if (!isCurrent()) return
@@ -2942,7 +3018,8 @@ function mountWhiteboardPage(root, initialHost) {
     boardTitle = detail.title
     boardVersion = detail.version
     viewport = detail.viewport || { x: 80, y: 60, zoom: 1 }
-    boardState = normalizeBoardState(detail.state)
+    const matchingRun = activeAutoBuildRun?.boardId === boardId ? activeAutoBuildRun : null
+    boardState = matchingRun ? matchingRun.runState : normalizeBoardState(detail.state)
     dirty = false
     viewportDirty = false
     suggestedLinks = []
@@ -2958,17 +3035,18 @@ function mountWhiteboardPage(root, initialHost) {
     renderOutlinePanel()
     syncGridStyleLabel()
     setSaveStatus('saved')
+    if (matchingRun) {
+      renderAiBuildHud(matchingRun.getStageLabel(), matchingRun.executor.getSummary())
+    } else if (!preserveAutoBuild) {
+      renderAiBuildHud(null)
+    }
     host.onAiTargetChange?.()
   }
 
   // ── Home: every board as a card ──────────────────────────────────────────
 
   async function showHome(isCurrent = () => true) {
-    if (activeAutoBuildAbort) {
-      activeAutoBuildAbort.abort()
-      activeAutoBuildAbort = null
-      renderAiBuildHud(null)
-    }
+    renderAiBuildHud(null)
     await flushSave()
     await fetchBoards()
     if (!isCurrent()) return
@@ -3539,6 +3617,7 @@ function mountWhiteboardPage(root, initialHost) {
     openSeedAutoBuild: docId => openAutoBuildFlow({ scope: 'seed', seedDocId: docId, targetMode: 'new-board' }),
     flushSave,
     getAiContext,
+    getActiveBoardId: () => activeBoardId,
     updateHost(nextHost) {
       host = nextHost || host
     },

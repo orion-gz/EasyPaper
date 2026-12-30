@@ -44,7 +44,10 @@ class SyncGate:
         try:
             from services.db import db_list_documents, get_db
             from services.document_workers import workers_for_document, _mutating
+            from services.background_jobs import has_active_jobs
             from routers.upload import wait_for_session_restoration
+            if has_active_jobs(username):
+                raise SyncBusy(SyncBusy.ACTIVE_WORKER)
             with closing(get_db()) as conn:
                 pending = conn.execute('''SELECT 1 FROM document_tasks t LEFT JOIN documents d ON d.id=t.doc_id
                     WHERE t.status IN ('queued','running','retry_wait') AND
@@ -78,7 +81,16 @@ class SyncGateMiddleware:
 
     async def __call__(self, scope, receive, send):
         path = scope.get('path', '')
-        protected = scope['type'] == 'http' and path.startswith('/api/') and not path.startswith('/api/user-data/sync/')
+        is_passive_event_stream = (
+            path == '/api/background-jobs/events'
+            or (path.startswith('/api/background-jobs/') and path.endswith('/events'))
+        )
+        protected = (
+            scope['type'] == 'http'
+            and path.startswith('/api/')
+            and not path.startswith('/api/user-data/sync/')
+            and not is_passive_event_stream
+        )
         if not protected:
             return await self.app(scope, receive, send)
         from starlette.requests import Request

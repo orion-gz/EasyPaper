@@ -961,6 +961,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       totalPages: adapter.totalPages?.(target) || 0,
       token,
       stop: null,
+      jobId: null,
       question,
       previous,
     }
@@ -1008,6 +1009,9 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       messages: record.messages.map(({ role, content }) => ({ role, content })),
       context,
       image,
+      onJobId(jobId) {
+        pending.jobId = jobId
+      },
       onToken(delta) {
         pending.text += delta
         pending.queued = false
@@ -1221,7 +1225,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const record = view.target ? recordOf(view) : null
     const pending = record?.pending
     if (!pending) return
-    pending.stop?.()
+    pending.stop?.({ cancelServer: true })
     finalizeReasoning(pending)
     stopReasoningTimer(pending)
     state.endStream(pending.token)
@@ -1460,7 +1464,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     toggle() { if (!suspended) setOpen(!visibility.isOpen()) },
     /** Logout: stop answers and drop every cached thread so the next account sees nothing. */
     reset() {
-      for (const record of records.values()) record.pending?.stop?.()
+      for (const record of records.values()) record.pending?.stop?.({ cancelServer: true })
       records.clear()
       activeSkills.clear()
       state.focus(null)
@@ -1495,6 +1499,16 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       event.preventDefault()
       api.toggle()
       return true
+    },
+    isOpen: () => visibility.isOpen(),
+    getVisibleConversation() {
+      const current = state.get()
+      return {
+        isOpen: visibility.isOpen(),
+        conversationId: current.conversationId || null,
+        targetKind: current.target?.kind || null,
+        targetId: current.target?.id || null,
+      }
     },
     /** Confirm, then delete only the conversation (never its paper); true once deleted. */
     deleteConversation: row => removeConversation(row),

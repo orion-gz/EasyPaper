@@ -65,6 +65,7 @@ from routers import conversations as conversations_router
 from routers import memory as memory_router
 from routers import skills as skills_router
 from routers import writing as writing_router
+from routers import background_jobs as background_jobs_router
 from services.auth import get_current_user
 
 @asynccontextmanager
@@ -116,6 +117,8 @@ async def lifespan(_app: FastAPI):
             await zotero_scheduler_task
         from services.document_preparation import shutdown as stop_document_preparation
         await stop_document_preparation()
+        from services import background_jobs
+        await background_jobs.shutdown()
         await onboarding_vllm.shutdown()
         await shared_models.stop()
         if desktop_connections:
@@ -196,6 +199,7 @@ app.include_router(whiteboards_router.router, prefix="/api", dependencies=[Depen
 app.include_router(paper2code_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Paper2Code"])
 app.include_router(skills_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Skills"])
 app.include_router(writing_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Writing"])
+app.include_router(background_jobs_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Background Jobs"])
 
 
 

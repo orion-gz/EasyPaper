@@ -1180,10 +1180,19 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
             yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
-    return StreamingResponse(
-        event_generator(), media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    from services.background_jobs import start_detached_sse, stream_job_response
+    doc_title = (session.get("metadata") or {}).get("title") or session.get("filename") or ""
+    conv_id = conversation["id"] if conversation else legacy_conversation_id(session_id)
+    job = start_detached_sse(
+        current_user,
+        "chat",
+        event_generator,
+        doc_id=session_id,
+        title=str(doc_title),
+        meta={"chat_kind": "document", "target": session_id, "doc_id": session_id, "conversation_id": conv_id},
+        on_frame=_inspect_chat_frame,
     )
+    return stream_job_response(job)
 
 
 OUTSIDE_NOTE_TIMEOUT = 6  # seconds the OpenAlex check may delay saving an answer
@@ -1228,6 +1237,48 @@ async def _sse_answer(conversation: dict, announce: bool, tokens, question_id, s
     except Exception as exc:
         yield _sse("error", chat_error_payload(exc))
         yield _sse("done", {"failed": True})
+
+
+def _inspect_chat_frame(frame: str, job) -> None:
+    if not frame.startswith(("event: conversation", "event: error", "event: done")):
+        return
+    from services.background_jobs import parse_sse_frame
+    event_name, payload = parse_sse_frame(frame)
+    if not payload:
+        return
+    if event_name == "conversation":
+        if payload.get("id"):
+            job.meta["conversation_id"] = payload["id"]
+        if payload.get("kind"):
+            job.meta["chat_kind"] = payload["kind"]
+        if payload.get("target"):
+            job.meta["target"] = payload["target"]
+        if payload.get("title"):
+            job.meta["conversation_title"] = payload["title"]
+            if not job.title:
+                job.title = str(payload["title"])
+    elif event_name == "error":
+        job.error = payload
+    elif event_name == "done":
+        if payload.get("failed"):
+            job.meta["_failed"] = True
+        elif payload.get("answer_message_id") is not None:
+            job.meta["answer_message_id"] = payload["answer_message_id"]
+
+
+def _detached_chat_response(username: str, generator_factory, *, doc_id: Optional[str] = None,
+                            title: str = "", meta: Optional[dict] = None) -> StreamingResponse:
+    from services.background_jobs import start_detached_sse, stream_job_response
+    job = start_detached_sse(
+        username,
+        "chat",
+        generator_factory,
+        doc_id=doc_id,
+        title=title,
+        meta=meta,
+        on_frame=_inspect_chat_frame,
+    )
+    return stream_job_response(job)
 
 
 def _sse_response(generator) -> StreamingResponse:
@@ -1574,8 +1625,18 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             memory_prompt=memory.prompt,
             memory_reminder=memory.reminder,
         ), include_reasoning=True))
-        return _sse_response(_sse_answer(conversation, announce, tokens, question_id, save_answer,
-                                         closing=lambda answer_id: _memory_events(memory, answer_id)))
+        return _detached_chat_response(
+            current_user,
+            lambda: _sse_answer(conversation, announce, tokens, question_id, save_answer,
+                                closing=lambda answer_id: _memory_events(memory, answer_id)),
+            title=str((board or {}).get("title") or conversation.get("title") or ""),
+            meta={
+                "chat_kind": "whiteboard",
+                "target": board["id"] if board else target,
+                "board_id": board["id"] if board else None,
+                "conversation_id": conversation["id"],
+            },
+        )
 
     active_graph_pairs = [(doc_id, doc) for doc_id, doc in zip(doc_ids, docs) if doc_id not in excluded_set]
     active_doc_ids = [doc_id for doc_id, _ in active_graph_pairs]
@@ -1739,7 +1800,12 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
-    return _sse_response(graph_event_generator())
+    return _detached_chat_response(
+        current_user,
+        graph_event_generator,
+        title=str(conversation.get("title") or ""),
+        meta={"chat_kind": "graph", "target": target, "conversation_id": conversation["id"]},
+    )
 
 
 @router.post("/chat/compare/stream")
@@ -2028,7 +2094,12 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
             yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
-    return _sse_response(event_generator())
+    return _detached_chat_response(
+        current_user,
+        event_generator,
+        title=str(conversation.get("title") or ""),
+        meta={"chat_kind": "compare", "target": compare_id, "conversation_id": conversation["id"]},
+    )
 
 
 INDEX_CATCH_UP_TIMEOUT = 5  # seconds a library question waits for documents that still lack a search index
@@ -2154,5 +2225,10 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
             return [("evidence", {"answer_message_id": answer_id, "items": cited}), ("verification", verification)]
 
     events = [("excluded", {"count": context.local_only_hidden})] if context.local_only_hidden else ()
-    return _sse_response(_sse_answer(conversation, not data.conversation_id, tokens, question_id, save_answer,
-                                     events=events, finish=finish, closing=closing))
+    return _detached_chat_response(
+        current_user,
+        lambda: _sse_answer(conversation, not data.conversation_id, tokens, question_id, save_answer,
+                            events=events, finish=finish, closing=closing),
+        title=str(conversation.get("title") or ""),
+        meta={"chat_kind": data.kind, "target": data.mode, "conversation_id": conv_id},
+    )

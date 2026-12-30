@@ -46,7 +46,7 @@ export function createWhiteboardAdapter({ board, loadBoard, composerTools = null
       if (context?.scope === 'selection') return t('chat:whiteboard.scopeSelection', { count: context.count })
       return context?.scope === 'visible' ? t('chat:whiteboard.scopeVisible') : t('chat:whiteboard.scopeBoard')
     },
-    stream({ target, conversationId, newConversation, regenerateId, messages, context, onToken, onDone, onError, onEvent }) {
+    stream({ target, conversationId, newConversation, regenerateId, messages, context, onToken, onDone, onError, onEvent, onJobId }) {
       return streamGraphChatAPI({
         kind: 'whiteboard',
         board_id: target.id,
@@ -57,7 +57,7 @@ export function createWhiteboardAdapter({ board, loadBoard, composerTools = null
         related_doc_ids: context.docIds || [],
         excluded_doc_ids: context.excludedDocIds || [],
         graph_context: context.text || null,
-      }, { onToken, onDone, onError, onEvent })
+      }, { onToken, onDone, onError, onEvent, onJobId })
     },
   }
 }

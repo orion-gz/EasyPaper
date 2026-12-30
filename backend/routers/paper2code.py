@@ -1169,8 +1169,17 @@ async def stream_paper2code_chat(
             yield _sse("error", chat_error_payload(exc))
             yield _sse("done", {"failed": True})
 
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    from routers.chat import _detached_chat_response
+    doc_title = (merged_doc.get("metadata") or {}).get("title") or filename
+    return _detached_chat_response(
+        current_user,
+        event_generator,
+        doc_id=doc_id,
+        title=str(doc_title),
+        meta={
+            "chat_kind": "paper2code",
+            "target": doc_id,
+            "doc_id": doc_id,
+            "conversation_id": conversation["id"],
+        },
     )

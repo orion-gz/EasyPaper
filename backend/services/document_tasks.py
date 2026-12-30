@@ -147,12 +147,20 @@ def update_task(task_id: str, *, status: Optional[str] = None,
         assignments.append("cancel_requested = ?")
         params.append(1 if cancel_requested else 0)
     params.append(task_id)
+    prev_status = None
     with get_db() as conn:
+        prev_row = conn.execute("SELECT status FROM document_tasks WHERE id = ?", (task_id,)).fetchone()
+        if prev_row is not None:
+            prev_status = prev_row["status"]
         cursor = conn.execute(f"UPDATE document_tasks SET {', '.join(assignments)} WHERE id = ?", params)
         if cursor.rowcount != 1:
             raise ValueError("document task not found")
         conn.commit()
-    return get_task(task_id)
+    updated = get_task(task_id)
+    if updated is not None and status is not None and status != prev_status:
+        from services.background_jobs import notify_document_task_transition
+        notify_document_task_transition(updated, prev_status)
+    return updated
 
 
 def update_page(task_id: str, page_num: int, status: str, *,

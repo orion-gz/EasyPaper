@@ -135,23 +135,27 @@ async def get_page_insight_stream(
     suffix = insight_cache_suffix(document_mode, document_type, target_lang, source_lang)
     doc_title = session.get("metadata", {}).get("title") or session.get("filename", "")
 
-    async def event_stream():
-        if not force:
-            cached = get_page_insight(session_id, page_num, kind, suffix)
-            if cached:
+    if not force:
+        cached = get_page_insight(session_id, page_num, kind, suffix)
+        if cached:
+            async def cached_stream():
                 chunk_size = 100
                 for i in range(0, len(cached), chunk_size):
                     data = json.dumps({"content": cached[i:i + chunk_size], "done": False, "cached": True}, ensure_ascii=False)
                     yield f"data: {data}\n\n"
                 yield f"data: {json.dumps({'content': '', 'done': True, 'cached': True}, ensure_ascii=False)}\n\n"
-                return
 
-        if not page_text:
+            return StreamingResponse(cached_stream(), media_type="text/event-stream")
+
+    if not page_text:
+        async def empty_stream():
             msg = "이 페이지에는 분석할 텍스트가 없습니다."
             yield f"data: {json.dumps({'content': msg, 'done': False, 'cached': False}, ensure_ascii=False)}\n\n"
             yield f"data: {json.dumps({'content': '', 'done': True, 'cached': False}, ensure_ascii=False)}\n\n"
-            return
 
+        return StreamingResponse(empty_stream(), media_type="text/event-stream")
+
+    async def event_stream():
         full_result = []
         try:
             async for token in stream_page_insight(
@@ -188,9 +192,29 @@ async def get_page_insight_stream(
                 yield f"data: {data}\n\n"
             save_page_insight(session_id, page_num, kind, complete_result, suffix)
             yield f"data: {json.dumps({'content': '', 'done': True, 'cached': False}, ensure_ascii=False)}\n\n"
-        except Exception as e:
+        except Exception:
             error_data = json.dumps({"error": {"code": "generation_failed", "params": {}, "fallback": "Generation failed."}, "done": True})
             yield f"data: {error_data}\n\n"
             return
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    from services.background_jobs import parse_sse_frame, start_detached_sse, stream_job_response
+
+    def _inspect_insight_frame(frame: str, job) -> None:
+        if '"error"' not in frame:
+            return
+        _, payload = parse_sse_frame(frame)
+        if payload and payload.get("error"):
+            job.error = payload["error"]
+            job.meta["_failed"] = True
+
+    job = start_detached_sse(
+        current_user,
+        "insight_page",
+        event_stream,
+        doc_id=session_id,
+        title=str(doc_title),
+        meta={"doc_id": session_id, "page_num": page_num, "insight_kind": kind},
+        dedupe_key=None if force else f"insight_page:{session_id}:{page_num}:{kind}:{suffix}",
+        on_frame=_inspect_insight_frame,
+    )
+    return stream_job_response(job)

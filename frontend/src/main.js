@@ -93,6 +93,7 @@ import './styles/viewer-minimal.css'
 import './styles/components.css'
 import './styles/motion.css'
 import './styles/workspace-layouts.css'
+import './styles/notifications.css'
 import { marked } from 'marked'
 import { createWorkspaceModeController } from "./workspaceModeController.js"
 import { getModeSetting, normalizeSettingsMode, setModeSetting } from './modeSettings.js'
@@ -142,6 +143,8 @@ import { createResearchGraphController } from './researchGraphController.js'
 import { briefVisualEnabled, mountBriefVisual } from './briefVisual.js'
 import { mountOrUpdateA2uiHost, createA2uiBuildingIndicator, cleanupA2uiSurfaces } from './a2ui/a2uiRenderer.js'
 import { createToastController } from './toastController.js'
+import { createNotificationCenter } from './notificationCenter.js'
+import { createBackgroundTaskMonitor } from './backgroundTaskMonitor.js'
 import { checkPaper2CodeEligibilityAndNotify, navigateToPaper2Code, PAPER2CODE_DOC_HANDOFF_KEY } from './paper2code/paper2codeNav.js'
 import { getApiEffortTiers, normalizeApiEffort, formatEffortTierLabel, extractVariantEffort, findVariantForEffort } from './paper2code/paper2codeEffort.js'
 
@@ -153,6 +156,7 @@ let notesPageModule = null
 let readingHistoryPageModule = null
 let paper2codePageModule = null
 let aiChatsPageModule = null
+let writingPageModule = null
 let aiPanelAdapters = null
 const confirmConversationDelete = (message, options) => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel'), ...options })
 // `#chat?id=<doc>`: the AI Chats page opens that paper's latest conversation on its next render.
@@ -2168,6 +2172,219 @@ function showActionToast(msg, options = {}) {
   toastController.showActionToast(msg, options)
 }
 
+// ── 우측 상단 백그라운드 작업 완료 알림 (3종 레이아웃 적응형) ──
+const notificationCenter = !isDocumentRuntime
+  ? createNotificationCenter({
+      containerEl: $('bg-notifications'),
+      getDismissLabel: () => t('common:notifications.dismiss') || 'Dismiss',
+    })
+  : null
+
+if (notificationCenter && typeof window !== 'undefined') {
+  window.__easypaperNotifications = notificationCenter
+}
+
+function getBackgroundVisibleContext() {
+  const visibleTabs = tabWorkspace?.visibleTabs?.() || []
+  const visibleDocIds = []
+  const visiblePages = []
+  if (visibleTabs.length) {
+    for (const tab of visibleTabs) {
+      if (tab.kind === 'document' && tab.target) visibleDocIds.push(tab.target)
+      else if (tab.kind === 'page' && tab.target) visiblePages.push(tab.target)
+    }
+  } else {
+    if (viewerScreen?.classList.contains('active') && state.sessionId) visibleDocIds.push(state.sessionId)
+    if (libraryScreen?.classList.contains('active') && state.currentWorkspacePage) visiblePages.push(state.currentWorkspacePage)
+  }
+  let primerOpenDocId = null
+  for (const docId of visibleDocIds) {
+    try {
+      const frame = document.querySelector(`iframe.workspace-document-frame[data-doc-id="${CSS.escape(docId)}"]`)
+      const framePrimer = frame?.contentDocument?.getElementById('primer-modal')
+      if (framePrimer && !framePrimer.classList.contains('hidden')) {
+        primerOpenDocId = docId
+        break
+      }
+    } catch {
+      // Ignore inaccessible iframe
+    }
+  }
+  if (!primerOpenDocId && primerModal && !primerModal.classList.contains('hidden') && state.sessionId) {
+    primerOpenDocId = state.sessionId
+  }
+  const activeSettingsTab = settingsModal && !settingsModal.classList.contains('hidden')
+    ? settingsModal.querySelector('.settings-nav .tab-btn.active')?.dataset?.tab
+    : null
+  return {
+    visibleDocIds,
+    visiblePages,
+    primerOpenDocId,
+    reparseModalOpen: Boolean(document.querySelector('.reparse-comparison-modal')),
+    sideChat: aiPanel?.getVisibleConversation?.() || null,
+    inlineChat: aiChatsPageModule?.getInlineChatVisibility?.() || null,
+    paper2codeDocId: paper2codePageModule?.getPaper2CodeSelectedDocId?.() || null,
+    whiteboardId: whiteboardPageModule?.getActiveWhiteboardId?.() || null,
+    writingTool: writingPageModule?.getActiveWritingTool?.() || null,
+    zoteroSettingsOpen: activeSettingsTab === 'tab-integrations',
+  }
+}
+
+async function openReparsePreviewComparison(docId, previewId) {
+  if (!docId || !previewId) return
+  try {
+    const [doc, preview] = await Promise.all([
+      fetchLibraryDoc(docId).catch(() => ({ id: docId })),
+      getReparsePreviewAPI(docId, previewId),
+    ])
+    if (preview?.status !== 'succeeded') {
+      showToast(preview?.last_error_code || t('library:reparse.failed'), 'error')
+      return
+    }
+    if (!await showReparseComparison(preview)) return
+    const applied = await applyReparsePreviewAPI(docId, preview.id)
+    libraryDetailDoc = {
+      ...doc,
+      content_revision: applied.content_revision,
+      parser_engine: applied.parser_engine,
+      parser_version: applied.parser_version,
+      total_pages: applied.total_pages,
+    }
+    showToast(t('library:reparse.applied', { revision: applied.content_revision }), 'success')
+    await renderLibrary()
+  } catch (err) {
+    showToast(err?.message || t('library:reparse.failed'), 'error')
+  }
+}
+
+async function navigateFromBackgroundNotification(job) {
+  if (!job) return
+  const meta = job.meta || {}
+  const docId = job.doc_id || meta.doc_id || null
+
+  if (job.kind === 'chat') {
+    const convId = meta.conversation_id || null
+    const chatKind = meta.chat_kind || 'document'
+    const targetId = meta.target || docId || ''
+    const label = job.title || meta.conversation_title || targetId
+    if (chatKind === 'document' && targetId) {
+      openDocumentPage(targetId)
+    } else if (chatKind === 'whiteboard' && (meta.board_id || targetId)) {
+      const boardId = meta.board_id || targetId
+      tabWorkspace?.route(`#whiteboard?board=${encodeURIComponent(boardId)}`, { push: true })
+    } else if (chatKind === 'paper2code' && targetId) {
+      tabWorkspace?.route(`#paper2code?doc=${encodeURIComponent(targetId)}`, { push: true })
+    } else if (chatKind === 'graph') {
+      tabWorkspace?.openPage('graph', { pushState: true })
+    }
+    if (aiPanel && targetId) {
+      await aiPanel.open({
+        target: { kind: chatKind, id: targetId, label },
+        conversationId: convId || undefined,
+        messageId: meta.answer_message_id ?? undefined,
+      })
+    } else if (convId) {
+      tabWorkspace?.openPage('chats', { pushState: true })
+    }
+    return
+  }
+
+  if (job.kind === 'paper2code_generate' || job.kind === 'paper2code_full_example') {
+    if (docId) {
+      tabWorkspace?.route(`#paper2code?doc=${encodeURIComponent(docId)}`, { push: true })
+      const mod = paper2codePageModule || await import('./pages/paper2codePage.js').catch(() => null)
+      if (mod?.focusPaper2CodeTarget) {
+        paper2codePageModule = mod
+        await mod.focusPaper2CodeTarget(docId, job.kind === 'paper2code_full_example' ? 'full_example' : null)
+      }
+    } else {
+      tabWorkspace?.openPage('paper2code', { pushState: true })
+    }
+    return
+  }
+
+  if (job.kind === 'whiteboard_auto_build' || job.kind === 'whiteboard_synthesize') {
+    const boardId = meta.board_id || null
+    if (boardId) tabWorkspace?.route(`#whiteboard?board=${encodeURIComponent(boardId)}`, { push: true })
+    else tabWorkspace?.openPage('whiteboard', { pushState: true })
+    return
+  }
+
+  if (job.kind === 'writing') {
+    tabWorkspace?.openPage('writing', { pushState: true })
+    const mod = writingPageModule || await import('./pages/writingPage.js').catch(() => null)
+    if (mod) {
+      writingPageModule = mod
+      if (meta.tool) mod.openWritingTool?.(meta.tool, { jobId: job.id })
+    }
+    return
+  }
+
+  if (job.kind === 'reparse_preview') {
+    if (docId && meta.preview_id) {
+      await openReparsePreviewComparison(docId, meta.preview_id)
+    } else {
+      tabWorkspace?.openPage('library', { pushState: true })
+    }
+    return
+  }
+
+  if (job.kind === 'zotero_sync' || job.kind === 'zotero_local_import') {
+    if (job.status === 'failed' || Number(meta.conflicts || 0) > 0) {
+      void openSettingsCategory('tab-integrations')
+    } else {
+      tabWorkspace?.openPage('library', { pushState: true })
+    }
+    return
+  }
+
+  if (job.kind === 'primer' && docId) {
+    openDocumentPage(docId)
+    setTimeout(() => {
+      try {
+        const frame = document.querySelector(`iframe.workspace-document-frame[data-doc-id="${CSS.escape(docId)}"]`)
+        frame?.contentDocument?.getElementById('viewer-primer-btn')?.click()
+      } catch {
+        // Ignore if viewer frame is still initializing
+      }
+    }, 450)
+    return
+  }
+
+  if (docId) {
+    openDocumentPage(docId, meta.page_num || null)
+  } else {
+    tabWorkspace?.openPage('library', { pushState: true })
+  }
+}
+
+const backgroundTaskMonitor = !isDocumentRuntime && notificationCenter
+  ? createBackgroundTaskMonitor({
+      notificationCenter,
+      getVisibleContext: getBackgroundVisibleContext,
+      onNavigate: job => { void navigateFromBackgroundNotification(job) },
+      onJobFinished: job => {
+        document.dispatchEvent(new CustomEvent('easypaper:background-job-finished', { detail: job }))
+        if (job.kind === 'chat' && job.meta?.conversation_id) {
+          document.dispatchEvent(new CustomEvent('easypaper:conversation-updated', {
+            detail: { id: job.meta.conversation_id, from: 'background-monitor' },
+          }))
+        }
+        if (['translate', 'parse', 'web_import', 'zotero_sync', 'zotero_local_import'].includes(job.kind)) {
+          invalidateLibraryGetCache()
+          const visible = getBackgroundVisibleContext()
+          if (visible.visiblePages.includes('library')) {
+            void renderLibrary()
+          }
+        }
+      },
+    })
+  : null
+
+window.addEventListener('lab-account-cleared', () => {
+  backgroundTaskMonitor?.stop({ clearHistory: true })
+})
+
 // ── AI 상태 확인 ──────────────────────────────────
 async function checkAIStatus() {
   // 메인 업로드 화면이 제거되어 상태 표시를 생략합니다.
@@ -2177,6 +2394,7 @@ async function checkAIStatus() {
 // ── 화면 전환 ─────────────────────────────────────
 function showLogin() {
   pauseReadingHeartbeat()
+  backgroundTaskMonitor?.stop({ clearHistory: true })
   tabWorkspace?.hide()
   aiPanel?.reset()
   aiChatsPageModule?.resetAiChatsPage()
@@ -4829,6 +5047,7 @@ async function checkAuthentication() {
       return
     }
     await refreshSystemSettings()
+    backgroundTaskMonitor?.start()
     // 첫 온보딩을 띄운 실행에서는 다른 소개를 자동으로 띄우지 않는다.
     const firstRunShown = await maybeShowOnboarding()
     // 신규 사용자는 변경점 대신 전체 기능 둘러보기를 본다. 설정을 마칠 때 열지 않았으면 다음 실행에 띄운다.
@@ -8478,9 +8697,9 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     if (!isCurrent()) return
     await paper2codePageModule.renderPaper2CodePage(buildPaper2CodeHost(route))
   } else if (pageId === 'writing') {
-    const { renderWritingPage } = await import('./pages/writingPage.js')
+    writingPageModule = await import('./pages/writingPage.js')
     if (!isCurrent()) return
-    await renderWritingPage({ showToast, openDocumentPage })
+    await writingPageModule.renderWritingPage({ showToast, openDocumentPage })
   } else if (pageId === 'dashboard') {
     const { renderDashboardPage } = await import('./pages/dashboardPage.js')
     if (!isCurrent()) return
@@ -11711,6 +11930,9 @@ async function runDocumentReparseFlow(doc) {
   if (preview.status !== 'succeeded') {
     throw new Error(preview.last_error_code || t('library:reparse.failed'))
   }
+  const visible = getBackgroundVisibleContext()
+  const stillWatchingLibrary = visible.visiblePages.includes('library') || visible.visibleDocIds.includes(doc.id)
+  if (!stillWatchingLibrary) return
   if (!await showReparseComparison(preview)) return
   const applied = await applyReparsePreviewAPI(doc.id, preview.id)
   libraryDetailDoc = {
