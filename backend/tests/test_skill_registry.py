@@ -123,8 +123,26 @@ def test_render_a2ui_skill_prompt_and_compile_reasons():
     assert '"BT"' in prompt and "stack" in prompt and "SandboxVisual" not in prompt
     prompt_with_sb = build_a2ui_prompt_instructions("single", document_mode="research", allow_sandbox_visual=True)
     assert "SandboxVisual" in prompt_with_sb
+    assert "window.easypaper.viz" in prompt_with_sb
     general = build_a2ui_prompt_instructions("single", document_mode="general", allow_sandbox_visual=False)
     assert "MatrixHeatmap" not in general
+
+    # Compare, graph, and general chat surfaces also get thesis-first canvas/SVG guidance
+    for skind, dmode in (("compare", "research"), ("graph", "research"), ("single", "general")):
+        rendered = render_a2ui_skill_prompt(
+            skind,
+            document_mode=dmode,
+            allow_sandbox_visual=True,
+            ephemeral=True,
+        )
+        assert "THESIS-FIRST VISUAL DESIGN PRINCIPLES" in rendered
+        assert "setupCanvas" in rendered and "animateSvgFlow" in rendered
+        # Verify the surface-specific hint (tail line) also guides thesis-first interactive visuals
+        hint_tail = rendered.split("Rules for HTML visual blocks", 1)[1].split("Examples:", 1)[0]
+        assert "setupCanvas" in hint_tail and "animateSvgFlow" in hint_tail
+        assert "thesis-first" in hint_tail.lower() or "interactive" in hint_tail.lower()
+        assert "flat vertical" in rendered.lower()
+        assert "create3DStage" not in rendered
 
     # Ephemeral + allow_sandbox_visual=False stays on declarative A2UI Line DSL
     eph_decl = render_a2ui_skill_prompt(
@@ -151,13 +169,23 @@ def test_render_a2ui_skill_prompt_and_compile_reasons():
     assert "var(--ep-accent)" in eph_html
     assert "data-ep-page" in eph_html
     assert "window.easypaper.jumpPage" in eph_html
+    assert "window.easypaper.viz.setupCanvas" in eph_html
+    assert "animateSvgFlow" in eph_html
+    assert ".ep-segmented" in eph_html and ".ep-select" in eph_html and ".ep-input" in eph_html
+    assert ".ep-check" in eph_html and ".ep-table" in eph_html and ".ep-bar" in eph_html
+    assert "create3DStage" not in eph_html
     assert 'doc_id="doc1"' in eph_html
     assert "Korean (ko)" in eph_html
     assert "titles" in eph_html and "labels" in eph_html and "captions" in eph_html
     assert "[Assistant Answer]" in eph_html and "[User Question]" in eph_html
 
     visual_blocks = re.findall(r"^<visual\b[\s\S]*?^</visual>", eph_html, flags=re.IGNORECASE | re.MULTILINE)
-    assert len(visual_blocks) >= 1
+    assert len(visual_blocks) >= 2
+    assert any("setupCanvas" in vb for vb in visual_blocks)
+    # Examples themselves should demonstrate diverse I/O components beyond sliders alone
+    all_examples = "\n".join(visual_blocks)
+    assert "<select" in all_examples or 'type="checkbox"' in all_examples
+    assert "<output" in all_examples or ".ep-bar" in all_examples or "ep-bar" in all_examples
     for idx, vblock in enumerate(visual_blocks):
         vsurf, vreason = compile_html_visual_surface_with_reason(
             vblock,
