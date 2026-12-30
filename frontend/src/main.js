@@ -11532,6 +11532,9 @@ function wireDocItemEvents(container, doc, displayTitle) {
   if (selectedDocIds.has(doc.id)) {
     container.classList.add('doc-card-selected')
   }
+  if (libraryDetailDoc?.id === doc.id) {
+    container.classList.add('doc-card-active')
+  }
 
   const checkBtn = container.querySelector('.doc-card-check-btn')
   if (checkBtn) {
@@ -12324,10 +12327,21 @@ function ensureLibraryDetailPanel() {
   })
 }
 
+function syncActiveLibraryDetailCard() {
+  const activeId = libraryDetailDoc?.id || null
+  document.querySelectorAll('#library-grid .doc-card-active').forEach(el => {
+    if (!activeId || el.dataset.id !== activeId) el.classList.remove('doc-card-active')
+  })
+  if (!activeId || !libraryGrid) return
+  libraryGrid.querySelectorAll(`.doc-card[data-id="${CSS.escape(activeId)}"], .doc-list-row[data-id="${CSS.escape(activeId)}"]`)
+    .forEach(el => el.classList.add('doc-card-active'))
+}
+
 function openLibraryDetailPanel(doc) {
   if (isMinimalUi()) return
   ensureLibraryDetailPanel()
   libraryDetailDoc = doc
+  syncActiveLibraryDetailCard()
   libraryDetailLoadedTabs = new Set(['overview'])
 
   const displayTitle = (doc.metadata && doc.metadata.title) ? doc.metadata.title : doc.filename
@@ -12397,6 +12411,7 @@ function openLibraryDetailPanel(doc) {
 function closeLibraryDetailPanel() {
   if (!libraryDetailDoc) return
   libraryDetailDoc = null
+  syncActiveLibraryDetailCard()
   libraryDetailSummaryReqToken++ // 진행 중이던 AI 요약 요청의 응답이 늦게 와도 화면에 반영되지 않도록 무효화
   libraryDetailBiblioReqToken++ // 진행 중이던 서지 정보 요청도 동일하게 무효화
   $('lib-detail-overlay')?.classList.remove('open')

@@ -830,10 +830,22 @@ body:not(.light-theme) .lib-card-thumb img {
 }
 .library-folder-card { position:relative; min-height:178px; padding:20px; border:1px solid var(--border-strong); border-radius:var(--radius-lg); background:var(--bg-elevated); cursor:pointer; transition:border-color .15s ease, background-color .15s ease; }
 .library-folder-card:hover { border-color:color-mix(in srgb, var(--folder-color, var(--control-accent)) 55%, var(--border-strong)); background:var(--bg-hover); }
-/* The focused card is the target of the keyboard shortcuts, so a click marks it too.
-   The ring is drawn inside the card because the scrolling grid cuts off what lies outside. */
-.library-folder-card:focus, .doc-card:focus, .doc-list-row:focus, .minimal-card-open:focus { outline:2px solid var(--control-accent)!important; outline-offset:-2px!important; }
-.library-folder-card:focus { border-color:var(--folder-color); }
+/* Focused library items remain keyboard shortcut targets without drawing harsh rectangular outlines;
+   each workspace layout (dock / arc / classic / minimal) renders a surface-native focus cue. */
+.library-folder-card:is(:focus, :focus-visible),
+.doc-card:is(:focus, :focus-visible),
+.doc-list-row:is(:focus, :focus-visible, :focus-within),
+.minimal-card-open:is(:focus, :focus-visible) {
+  outline: none !important;
+}
+.library-folder-card:is(:focus, :focus-visible) {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--folder-color, var(--text-primary)) 34%, var(--border-strong));
+}
+.doc-card:is(:focus-visible, .doc-card-active) {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--text-primary) 24%, var(--border-strong));
+}
 .folder-name-input { width:100%; box-sizing:border-box; padding:2px 6px; border:1px solid var(--control-accent); border-radius:var(--radius-sm); background:var(--bg-elevated); color:var(--text-primary); font:inherit; outline:none; }
 .folder-info-dialog { margin:auto; transform:none; color:var(--text-primary); }
 .folder-info-dialog::backdrop { background:var(--overlay-backdrop); }
@@ -881,8 +893,8 @@ body:not(.light-theme) .lib-card-thumb img {
   background:var(--bg-card-hover);
 }
 .library-grid.list-view .library-folder-card:focus {
-  border-color:var(--control-accent);
-  background:var(--bg-card-hover);
+  border-color: color-mix(in srgb, var(--folder-color, var(--text-primary)) 28%, var(--border-strong));
+  background: var(--bg-card-hover);
 }
 .library-grid.list-view .folder-card-icon {
   display:flex;
@@ -1015,7 +1027,10 @@ body.library-marquee-selecting { cursor:crosshair!important; }
 .folder-native-color span { font-size:18px; line-height:1; }
 .folder-color-picker { align-items:center; }
 
-.doc-list-row:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.doc-list-row:focus-within {
+  outline: none;
+  background: var(--bg-elevated);
+}
 .doc-list-row .doc-list-title { min-width: 0; }
 .library-row-action-menu { min-width: 180px; z-index: 20; }
 .library-row-action-menu .doc-card-kebab-item { display: flex; width: 100%; align-items: center; justify-content: flex-start; gap: var(--menu-item-gap); min-height: var(--menu-item-h); padding: 0 var(--menu-item-pad-x); }
