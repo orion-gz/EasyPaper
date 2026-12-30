@@ -8112,6 +8112,9 @@
   "viewer:a11y.toolbarMenu": {
     "description": "Accessible label for the viewer overflow menu."
   },
+  "viewer:a11y.toolbarToolsToggle": {
+    "description": "Tooltip and accessible label for the Floating Dock viewer toolbar button that expands or collapses the fanned-out viewer tool buttons."
+  },
   "viewer:a11y.yellow": {
     "description": "Accessible memo color name."
   },

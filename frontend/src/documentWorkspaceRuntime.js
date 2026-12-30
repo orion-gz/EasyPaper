@@ -361,14 +361,56 @@ export function installDocumentRuntime(adapter) {
   const extractIndicator = $('image-extract-indicator')
   if (extractIndicator) refreshButton.before(extractIndicator)
 
-  // Floating Dock viewer topbar: Studio-style fan-out of right utility buttons from the kebab circle
+  // Floating Dock viewer topbar: persistent fan-out of right utility buttons + downward chevron menu button
+  const DOCK_TOOLS_STORAGE_KEY = 'easypaper_dock_viewer_tools_open_v1'
+  const readDockToolsOpen = () => {
+    try { return localStorage.getItem(DOCK_TOOLS_STORAGE_KEY) === 'true' }
+    catch { return false }
+  }
+  const writeDockToolsOpen = open => {
+    try { localStorage.setItem(DOCK_TOOLS_STORAGE_KEY, open ? 'true' : 'false') }
+    catch { /* ignore storage restrictions */ }
+  }
   const kebabMenu = $('toolbar-kebab-menu')
-  const kebabWrapper = topbarRight.querySelector('.kebab-wrapper')
-  const dockToolIds = ['document-find', 'sync-scroll-btn', 'chat-toggle-btn', 'capture-area-btn', 'viewer-refresh-btn', 'image-extract-indicator']
+  const dockToolsToggleBtn = document.createElement('button')
+  dockToolsToggleBtn.type = 'button'
+  dockToolsToggleBtn.id = 'dock-tools-toggle-btn'
+  dockToolsToggleBtn.className = 'icon-btn'
+  dockToolsToggleBtn.innerHTML = icon('moreVertical', 16, 'aria-hidden="true"')
+  dockToolsToggleBtn.dataset.i18nAriaLabel = dockToolsToggleBtn.dataset.i18nTitle = 'viewer:a11y.toolbarToolsToggle'
+  dockToolsToggleBtn.setAttribute('aria-label', t('viewer:a11y.toolbarToolsToggle'))
+  dockToolsToggleBtn.title = t('viewer:a11y.toolbarToolsToggle')
+  dockToolsToggleBtn.setAttribute('aria-expanded', 'false')
+  topbarRight.append(dockToolsToggleBtn)
+
+  const dockToolIds = ['toolbar-kebab-btn', 'document-find', 'sync-scroll-btn', 'chat-toggle-btn', 'capture-area-btn', 'viewer-refresh-btn', 'image-extract-indicator']
   const isDockViewerLayout = () => document.body.dataset.uiLayout === 'dock' && !document.body.classList.contains('minimal-ui')
-  const syncDockViewerTools = () => {
+  const offsetLeftWithin = (el, ancestor) => {
+    let left = 0
+    let node = el
+    while (node && node !== ancestor) {
+      left += node.offsetLeft
+      node = node.offsetParent
+    }
+    return left
+  }
+  let dockToolsOpen = readDockToolsOpen()
+  const updateDockFanOffsets = items => {
+    const anchorCenterX = offsetLeftWithin(dockToolsToggleBtn, topbarRight) + dockToolsToggleBtn.offsetWidth / 2
+    let stagger = 0
+    items.forEach(el => {
+      if (el.classList.contains('hidden') || el.hidden) return
+      const itemCenterX = offsetLeftWithin(el, topbarRight) + el.offsetWidth / 2
+      el.style.setProperty('--fan-from-x', `${Math.round(anchorCenterX - itemCenterX)}px`)
+      el.style.setProperty('--fan-stagger', String(stagger++))
+    })
+  }
+  const syncDockViewerTools = ({ immediate = false } = {}) => {
     const items = dockToolIds.map(id => $(id)).filter(Boolean)
-    if (!isDockViewerLayout() || !kebabMenu || !kebabWrapper) {
+    const inDock = isDockViewerLayout()
+    dockToolsToggleBtn.hidden = !inDock
+    if (!inDock) {
+      dockToolsToggleBtn.setAttribute('aria-expanded', 'false')
       topbarRight.classList.remove('dock-tools-open')
       items.forEach(el => {
         el.style.removeProperty('--fan-from-x')
@@ -376,36 +418,33 @@ export function installDocumentRuntime(adapter) {
       })
       return
     }
-    const isOpen = !kebabMenu.classList.contains('hidden')
-    if (!isOpen) {
+    dockToolsToggleBtn.setAttribute('aria-expanded', String(dockToolsOpen))
+    updateDockFanOffsets(items)
+    if (!dockToolsOpen) {
+      kebabMenu?.classList.add('hidden')
       topbarRight.classList.remove('dock-tools-open')
       return
     }
-    const anchorCenterX = kebabWrapper.offsetLeft + kebabWrapper.offsetWidth / 2
-    let stagger = 0
-    items.forEach(el => {
-      if (el.classList.contains('hidden') || el.hidden) return
-      const itemCenterX = el.offsetLeft + el.offsetWidth / 2
-      el.style.setProperty('--fan-from-x', `${Math.round(anchorCenterX - itemCenterX)}px`)
-      el.style.setProperty('--fan-stagger', String(stagger++))
-    })
+    if (immediate || topbarRight.classList.contains('dock-tools-open')) {
+      topbarRight.classList.add('dock-tools-open')
+      return
+    }
     void topbarRight.offsetWidth
     requestAnimationFrame(() => {
-      if (isDockViewerLayout() && !kebabMenu.classList.contains('hidden')) {
+      if (isDockViewerLayout() && dockToolsOpen) {
         topbarRight.classList.add('dock-tools-open')
       }
     })
   }
-  if (kebabMenu) {
-    new MutationObserver(syncDockViewerTools).observe(kebabMenu, { attributes: true, attributeFilter: ['class'] })
-  }
-  new MutationObserver(syncDockViewerTools).observe(document.body, { attributes: true, attributeFilter: ['data-ui-layout', 'class'] })
-  topbarRight.addEventListener('click', event => {
-    if (!isDockViewerLayout() || !kebabMenu || kebabMenu.classList.contains('hidden')) return
-    if (event.target.closest('#document-find, #chat-toggle-btn, #capture-area-btn, #viewer-refresh-btn, #sync-scroll-btn')) {
-      kebabMenu.classList.add('hidden')
-    }
+  dockToolsToggleBtn.addEventListener('click', event => {
+    event.stopPropagation()
+    if (!isDockViewerLayout()) return
+    dockToolsOpen = !dockToolsOpen
+    writeDockToolsOpen(dockToolsOpen)
+    syncDockViewerTools()
   })
+  new MutationObserver(() => syncDockViewerTools({ immediate: true })).observe(document.body, { attributes: true, attributeFilter: ['data-ui-layout', 'class'] })
+  syncDockViewerTools({ immediate: true })
 
   const refreshResources = () => { if (active) showResources() }
   document.addEventListener('easypaper:resources-changed', refreshResources)
