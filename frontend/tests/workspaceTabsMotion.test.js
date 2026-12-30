@@ -187,4 +187,18 @@ test('workspaceTabs.js syncs splitMode on layout changes, renders Dock bound spl
   assert.match(source, /closeSplitHalf\(item\.dataset\.tabId\)/)
   assert.match(source, /if\s*\(store\?\.splitMode\s*===\s*'pairs'\)\s*\{[\s\S]*?if\s*\(!event\)\s*return/)
   assert.match(source, /exitSplit\(splitSide,\s*targetDescriptor\.id\)/)
+
+  // Deferred minor #2: endExternalDrag allows callers to suppress redundant synchronous render() before async drop actions.
+  assert.match(source, /endExternalDrag:\s*\(\{\s*render:\s*shouldRender\s*=\s*true\s*\}\s*=\s*\{\}\)\s*=>/)
+
+  // Deferred minor #4: hide() removes is-group-split alongside is-split.
+  const hideMatch = source.match(/\bhide\(\)\s*\{[\s\S]*?\n    \},/)
+  assert.ok(hideMatch && /shell\.classList\.remove\([^)]*'is-group-split'/.test(hideMatch[0]), 'hide() must remove is-group-split from shell')
+
+  // Deferred minor #6: copy-title reports failure when clipboard copy fails instead of faking a success toast.
+  const copyTitleMatch = source.match(/if\s*\(action\s*===\s*'copy-title'\)\s*\{[\s\S]*?\n        \}/)
+  assert.ok(copyTitleMatch, 'expected copy-title action handler')
+  assert.match(copyTitleMatch[0], /copyTextWithFeedback\(text\)/)
+  assert.match(copyTitleMatch[0], /navigation:tabs\.titleCopied/)
+  assert.match(copyTitleMatch[0], /navigation:tabs\.titleCopyFailed/)
 })

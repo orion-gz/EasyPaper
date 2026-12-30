@@ -195,8 +195,19 @@ export function openWorkspaceTabMenu({ x = 0, y = 0, items = [], anchor = null, 
   const margin = 8 * ratio
   const maxLeft = Math.max(margin, window.innerWidth - origin.width - margin)
   const maxTop = Math.max(margin, window.innerHeight - origin.height - margin)
-  const left = Math.max(margin, Math.min(x, maxLeft))
-  const top = Math.max(margin, Math.min(y, maxTop))
+  let targetX = x
+  let targetY = y
+  if (x === 0 && y === 0 && anchor?.getBoundingClientRect) {
+    const anchorRect = anchor.getBoundingClientRect()
+    if (anchorRect.width > 0 || anchorRect.height > 0) {
+      targetX = anchorRect.left + Math.min(16 * ratio, anchorRect.width / 2)
+      const belowY = anchorRect.bottom + 4 * ratio
+      const aboveY = anchorRect.top - origin.height - 4 * ratio
+      targetY = (belowY > maxTop && aboveY >= margin) ? aboveY : belowY
+    }
+  }
+  const left = Math.max(margin, Math.min(targetX, maxLeft))
+  const top = Math.max(margin, Math.min(targetY, maxTop))
   menu.style.left = `${(left - origin.left) / ratio}px`
   menu.style.top = `${(top - origin.top) / ratio}px`
 

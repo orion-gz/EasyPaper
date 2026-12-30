@@ -710,3 +710,56 @@ test('Classic closeSplit honors explicit keepTabId and minimal closeOtherTabs pr
   assert.equal(store.tabs.some(t => t.id === 'page:notes'), true)
   assert.equal(store.tabs.some(t => t.id === 'page:graph'), true)
 })
+
+test('restoring a legacy Classic split snapshot in general + pairs mode reconciles filtered leftActiveId before handoff', () => {
+  const snapshot = {
+    version: 1,
+    tabs: [
+      { kind: 'page', target: 'graph', title: 'Graph' },
+      { kind: 'document', target: 'a', title: 'A.pdf' },
+      { kind: 'page', target: 'library', title: 'Library' },
+    ],
+    activeTabId: 'page:graph',
+    split: {
+      leftIds: ['page:graph', 'document:a'],
+      rightIds: ['page:library'],
+      leftActiveId: 'page:graph',
+      rightActiveId: 'page:library',
+      focused: 'left',
+      ratio: 0.62,
+    },
+  }
+  const { store } = setup(snapshot, { mode: 'general', splitMode: 'pairs' })
+  store.restoreWorkspace()
+  assert.equal(store.split, null)
+  assert.equal(store.splitPairs.length, 1)
+  assert.equal(store.splitPairs[0].leftId, 'document:a')
+  assert.equal(store.splitPairs[0].rightId, 'page:library')
+  assert.equal(store.splitPairs[0].ratio, 0.62)
+  assert.equal(store.activeSplitPairId, store.splitPairs[0].id)
+  assert.equal(store.activeTabId, 'document:a')
+
+  // When an entire legacy split side is filtered out in general mode, restore exits split cleanly onto the survivor.
+  const oneSidedSnapshot = {
+    version: 1,
+    tabs: [
+      { kind: 'page', target: 'graph', title: 'Graph' },
+      { kind: 'page', target: 'library', title: 'Library' },
+    ],
+    activeTabId: 'page:graph',
+    split: {
+      leftIds: ['page:graph'],
+      rightIds: ['page:library'],
+      leftActiveId: 'page:graph',
+      rightActiveId: 'page:library',
+      focused: 'left',
+      ratio: 0.5,
+    },
+  }
+  const { store: oneSided } = setup(oneSidedSnapshot, { mode: 'general', splitMode: 'pairs' })
+  oneSided.restoreWorkspace()
+  assert.equal(oneSided.split, null)
+  assert.equal(oneSided.splitPairs.length, 0)
+  assert.equal(oneSided.activeSplitPairId, null)
+  assert.equal(oneSided.activeTabId, 'page:library')
+})

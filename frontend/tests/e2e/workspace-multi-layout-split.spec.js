@@ -230,21 +230,83 @@ test('Arc Expanded: tab-to-tab drag, sidebar-to-canvas drag, bound 2-column spli
   await expect(arcPair.locator('.arc-split-half[data-arc-tab="page:library"]')).toHaveAttribute('data-split-side', 'right')
   await expect(page.locator('#page-library.active')).toBeVisible()
 
-  // 4. Right-click context menu on Arc split half: Find in document, Open AI Assistant, Swap, Unsplit.
+  // 4. Right-click context menu on Arc split half: keyboard (0,0) anchoring, copy-title failure vs success toast, Find, Ask AI, Unsplit.
   const menu = page.locator('.workspace-tab-context-menu')
-  await arcPair.locator('.arc-split-half[data-arc-tab="document:split-a"]').click({ button: 'right' })
+  const splitAHalf = arcPair.locator('.arc-split-half[data-arc-tab="document:split-a"]')
+  const splitAHalfBox = await boxOf(splitAHalf)
+  await splitAHalf.evaluate(el => {
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }))
+  })
+  await expect(menu).toBeVisible()
+  const kbdMenuBox = await boxOf(menu)
+  expect(kbdMenuBox.y).toBeGreaterThanOrEqual(splitAHalfBox.y)
+
+  // Copy-title reports error toast (not success) when clipboard & execCommand fail, and success toast when clipboard succeeds.
+  await page.evaluate(() => {
+    window.__origClipboard = navigator.clipboard
+    window.__origExecCommand = document.execCommand
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => { throw new Error('denied') } },
+    })
+    document.execCommand = () => false
+  })
+  await menu.locator('[data-action="copy-title"]').click()
+  await expect(page.locator('#toast')).toHaveClass(/\berror\b/)
+  await expect(page.locator('#toast')).not.toHaveClass(/\bsuccess\b/)
+
+  await page.evaluate(() => {
+    window.__copiedText = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async value => { window.__copiedText = value } },
+    })
+    document.execCommand = window.__origExecCommand
+  })
+  await splitAHalf.click({ button: 'right' })
+  await menu.locator('[data-action="copy-title"]').click()
+  await expect(page.locator('#toast')).toHaveClass(/\bsuccess\b/)
+  expect(await page.evaluate(() => window.__copiedText)).toBe('EEGNet: A Compact Convolutional Neural Network')
+
+  await splitAHalf.click({ button: 'right' })
   await expect(menu).toBeVisible()
   await menu.locator('[data-action="find"]').click()
   await expect(reader(page, 'split-a').locator('.document-search')).toBeVisible()
 
-  await arcPair.locator('.arc-split-half[data-arc-tab="document:split-a"]').click({ button: 'right' })
+  await splitAHalf.click({ button: 'right' })
   await menu.locator('[data-action="ask-ai"]').click()
   await expect(page.locator('#ai-panel-toggle')).toHaveAttribute('aria-expanded', 'true')
 
-  await arcPair.locator('.arc-split-half[data-arc-tab="document:split-a"]').click({ button: 'right' })
+  await splitAHalf.click({ button: 'right' })
   await menu.locator('[data-action="unsplit"]').click()
   await expect(page.locator('#workspace-tab-panel')).not.toHaveClass(/is-split/)
   await expect(page.locator('.arc-split-pair')).toHaveCount(0)
+
+  // Dragging over a doc tab then over the empty list container clears stale Arc drop indicator classes.
+  const gapCleared = await page.evaluate(() => {
+    const list = document.querySelector('.arc-open-docs-list')
+    const docA = list?.querySelector('.arc-doc-tab[data-arc-tab="document:split-a"]')
+    const docB = list?.querySelector('.arc-doc-tab[data-arc-tab="document:split-b"]')
+    if (!list || !docA || !docB) return false
+    const dt = new DataTransfer()
+    const rectA = docA.getBoundingClientRect()
+    docB.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }))
+    docA.dispatchEvent(new DragEvent('dragover', {
+      bubbles: true, cancelable: true, dataTransfer: dt,
+      clientX: rectA.left + rectA.width * 0.75, clientY: rectA.top + rectA.height * 0.5,
+    }))
+    const highlighted = docA.classList.contains('drop-split-right')
+    list.dispatchEvent(new DragEvent('dragover', {
+      bubbles: true, cancelable: true, dataTransfer: dt, clientX: rectA.left, clientY: rectA.bottom + 24,
+    }))
+    const cleared = !docA.classList.contains('drop-split-right')
+      && !docA.classList.contains('drop-split-left')
+      && !docA.classList.contains('drop-before-y')
+      && !docA.classList.contains('drop-after-y')
+    docB.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }))
+    return highlighted && cleared
+  })
+  expect(gapCleared).toBe(true)
 
   // 5. Right-click sidebar nav item (Notes) -> Split Right creates (split-a | Notes).
   await page.locator('#app-sidebar-nav .sidebar-nav-item[data-page="notes"]').click({ button: 'right' })

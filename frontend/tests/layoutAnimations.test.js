@@ -541,4 +541,19 @@ test('workspace-layouts.css and workspaceLayoutChrome.js style and wire multi-la
   assert.match(clean, /\.arc-open-docs-list\s*\{[\s\S]*?overflow-x\s*:\s*hidden[\s\S]*?scrollbar-width\s*:\s*none/)
   assert.match(clean, /\.arc-open-docs-list::-webkit-scrollbar\s*\{[\s\S]*?display\s*:\s*none/)
   assert.match(clean, /\.app-sidebar\.collapsed\s+\.arc-split-pair\s*\{[\s\S]*?width\s*:\s*min\(44px,\s*100%\)/)
+
+  // Deferred minor #1: hovering padding/gaps inside arcOpenDocsList clears any stale drop indicator.
+  const arcDragOverMatch = chrome.match(/arcOpenDocsList\.addEventListener\('dragover',[\s\S]*?\n  \}\)/)
+  assert.ok(arcDragOverMatch, 'expected arcOpenDocsList dragover listener')
+  assert.match(
+    arcDragOverMatch[0],
+    /return\s*\n\s*\}\s*\n\s*clearArcDropIndicator\(\)\s*\n\s*\}\)/,
+    'arcOpenDocsList dragover must clear stale drop indicator when hovering gaps/padding',
+  )
+
+  // Deferred minor #2: Arc drop handlers skip redundant synchronous render() before async splitWithTarget/reorderOrUnbindTab.
+  const arcListDropMatch = chrome.match(/arcOpenDocsList\.addEventListener\('drop',[\s\S]*?\n  \}\)/)
+  const sidebarNavDropMatch = chrome.match(/sidebarNav\.addEventListener\('drop',[\s\S]*?\n    \}\)/)
+  assert.ok(arcListDropMatch && /endExternalDrag\?\.\(\{\s*render:\s*false\s*\}\)/.test(arcListDropMatch[0]), 'arcOpenDocsList drop must pass { render: false } to endExternalDrag')
+  assert.ok(sidebarNavDropMatch && /endExternalDrag\?\.\(\{\s*render:\s*false\s*\}\)/.test(sidebarNavDropMatch[0]), 'sidebarNav drop must pass { render: false } to endExternalDrag')
 })

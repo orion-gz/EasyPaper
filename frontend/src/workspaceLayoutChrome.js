@@ -561,7 +561,9 @@ export function installWorkspaceLayoutChrome({
         const beforeId = nextRow?.dataset.arcTab || nextRow?.querySelector?.('[data-arc-tab]')?.dataset.arcTab
         arcDropAction = { type: 'reorder', beforeId }
       }
+      return
     }
+    clearArcDropIndicator()
   })
   arcOpenDocsList.addEventListener('dragleave', event => {
     if (!arcOpenDocsList.contains(event.relatedTarget)) clearArcDropIndicator()
@@ -572,7 +574,7 @@ export function installWorkspaceLayoutChrome({
     if (!source || !action) return
     event.preventDefault()
     clearArcDropIndicator()
-    endExternalDrag?.()
+    endExternalDrag?.({ render: false })
     if (action.type === 'replace-slot') {
       splitWithTarget?.(source, action.side, { targetPairId: action.pairId })
     } else if (action.type === 'pair-with') {
@@ -655,7 +657,7 @@ export function installWorkspaceLayoutChrome({
       if (!isArcLayout() || !source || !action || action.type !== 'pair-with') return
       event.preventDefault()
       clearArcDropIndicator()
-      endExternalDrag?.()
+      endExternalDrag?.({ render: false })
       splitWithTarget?.(source, action.side, { companionId: action.companionId })
     })
     sidebarNav.addEventListener('contextmenu', event => {

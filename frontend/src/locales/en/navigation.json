@@ -77,6 +77,7 @@
   "tabs.closeOtherTabs": "Close other tabs",
   "tabs.splitPairLabel": "Split tab: {{left}} | {{right}}",
   "tabs.titleCopied": "Title copied",
+  "tabs.titleCopyFailed": "Failed to copy title",
   "window.minimize": "Minimize window",
   "window.maximize": "Maximize window",
   "window.restore": "Restore window",

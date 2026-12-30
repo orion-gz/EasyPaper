@@ -22,6 +22,7 @@ import { installWorkspaceLayoutChrome } from './workspaceLayoutChrome.js'
 import { animateDirectionalReveal, bindSlidingIndicator, flipChildrenMove } from './interactiveUi.js'
 import { buildVisualTabEntries, classifyHorizontalTabDrop } from './workspaceSplitDrop.js'
 import { buildTabContextMenuItems, closeWorkspaceTabMenu, openWorkspaceTabMenu } from './workspaceTabMenu.js'
+import { copyTextWithFeedback } from './citationCopy.js'
 
 // The legacy reader's DOM IDs and module globals are scoped to one same-origin
 // browsing context per document. The host owns navigation, auth and persistence.
@@ -454,7 +455,14 @@ export function createWorkspaceTabs(adapter) {
     openCommandSearch: () => commandSearch.open(),
     armPointerDown: () => armTabPointerDown(),
     beginExternalDrag: (descriptor, event, sourceEl) => beginExternalDrag(descriptor, event, sourceEl),
-    endExternalDrag: () => { if (dragId) { endDrag(); render() } else disarmTabPointerDown() },
+    endExternalDrag: ({ render: shouldRender = true } = {}) => {
+      if (dragId) {
+        endDrag()
+        if (shouldRender) render()
+      } else {
+        disarmTabPointerDown()
+      }
+    },
     getDragSource: () => dragSource,
     splitWithTarget: (sourceDescriptor, side, opts) => enqueue(() => splitWithTarget(sourceDescriptor, side, opts)),
     reorderOrUnbindTab: (sourceId, beforeId) => enqueue(() => reorderOrUnbindTab(sourceId, beforeId)),
@@ -1451,14 +1459,23 @@ export function createWorkspaceTabs(adapter) {
   }
   async function splitTab(id, side, opts = {}) {
     const next = store.splitTab(id, side, opts)
-    if (!next) return
+    if (!next) {
+      render()
+      return
+    }
     await syncView({ push: true })
   }
   async function splitWithTarget(sourceDescriptor, side, opts = {}) {
-    if (!sourceDescriptor?.id) return
+    if (!sourceDescriptor?.id) {
+      render()
+      return
+    }
     if (sourceDescriptor.kind === 'page') {
       const ensured = ensureDescriptorTab(sourceDescriptor)
-      if (!ensured) return
+      if (!ensured) {
+        render()
+        return
+      }
     }
     if (opts.companionId?.startsWith('page:')) {
       const pageName = opts.companionId.slice(5)
@@ -1693,12 +1710,9 @@ export function createWorkspaceTabs(adapter) {
           const currentTab = store.tabs.find(item => item.id === targetDescriptor.id)
           const text = currentTab ? title(currentTab) : targetDescriptor.title || ''
           if (text) {
-            try {
-              await navigator.clipboard?.writeText?.(text)
-            } catch {
-              // Ignore clipboard permission errors in headless/restricted contexts
-            }
-            adapter.toast(t('navigation:tabs.titleCopied'), 'success')
+            const copied = await copyTextWithFeedback(text)
+            if (copied) adapter.toast(t('navigation:tabs.titleCopied'), 'success')
+            else adapter.toast(t('navigation:tabs.titleCopyFailed'), 'error')
           }
           return
         }
@@ -2079,7 +2093,7 @@ export function createWorkspaceTabs(adapter) {
       }
       scopes.clear()
       frames.clear()
-      shell.classList.remove('is-split', 'dock-has-doc-tabs')
+      shell.classList.remove('is-split', 'is-group-split', 'dock-has-doc-tabs')
       document.body.classList.remove('dock-has-doc-tabs')
       shell.style.removeProperty('--split-ratio')
       tabGroupsEl.classList.remove('is-split')

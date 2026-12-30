@@ -5603,6 +5603,9 @@
   "navigation:tabs.titleCopied": {
     "description": "Toast notification shown after copying a document tab title from the tab context menu."
   },
+  "navigation:tabs.titleCopyFailed": {
+    "description": "Error toast notification shown when copying a document tab title to the clipboard fails."
+  },
   "navigation:tabs.storageError": {
     "description": "Workspace tabs: Workspace changes could not be saved on this device."
   },

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import i18next from 'i18next'
-import { buildTabContextMenuItems } from '../src/workspaceTabMenu.js'
+import { buildTabContextMenuItems, closeWorkspaceTabMenu, openWorkspaceTabMenu } from '../src/workspaceTabMenu.js'
 
 const enNav = JSON.parse(readFileSync(resolve(import.meta.dirname, '../src/locales/en/navigation.json'), 'utf8'))
 
@@ -158,4 +158,92 @@ test('busy document disables refresh with busy hint and single-tab workspace dis
   assert.equal(itemByAction(items, 'refresh').disabled, true)
   assert.ok(itemByAction(items, 'refresh').title)
   assert.equal(itemByAction(items, 'find').disabled, true)
+})
+
+test('openWorkspaceTabMenu anchors keyboard-invoked (0, 0) menu to anchor rect and flips above near bottom', () => {
+  class StubElement {
+    constructor(tag) {
+      this.tagName = tag.toUpperCase()
+      this.className = ''
+      this.children = []
+      this.dataset = {}
+      this.style = { left: '0px', top: '0px' }
+      this.attributes = {}
+      this.listeners = new Map()
+      this.disabled = false
+      this.isConnected = false
+    }
+    setAttribute(k, v) { this.attributes[k] = String(v) }
+    append(...nodes) {
+      for (const n of nodes) {
+        n.isConnected = true
+        this.children.push(n)
+      }
+    }
+    remove() { this.isConnected = false }
+    contains(node) { return node === this || this.children.includes(node) }
+    addEventListener(type, fn) { this.listeners.set(type, fn) }
+    removeEventListener(type) { this.listeners.delete(type) }
+    querySelectorAll() { return this.children.filter(c => c.tagName === 'BUTTON' && !c.disabled) }
+    focus() {}
+    getBoundingClientRect() {
+      const left = parseFloat(this.style.left) || 0
+      const top = parseFloat(this.style.top) || 0
+      return { left, top, width: 180, height: 220, right: left + 180, bottom: top + 220 }
+    }
+  }
+
+  const body = new StubElement('body')
+  const origDoc = globalThis.document
+  const origWin = globalThis.window
+  const stubDoc = {
+    body,
+    activeElement: null,
+    createElement: tag => new StubElement(tag),
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  const stubWin = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  globalThis.document = stubDoc
+  globalThis.window = stubWin
+  try {
+    const items = [{ type: 'item', action: 'unsplit', icon: 'x', label: 'Exit Split View' }]
+
+    // Keyboard Shift+F10 (x=0, y=0) near top: opens below anchor rather than at (8px, 8px).
+    const topAnchor = {
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 300, top: 24, bottom: 56, width: 140, height: 32 }),
+    }
+    openWorkspaceTabMenu({ x: 0, y: 0, items, anchor: topAnchor })
+    let menu = body.children.at(-1)
+    assert.equal(menu.style.left, '316px')
+    assert.equal(menu.style.top, '60px')
+    closeWorkspaceTabMenu()
+
+    // Keyboard Shift+F10 near bottom: flips cleanly above anchor.
+    const bottomAnchor = {
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 300, top: 740, bottom: 772, width: 140, height: 32 }),
+    }
+    openWorkspaceTabMenu({ x: 0, y: 0, items, anchor: bottomAnchor })
+    menu = body.children.at(-1)
+    assert.equal(menu.style.left, '316px')
+    assert.equal(menu.style.top, '516px')
+    closeWorkspaceTabMenu()
+
+    // Mouse right-click with explicit coordinates ignores anchor fallback.
+    openWorkspaceTabMenu({ x: 240, y: 90, items, anchor: topAnchor })
+    menu = body.children.at(-1)
+    assert.equal(menu.style.left, '240px')
+    assert.equal(menu.style.top, '90px')
+    closeWorkspaceTabMenu()
+  } finally {
+    globalThis.document = origDoc
+    globalThis.window = origWin
+  }
 })

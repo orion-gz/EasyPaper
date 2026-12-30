@@ -465,6 +465,7 @@ export function createTabsStore({ storage, key, mode = 'research', minimal = fal
         }
       } catch { tabs = []; split = null; splitPairs = []; activeSplitPairId = null }
       if (!tabs.length) api.openTab('page', minimal ? 'library' : 'dashboard')
+      if (split) reconcileSplit()
       if (splitMode === 'pairs' && split) {
         const { leftActiveId, rightActiveId, focused, ratio } = split
         split = null
