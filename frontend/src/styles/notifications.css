@@ -7,8 +7,7 @@
                            0px topbar clearance, 6px icon tile, 5px mono metric chip,
                            inline 6px command action button on the right
      3. classic          : Zotero 7 sharp 5px archival desktop notice, 1px hairline
-                           frame, 4px framed icon, split-footer elevated action strip
-                           with 4px archival ink button
+                           frame, 4px framed icon, clean right-aligned 4px archival ink button
    Single-elevation rule, zero left accent bars, zero neon glows, zero CJK italic,
    full 32-preset CSS custom property integrity, and prefers-reduced-motion.
    ========================================================================== */
@@ -590,7 +589,7 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice.is-leaving {
 }
 
 body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-main {
-  padding: 10px 10px 10px 12px;
+  padding: 10px 10px 8px 12px;
   gap: 10px;
 }
 
@@ -625,11 +624,11 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-close {
   border-radius: 4px;
 }
 
-/* Native desktop split hairline action strip matching Classic's split-footer composer */
+/* Clean seamless archival footer row without bottom divider */
 body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-footer {
-  padding: 6px 10px 6px 12px;
-  background: var(--bg-elevated);
-  border-top: 1px solid var(--border);
+  padding: 0 10px 9px 46px;
+  background: transparent;
+  border-top: 0;
 }
 
 body[data-ui-layout="classic"]:not(.minimal-ui) .bg-notice-action {
