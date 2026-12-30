@@ -14,6 +14,7 @@ import re
 import threading
 import weakref
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Optional
 from services.atomic_io import atomic_write_text
 from services.generation_errors import GenerationError, provider_error
@@ -69,22 +70,108 @@ class AnswerRestart(str):
     reading an image or after a dropped connection."""
 
 
+@dataclass(frozen=True)
+class ReasoningDelta:
+    """A live chunk of the model's reasoning/thinking trace shown while preparing an answer."""
+    text: str
+    replace: bool = False
+
+
 _live_output: ContextVar = ContextVar("llm_live_output", default=False)
+_reasoning_output: ContextVar = ContextVar("llm_reasoning_output", default=False)
 
 
-async def live_tokens(stream):
+class _ThinkTagSplitter:
+    """Split inline <think>...</think> tags into ReasoningDelta and answer text across chunk boundaries."""
+
+    _OPEN = "<think>"
+    _CLOSE = "</think>"
+
+    def __init__(self) -> None:
+        self._in_think = False
+        self._buf = ""
+        self._strip_leading_newlines = False
+
+    def feed(self, text: str) -> list:
+        if not text:
+            return []
+        self._buf += text
+        out: list = []
+        while self._buf:
+            tag = self._CLOSE if self._in_think else self._OPEN
+            lower = self._buf.lower()
+            idx = lower.find(tag)
+            if idx != -1:
+                before = self._buf[:idx]
+                if before:
+                    if self._in_think:
+                        out.append(ReasoningDelta(before))
+                    else:
+                        before = self._clean_answer(before)
+                        if before:
+                            out.append(before)
+                self._buf = self._buf[idx + len(tag):]
+                if self._in_think:
+                    self._in_think = False
+                    self._strip_leading_newlines = True
+                else:
+                    self._in_think = True
+                continue
+            hold = self._partial_prefix_len(lower, tag)
+            emit = self._buf[:-hold] if hold else self._buf
+            self._buf = self._buf[-hold:] if hold else ""
+            if emit:
+                if self._in_think:
+                    out.append(ReasoningDelta(emit))
+                else:
+                    emit = self._clean_answer(emit)
+                    if emit:
+                        out.append(emit)
+            break
+        return out
+
+    def flush(self) -> list:
+        if not self._buf:
+            return []
+        rest, self._buf = self._buf, ""
+        if self._in_think:
+            return [ReasoningDelta(rest)]
+        cleaned = self._clean_answer(rest)
+        return [cleaned] if cleaned else []
+
+    def _clean_answer(self, chunk: str) -> str:
+        if not self._strip_leading_newlines:
+            return chunk
+        stripped = chunk.lstrip("\r\n")
+        if stripped:
+            self._strip_leading_newlines = False
+        return stripped
+
+    @staticmethod
+    def _partial_prefix_len(lower_buf: str, tag: str) -> int:
+        max_len = min(len(lower_buf), len(tag) - 1)
+        for n in range(max_len, 0, -1):
+            if tag.startswith(lower_buf[-n:]):
+                return n
+        return 0
+
+
+async def live_tokens(stream, *, include_reasoning: bool = False):
     """Read ``stream`` with the CLI providers handing over text as it is written.
 
     Only for callers that show the text at once and handle AnswerRestart. All others get the
-    finished answer, so they never see text that is taken back."""
+    finished answer, so they never see text that is taken back. When ``include_reasoning`` is
+    True, providers may also yield ``ReasoningDelta`` objects ahead of or alongside answer text."""
     async with contextlib.aclosing(stream):
         while True:
             mark = _live_output.set(True)
+            rmark = _reasoning_output.set(include_reasoning)
             try:
                 token = await anext(stream)
             except StopAsyncIteration:
                 return
             finally:
+                _reasoning_output.reset(rmark)
                 _live_output.reset(mark)
             yield token
 
@@ -660,6 +747,7 @@ def _build_gemini_payload(
     temperature: float = 0.5,
     image_b64: Optional[str] = None,
     effort_override: Optional[str] = None,
+    include_thoughts: bool = False,
 ) -> dict:
     """Build Gemini generateContent payload with thinkingConfig when requested."""
     gemini_contents = []
@@ -687,9 +775,10 @@ def _build_gemini_payload(
         "temperature": temperature,
         "maxOutputTokens": 8192,   # 번역 절단 방지: Gemini 기본값(~2048)이 너무 작음
     }
+    model_lower = (model or "").strip().lower()
+    supports_thinking = model_lower.startswith(("gemini-2.5", "gemini-3", "gemini-4", "gemini-helium"))
     effort = normalize_effort(effort_override)
     if effort:
-        model_lower = (model or "").strip().lower()
         if model_lower.startswith(("gemini-3", "gemini-4", "gemini-helium")):
             level = "LOW" if effort == "low" else ("MEDIUM" if effort == "medium" else "HIGH")
             generation_config["thinkingConfig"] = {"thinkingLevel": level}
@@ -698,6 +787,8 @@ def _build_gemini_payload(
             budget = {"low": 1024, "medium": 4096}.get(effort, 8192)
             generation_config["thinkingConfig"] = {"thinkingBudget": budget}
             generation_config["maxOutputTokens"] = max(generation_config["maxOutputTokens"], 16384)
+    if include_thoughts and supports_thinking:
+        generation_config.setdefault("thinkingConfig", {})["includeThoughts"] = True
 
     payload: dict[str, Any] = {
         "contents": gemini_contents,
@@ -725,9 +816,11 @@ def _build_ollama_payload(
     num_ctx: int = 16384,
     num_predict: int = 4096,
     effort_override: Optional[str] = None,
+    include_thoughts: bool = False,
 ) -> dict:
     """Build Ollama /api/chat payload with reasoning toggle gated by model capability."""
-    think = _ollama_think_flag(model, effort_override)
+    effective_effort = effort_override if effort_override is not None else ("medium" if include_thoughts else None)
+    think = _ollama_think_flag(model, effective_effort)
     return {
         "model": model,
         "messages": messages,
@@ -790,6 +883,9 @@ async def _stream_ollama_chat(
             ) as response:
                 await _ensure_provider_response_ok(response, "Ollama")
 
+                emit_reasoning = _reasoning_output.get()
+                think_splitter = _ThinkTagSplitter() if emit_reasoning else None
+
                 async for line in response.aiter_lines():
                     if not line.strip():
                         continue
@@ -800,16 +896,31 @@ async def _stream_ollama_chat(
                             raise provider_error("Ollama", f"Ollama 오류: {data['error']}", str(data["error"]))
 
                         message = data.get("message", {})
+                        if emit_reasoning:
+                            thinking = message.get("thinking") or ""
+                            if isinstance(thinking, str) and thinking:
+                                yield ReasoningDelta(thinking)
                         token = message.get("content", "")
                         if token:
-                            yield token
+                            if think_splitter is not None:
+                                for item in think_splitter.feed(token):
+                                    yield item
+                            else:
+                                yield token
 
                         if data.get("done", False):
+                            if think_splitter is not None:
+                                for item in think_splitter.flush():
+                                    yield item
                             _record_api_usage("ollama", payload.get("model"), _ollama_usage(data))
                             break
 
                     except json.JSONDecodeError:
                         continue
+                else:
+                    if think_splitter is not None:
+                        for item in think_splitter.flush():
+                            yield item
 
     except httpx.ConnectError:
         raise GenerationError("network_error", f"Ollama 서버에 연결할 수 없습니다. ({ollama_host})", provider="Ollama")
@@ -926,6 +1037,9 @@ async def _stream_openai_impl(
             ) as response:
                 await _ensure_provider_response_ok(response, "OpenAI")
                     
+                emit_reasoning = _reasoning_output.get()
+                think_splitter = _ThinkTagSplitter() if emit_reasoning else None
+
                 async for line in response.aiter_lines():
                     line_str = line.strip()
                     if not line_str:
@@ -939,9 +1053,17 @@ async def _stream_openai_impl(
                             choices = data.get("choices", [])
                             if choices:
                                 delta = choices[0].get("delta", {})
+                                if emit_reasoning:
+                                    reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                                    if isinstance(reasoning, str) and reasoning:
+                                        yield ReasoningDelta(reasoning)
                                 token = delta.get("content", "")
                                 if token:
-                                    yield token
+                                    if think_splitter is not None:
+                                        for item in think_splitter.feed(token):
+                                            yield item
+                                    else:
+                                        yield token
                             if data.get("usage"):
                                 usage = data["usage"]
                                 _record_api_usage("openai", model, {
@@ -951,6 +1073,9 @@ async def _stream_openai_impl(
                                 })
                         except json.JSONDecodeError:
                             continue
+                if think_splitter is not None:
+                    for item in think_splitter.flush():
+                        yield item
     except (httpx.ConnectError, httpx.TimeoutException) as exc:
         _raise_provider_transport_error("OpenAI", exc)
 
@@ -1014,12 +1139,14 @@ async def stream_gemini(
         "x-goog-api-key": api_key,
     }
 
+    emit_reasoning = _reasoning_output.get()
     payload = _build_gemini_payload(
         messages,
         model,
         temperature,
         image_b64=image_b64,
         effort_override=effort_override,
+        include_thoughts=emit_reasoning,
     )
         
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent"
@@ -1088,7 +1215,13 @@ async def stream_gemini(
                                 content = candidates[0].get("content") or {}
                                 parts = content.get("parts") or []
                                 for part in parts:
-                                    if not isinstance(part, dict) or part.get("thought"):
+                                    if not isinstance(part, dict):
+                                        continue
+                                    if part.get("thought"):
+                                        if emit_reasoning:
+                                            thought_text = part.get("text", "")
+                                            if thought_text:
+                                                yield ReasoningDelta(thought_text)
                                         continue
                                     token = part.get("text", "")
                                     if token:
@@ -1146,6 +1279,8 @@ async def stream_claude(
             ) as response:
                 await _ensure_provider_response_ok(response, "Claude")
 
+                emit_reasoning = _reasoning_output.get()
+                has_reasoning = False
                 usage = {}
                 async for line in response.aiter_lines():
                     line_str = line.strip()
@@ -1168,7 +1303,19 @@ async def stream_claude(
                                 }
                             elif data.get("type") == "message_delta" and data.get("usage"):
                                 usage["output_tokens"] = data["usage"].get("output_tokens", usage.get("output_tokens"))
+                            elif (
+                                emit_reasoning
+                                and data.get("type") == "content_block_start"
+                                and (data.get("content_block") or {}).get("type") == "thinking"
+                                and has_reasoning
+                            ):
+                                yield ReasoningDelta("\n\n")
                             delta = data.get("delta", {})
+                            if emit_reasoning and delta.get("type") == "thinking_delta":
+                                thinking = delta.get("thinking") or ""
+                                if thinking:
+                                    has_reasoning = True
+                                    yield ReasoningDelta(thinking)
                             token = delta.get("text", "")
                             if token:
                                 yield token
@@ -1439,7 +1586,8 @@ async def stream_chat(
                 prompt, model=model, session_id=session_id, is_chat=True,
                 fresh_prompt=None if include_full_context else cli_prompt(True, {}), **extra,
             ):
-                sent_chars += len(token)
+                if isinstance(token, str):
+                    sent_chars += len(token)
                 yield token
         finally:
             # CLI는 호출 중에 파일을 읽어 대화 기록에 남긴다. 끝난 뒤에는 쓸 곳이 없다.
@@ -1520,6 +1668,7 @@ async def stream_chat(
         temperature=0.5,
         num_ctx=16384,  # 논문 컨텍스트가 들어가므로 16k 컨텍스트 윈도우 사용
         num_predict=4096,
+        include_thoughts=_reasoning_output.get(),
         **effort_kwargs,
     )
 
@@ -1963,13 +2112,15 @@ def _cli_support_file(name: str, content: str) -> str:
 class _ClaudeLiveAnswer:
     """Reads the events of ``claude --output-format stream-json --include-partial-messages``."""
 
-    def __init__(self):
+    def __init__(self, *, include_reasoning: bool = False):
         self.shown = ""  # what the reader has of the current answer
         self.result = ""  # what text output would have printed, or the reason of a failure
         self.stray = []
         self._restart = False
+        self.include_reasoning = include_reasoning
+        self._has_reasoning = False
 
-    def feed(self, line: bytes) -> Optional[str]:
+    def feed(self, line: bytes) -> Optional[Any]:
         """The next token to hand over, if this line has one."""
         try:
             event = json.loads(line)
@@ -1982,7 +2133,23 @@ class _ClaudeLiveAnswer:
         if inner.get("type") == "message_start":
             # 파일을 읽기 전에 한 말이나 끊긴 답은 최종 답이 아니다. text 출력도 마지막 메시지만 낸다.
             self._restart = bool(self.shown)
-        text = (inner.get("delta") or {}).get("text") if inner.get("type") == "content_block_delta" else None
+        if (
+            self.include_reasoning
+            and inner.get("type") == "content_block_start"
+            and (inner.get("content_block") or {}).get("type") == "thinking"
+            and self._has_reasoning
+        ):
+            return ReasoningDelta("\n\n")
+        if inner.get("type") == "content_block_delta":
+            delta = inner.get("delta") or {}
+            if self.include_reasoning and delta.get("type") == "thinking_delta":
+                thinking = delta.get("thinking") or ""
+                if thinking:
+                    self._has_reasoning = True
+                    return ReasoningDelta(thinking)
+            text = delta.get("text")
+        else:
+            text = None
         if not text:
             return None
         if self._restart:
@@ -2044,7 +2211,7 @@ async def stream_claude_code(prompt: str, model: str = None, session_id: str = N
     #
     # 사용자 hook·language·slash command·MCP를 끄고 Claude Code 기본 코딩 에이전트 system
     # prompt를 출력 지침으로 바꾼다(실측 10.8k→2.6k token). --bare는 OAuth를 안 읽어 못 쓴다.
-    live = _ClaudeLiveAnswer() if _live_output.get() else None
+    live = _ClaudeLiveAnswer(include_reasoning=_reasoning_output.get()) if _live_output.get() else None
     base_cmd = [
         claude_path, "--permission-mode", "dontAsk", "--tools", "Read",
         "--settings", _cli_support_file("claude_code_settings.json", _CLAUDE_CODE_SETTINGS),
@@ -2251,7 +2418,9 @@ def _get_codex_session_lock(session_id: str) -> asyncio.Lock:
     return _keyed_lock(_codex_session_locks, session_id, asyncio.Lock)
 
 
-async def _codex_live_turn(cmd, env, cwd, model, effort, thread_id, ephemeral, text, image_path, turn):
+async def _codex_live_turn(
+    cmd, env, cwd, model, effort, thread_id, ephemeral, text, image_path, turn, *, include_reasoning: bool = False,
+):
     """One question over ``codex app-server``, the only Codex interface that sends text as it is written.
 
     Fills ``turn``: ``thread_id``, ``usage`` and ``thread_usage`` (of the whole conversation); ``begun`` once the
@@ -2276,7 +2445,9 @@ async def _codex_live_turn(cmd, env, cwd, model, effort, thread_id, ephemeral, t
         else:
             await send(id=1, method="thread/start", params={**options, "ephemeral": ephemeral})
         answer, written, unfinished, restart = "", "", False, False
-        aside, aside_text = "", ""  # 답을 쓰기 전에 하는 진행 설명. 답이 따로 없을 때만 쓴다.
+        aside, aside_text, aside_streamed = "", "", False  # 답을 쓰기 전에 하는 진행 설명. 답이 따로 없을 때만 최종 답으로 쓴다.
+        has_reasoning = False
+        reasoning_streamed_items: set[str] = set()
         while line := await _readline_with_timeout(process, label="Codex CLI"):
             try:
                 message = json.loads(line)
@@ -2308,10 +2479,54 @@ async def _codex_live_turn(cmd, env, cwd, model, effort, thread_id, ephemeral, t
                     used[key] = used.get(key, 0) + (last.get(name) or 0)
                 turn["thread_usage"] = {key: total.get(name) or 0 for key, name in names.items()}
             elif item.get("type") == "agentMessage" and item.get("phase") == "commentary":
-                aside, aside_text = item["id"], item.get("text") or aside_text
+                if method == "item/started":
+                    aside = item["id"]
+                    aside_streamed = False
+                    aside_text = item.get("text") or ""
+                else:
+                    aside = item["id"]
+                    full_aside = item.get("text") or aside_text
+                    aside_text = full_aside
+                    if include_reasoning and full_aside and not aside_streamed:
+                        if has_reasoning:
+                            yield ReasoningDelta("\n\n")
+                        has_reasoning = True
+                        yield ReasoningDelta(full_aside)
+            elif include_reasoning and method == "item/reasoning/summaryPartAdded":
+                if has_reasoning:
+                    yield ReasoningDelta("\n\n")
+            elif include_reasoning and method in ("item/reasoning/summaryTextDelta", "item/reasoning/textDelta"):
+                delta_text = params.get("delta") or ""
+                if delta_text:
+                    if params.get("itemId"):
+                        reasoning_streamed_items.add(params["itemId"])
+                    has_reasoning = True
+                    yield ReasoningDelta(delta_text)
+            elif include_reasoning and method == "item/completed" and item.get("type") == "reasoning":
+                if item.get("id") not in reasoning_streamed_items:
+                    summary_parts = item.get("summary") or []
+                    summary_texts = [
+                        part.get("text", "") if isinstance(part, dict) else str(part)
+                        for part in summary_parts
+                    ]
+                    summary_text = "\n\n".join(s for s in summary_texts if s) or str(item.get("text") or "")
+                    if summary_text:
+                        if has_reasoning:
+                            yield ReasoningDelta("\n\n")
+                        has_reasoning = True
+                        yield ReasoningDelta(summary_text)
             elif method == "item/started" and item.get("type") == "agentMessage":
                 restart = unfinished and bool(written)  # 연결이 끊겨 처음부터 다시 쓰는 답
                 written, unfinished = "", True
+            elif method == "item/agentMessage/delta" and aside and params.get("itemId") == aside:
+                delta_text = params.get("delta") or ""
+                aside_text += delta_text
+                if include_reasoning and delta_text:
+                    if has_reasoning and not aside_streamed:
+                        yield ReasoningDelta("\n\n")
+                    aside_streamed = True
+                    has_reasoning = True
+                    yield ReasoningDelta(delta_text)
             elif method == "item/agentMessage/delta" and params.get("itemId") != aside:
                 written += params["delta"]
                 yield AnswerRestart(answer + written) if restart else params["delta"]
@@ -2464,6 +2679,7 @@ async def stream_codex(prompt: str, model: str = None, session_id: str = None, i
                 async for token in _codex_live_turn(
                     [codex_path, "app-server", *config_args], env, session_cwd, model_name, effort_level,
                     thread_id, ephemeral, encoded_prompt.decode("utf-8"), image_path, turn,
+                    include_reasoning=_reasoning_output.get(),
                 ):
                     yield token
                 if turn.get("done"):
@@ -3155,6 +3371,7 @@ async def stream_antigravity(
 
         import codecs
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        think_splitter = _ThinkTagSplitter() if _reasoning_output.get() else None
         produced_output = False
 
         while True:
@@ -3164,12 +3381,23 @@ async def stream_antigravity(
             decoded = decoder.decode(chunk)
             if decoded:
                 produced_output = True
-                yield decoded
+                if think_splitter is not None:
+                    for item in think_splitter.feed(decoded):
+                        yield item
+                else:
+                    yield decoded
 
         final_decoded = decoder.decode(b"", final=True)
         if final_decoded:
             produced_output = True
-            yield final_decoded
+            if think_splitter is not None:
+                for item in think_splitter.feed(final_decoded):
+                    yield item
+            else:
+                yield final_decoded
+        if think_splitter is not None:
+            for item in think_splitter.flush():
+                yield item
 
         await _wait_with_timeout(process, label="Antigravity CLI")
 
@@ -3414,7 +3642,8 @@ async def _dispatch_stream_with_override(
 
         sent_chars = len(cli_prompt)
         async for token in streamer:
-            sent_chars += len(token)
+            if isinstance(token, str):
+                sent_chars += len(token)
             yield token
         # 첫 턴이 아니어도 기록한다: 대화가 사라져 fresh_prompt로 새로 시작했다면
         # streamer가 플래그를 지웠고, 이제 다시 전체 컨텍스트를 받은 상태다.
@@ -3460,6 +3689,7 @@ async def _dispatch_stream_with_override(
         num_ctx=16384,
         num_predict=4096,
         effort_override=active_effort,
+        include_thoughts=_reasoning_output.get(),
     )
     ollama_kwargs: dict[str, Any] = {
         "timeout_msg": "답변 생성 시간이 초과되었습니다.",

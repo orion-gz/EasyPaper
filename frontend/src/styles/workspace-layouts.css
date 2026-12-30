@@ -4343,6 +4343,34 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-message.assistant .
   border: 0 !important;
   padding: 2px 2px !important;
 }
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-reasoning {
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-reasoning:not(.is-open) {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-reasoning:not(.is-open) .chat-reasoning-body {
+  display: none;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-reasoning:not(.is-open) .chat-reasoning-toggle {
+  width: auto;
+  gap: 8px;
+  padding: 5px 12px;
+  min-height: 30px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-reasoning:not(.is-open) .chat-reasoning-duration {
+  margin-inline-start: 0;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-reasoning.is-open .chat-reasoning-toggle {
+  padding: 7px 14px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-reasoning-content {
+  padding: 10px 14px 12px;
+}
 body[data-ui-layout="dock"]:not(.minimal-ui) .ai-panel .chat-code-block {
   border-radius: 16px;
 }
@@ -4476,6 +4504,12 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-message.assistant .m
   border: 0 !important;
   padding: 2px 0 !important;
 }
+body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-reasoning {
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
 body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel .chat-code-block {
   border-radius: 8px;
 }
@@ -4587,6 +4621,16 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-message.assistan
   border-top: 1px solid var(--border) !important;
   border-radius: 0 !important;
   padding: 12px 0 4px !important;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-reasoning {
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-reasoning-toggle {
+  min-height: 30px;
+  padding: 5px 10px;
 }
 body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel .chat-code-block {
   border-radius: 4px;

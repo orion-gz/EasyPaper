@@ -26,7 +26,7 @@ from services.conversations import (
 from services.document_outline import document_outline, sections_in_question
 from services.document_policy import build_assistant_prompt
 from services.document_tasks import get_task
-from services.llm_client import (OLLAMA_CONTEXT_BUDGET_CHARS, AnswerRestart, ephemeral_session_id, get_sent_evidence, live_tokens,
+from services.llm_client import (OLLAMA_CONTEXT_BUDGET_CHARS, AnswerRestart, ReasoningDelta, ephemeral_session_id, get_sent_evidence, live_tokens,
                                  resumed_evidence, stream_with_override)
 from services.ownership import require_owned_document as require_document_owner
 from services.page_reading import PageReader, PagesRequested, reading_prompt, strip_requests
@@ -1085,9 +1085,12 @@ async def stream_paper2code_chat(
                     turn_evidence=turn_evidence,
                     memory_prompt=memory.prompt,
                     memory_reminder=memory.reminder,
-                )), pages=reader.may_request)
+                ), include_reasoning=True), pages=reader.may_request)
 
             async for token in reader.answer(history_messages, ask):
+                if isinstance(token, ReasoningDelta):
+                    yield _sse("reasoning", {"delta": token.text, **({"replace": True} if token.replace else {})})
+                    continue
                 if isinstance(token, PagesRequested):
                     evidence_pages.update({item["evidence_id"]: item["page_num"] for item in reader.evidence})
                     yield _sse("reading", {"pages": token.pages})

@@ -10614,6 +10614,18 @@
   "chat:panel.recallingAny": {
     "description": "The same indicator when the AI named no search words."
   },
+  "chat:panel.reasoningActive": {
+    "description": "Header label of the live reasoning disclosure inside an AI chat bubble while the model is thinking before writing its answer."
+  },
+  "chat:panel.reasoningDone": {
+    "description": "Collapsed header label of the reasoning disclosure once the answer has started or completed."
+  },
+  "chat:panel.reasoningSeconds": {
+    "description": "Compact elapsed reasoning duration shown in the reasoning header. {{seconds}} is a number such as 2.4 or 15."
+  },
+  "chat:panel.reasoningRegion": {
+    "description": "Accessible region label for the expandable AI reasoning body inside a chat bubble."
+  },
   "chat:memory.sources": {
     "description": "Under an AI answer, before the list of papers and whiteboards the AI looked up for it, such as \"LoRA (code, chat), other chats\"."
   },

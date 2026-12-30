@@ -14,7 +14,7 @@ import { chatErrorCard } from './errorCard.js'
 import { createPanelState, createPanelVisibilityController } from './panelState.js'
 import {
   attachEvidenceToBubble, bindEvidenceCardPositioning, buildQuotedImagePayload, buildQuotedTextPayload, escapeHtml, extractSelectionText, formatChatHtml,
-  formatUserChatHtml, parseQuotedTextChatPayload, renderMemorySources, renderVerificationBadge,
+  formatReasoningDuration, formatReasoningHtml, formatUserChatHtml, parseQuotedTextChatPayload, renderMemorySources, renderVerificationBadge,
 } from './chatFormat.js'
 import {
   DEFAULT_SKILLS, availableSkillsForTarget, buildSandboxBridgeContext, extractInlineSlashSkillTrigger, listSlashCommands, resolveSubmissionSkills,
@@ -45,18 +45,93 @@ function pageRanges(pages) {
   return runs.map(([first, last]) => first === last ? `${first}` : `${first}–${last}`).join(', ')
 }
 
-/** What happens before the answer starts, for example "Searching memory: loss function · Reading p.4…". */
-function pendingLabel({ queued, recalling, reading }) {
+/** Active lookup steps before/during reasoning, without the default preparing fallback. */
+function pendingStepLabel({ queued, recalling, reading }) {
   if (queued) return t('chat:panel.waiting')
   const steps = []
   if (recalling != null) steps.push(recalling ? t('chat:panel.recalling', { words: recalling }) : t('chat:panel.recallingAny'))
   if (reading) steps.push(t('chat:panel.reading', { pages: pageRanges(reading) }))
-  return steps.join(' · ') || t('common:legacy.ui.1046')
+  return steps.join(' · ')
+}
+
+/** What happens before the answer starts, for example "Searching memory: loss function · Reading p.4…". */
+function pendingLabel(pending) {
+  return pendingStepLabel(pending) || t('common:legacy.ui.1046')
 }
 
 /**
- * Write `html` into an answer bubble, leaving the leading blocks that did not change (and a widget
- * after the text) alone: drawn anew on every token they would blink and lose their scroll position.
+ * Maintain a persistent collapsible reasoning disclosure at the start of an assistant bubble
+ * so live reasoning text streams smoothly without losing scroll or toggle state.
+ */
+function syncReasoningBlock(bubble, config) {
+  const existing = bubble.querySelector(':scope > .chat-reasoning')
+  const text = config?.text ? String(config.text) : ''
+  if (!config || !text.trim()) {
+    existing?.remove()
+    return null
+  }
+  let block = existing
+  if (!block) {
+    block = document.createElement('div')
+    block.className = 'chat-reasoning'
+    block.dataset.chatReasoning = ''
+    block.innerHTML = `
+      <button type="button" class="chat-reasoning-toggle" aria-expanded="false">
+        <span class="chat-reasoning-indicator" aria-hidden="true"></span>
+        <span class="chat-reasoning-label"></span>
+        <span class="chat-reasoning-duration" aria-hidden="true" hidden></span>
+        <span class="chat-reasoning-chevron" aria-hidden="true">${icon('chevronDown', 12)}</span>
+      </button>
+      <div class="chat-reasoning-body" role="region">
+        <div class="chat-reasoning-body-inner">
+          <div class="chat-reasoning-content"></div>
+        </div>
+      </div>`
+    block.querySelector('.chat-reasoning-toggle').addEventListener('click', () => {
+      block._onToggle?.()
+    })
+    bubble.prepend(block)
+  }
+  const active = Boolean(config.active)
+  const expanded = Boolean(config.expanded)
+  block._onToggle = () => config.onToggle?.(!expanded)
+  block.classList.toggle('is-active', active)
+  block.classList.toggle('is-open', expanded)
+
+  const toggle = block.querySelector('.chat-reasoning-toggle')
+  const indicator = block.querySelector('.chat-reasoning-indicator')
+  const labelEl = block.querySelector('.chat-reasoning-label')
+  const durationEl = block.querySelector('.chat-reasoning-duration')
+  const body = block.querySelector('.chat-reasoning-body')
+  const content = block.querySelector('.chat-reasoning-content')
+
+  toggle.setAttribute('aria-expanded', String(expanded))
+  body.setAttribute('aria-label', t('chat:panel.reasoningRegion'))
+  body.setAttribute('aria-hidden', String(!expanded))
+  indicator.hidden = !active
+  if (active && !indicator.firstElementChild) indicator.innerHTML = SPINNER
+  else if (!active && indicator.firstElementChild) indicator.textContent = ''
+
+  const baseLabel = active ? t('chat:panel.reasoningActive') : t('chat:panel.reasoningDone')
+  labelEl.textContent = active && config.stepLabel ? `${baseLabel} · ${config.stepLabel}` : baseLabel
+
+  const durationText = formatReasoningDuration(config.durationMs, t)
+  durationEl.textContent = durationText
+  durationEl.hidden = !durationText
+
+  if (block._lastText !== text) {
+    const nearBottom = content.scrollHeight - content.scrollTop - content.clientHeight <= 36
+    block._lastText = text
+    content.innerHTML = formatReasoningHtml(text)
+    if (active && expanded && nearBottom) content.scrollTop = content.scrollHeight
+  }
+  return block
+}
+
+/**
+ * Write `html` into an answer bubble, leaving the leading blocks that did not change (a reasoning
+ * block at the start, and a widget after the text) alone: drawn anew on every token they would
+ * blink and lose their scroll position.
  */
 function updateBlocks(bubble, html) {
   const template = document.createElement('template')
@@ -64,6 +139,7 @@ function updateBlocks(bubble, html) {
   const next = template.content
   const end = bubble.querySelector(':scope > :is(.chat-a2ui-host, .a2ui-building-indicator)')
   let node = bubble.firstChild
+  if (node?.classList?.contains('chat-reasoning')) node = node.nextSibling
   while (node !== end && next.firstChild?.isEqualNode(node)) {
     next.firstChild.remove()
     node = node.nextSibling
@@ -499,6 +575,19 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     bubble.innerHTML = stale + formatChatHtml(message.content || '', { totalPages: adapter.totalPages?.(target) || 0, verification: message.verification || null, evidence: message.evidence || [] })
     attachEvidenceToBubble(bubble, message.evidence || [])
     applyKatexToElement(bubble)
+    if (message.reasoning) {
+      const renderSavedReasoning = () => syncReasoningBlock(bubble, {
+        text: message.reasoning,
+        active: false,
+        expanded: Boolean(message.reasoningExpanded),
+        durationMs: message.reasoningDurationMs || 0,
+        onToggle: next => {
+          message.reasoningExpanded = next
+          renderSavedReasoning()
+        },
+      })
+      renderSavedReasoning()
+    }
     if (message.ui) {
       mountA2uiIntoBubble(bubble, target, record, message.ui)
     }
@@ -614,12 +703,38 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     return node
   }
 
+  function pendingReasoningConfig(pending, record, target) {
+    if (!pending.reasoning || !pending.reasoning.trim()) return null
+    const active = !pending.reasoningDone
+    const durationMs = active
+      ? (pending.reasoningStartedAt ? Date.now() - pending.reasoningStartedAt : 0)
+      : (pending.reasoningDurationMs || 0)
+    return {
+      text: pending.reasoning,
+      active,
+      expanded: Boolean(pending.reasoningExpanded),
+      durationMs,
+      stepLabel: active ? pendingStepLabel(pending) : '',
+      onToggle: next => {
+        pending.reasoningUserToggled = true
+        pending.reasoningExpanded = next
+        updatePending(record, target)
+      },
+    }
+  }
+
   function fillPending(node, pending, target, record) {
     const bubble = node.firstElementChild
     const started = Boolean(pending.text.trim() || pending.ui || pending.uiBuilding)
+    const hasReasoning = Boolean(pending.reasoning && pending.reasoning.trim())
     node.classList.toggle('temp-typing', !started)
+    syncReasoningBlock(bubble, pendingReasoningConfig(pending, record, target))
     if (!started) {
-      updateBlocks(bubble, `<div class="typing-container" role="status" aria-live="polite">${SPINNER}<span class="typing-text">${escapeHtml(pendingLabel(pending))}</span></div>`)
+      if (hasReasoning) {
+        updateBlocks(bubble, '')
+      } else {
+        updateBlocks(bubble, `<div class="typing-container" role="status" aria-live="polite">${SPINNER}<span class="typing-text">${escapeHtml(pendingLabel(pending))}</span></div>`)
+      }
       return
     }
     updateBlocks(bubble, pending.text.trim() ? formatChatHtml(pending.text, { totalPages: pending.totalPages }) : '')
@@ -630,6 +745,37 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const indicator = bubble.querySelector(':scope > .a2ui-building-indicator')
     if (!pending.uiBuilding) indicator?.remove()
     else if (!indicator || indicator !== bubble.lastElementChild) bubble.append(indicator || createA2uiBuildingIndicator(t))
+  }
+
+  function stopReasoningTimer(pending) {
+    if (pending?.reasoningTimer) {
+      clearInterval(pending.reasoningTimer)
+      pending.reasoningTimer = null
+    }
+  }
+
+  function startReasoningTimer(pending, record) {
+    if (pending.reasoningTimer || pending.reasoningDone) return
+    pending.reasoningTimer = window.setInterval(() => {
+      if (record.pending !== pending || pending.reasoningDone) {
+        stopReasoningTimer(pending)
+        return
+      }
+      if (!isShown(record) || !pending.reasoningStartedAt) return
+      const durationEl = messagesEl.querySelector('[data-pending] .chat-reasoning-duration')
+      if (!durationEl) return
+      const formatted = formatReasoningDuration(Date.now() - pending.reasoningStartedAt, t)
+      durationEl.textContent = formatted
+      durationEl.hidden = !formatted
+    }, 250)
+  }
+
+  function finalizeReasoning(pending) {
+    if (!pending.reasoning || pending.reasoningDone) return
+    pending.reasoningDone = true
+    pending.reasoningDurationMs = Math.max(0, Date.now() - (pending.reasoningStartedAt || Date.now()))
+    stopReasoningTimer(pending)
+    if (!pending.reasoningUserToggled) pending.reasoningExpanded = false
   }
 
   function updatePending(record, target = state.current().target) {
@@ -798,15 +944,44 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     record.error = null
     record.suggested = null
     if (token.conversationId) writeSuggested(token.conversationId, null)
-    const pending = { text: '', queued: false, evidence: [], verification: null, ui: null, uiBuilding: false, totalPages: adapter.totalPages?.(target) || 0, token, stop: null, question, previous }
+    const pending = {
+      text: '',
+      reasoning: '',
+      reasoningStartedAt: 0,
+      reasoningDurationMs: 0,
+      reasoningDone: false,
+      reasoningExpanded: true,
+      reasoningUserToggled: false,
+      reasoningTimer: null,
+      queued: false,
+      evidence: [],
+      verification: null,
+      ui: null,
+      uiBuilding: false,
+      totalPages: adapter.totalPages?.(target) || 0,
+      token,
+      stop: null,
+      question,
+      previous,
+    }
     const asked = record.messages.at(-1)
     record.pending = pending
     const before = new Set(messagesEl.children)
     renderThread({ keep: true })
     for (const node of messagesEl.children) node.classList.toggle('is-new', !before.has(node))
     let conversationId = token.conversationId
-    const finish = () => { state.endStream(token); if (record.pending === pending) record.pending = null }
+    const finish = () => {
+      stopReasoningTimer(pending)
+      state.endStream(token)
+      if (record.pending === pending) record.pending = null
+    }
+    const savedReasoningFields = () => (
+      pending.reasoning.trim()
+        ? { reasoning: pending.reasoning.trim(), reasoningDurationMs: pending.reasoningDurationMs }
+        : {}
+    )
     const fail = error => {
+      finalizeReasoning(pending)
       finish()
       if (error.code === 'conversation_not_found' && token.conversationId) {
         const showing = isShown(record)
@@ -820,7 +995,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         return
       }
       if (previous) record.messages = previous
-      else if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
+      else if (pending.text) record.messages.push({ role: 'assistant', content: pending.text, ...savedReasoningFields() })
       const partial = !previous && Boolean(pending.text)
       record.error = { cause: error, partial, retry: partial || record.messages.at(-1)?.role === 'user' }
       rerender(record)
@@ -836,12 +1011,21 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       onToken(delta) {
         pending.text += delta
         pending.queued = false
+        finalizeReasoning(pending)
         updatePending(record)
       },
       onDone(done) {
         if (!pending.text.trim() && !pending.ui) { fail(new Error(t('chat:panel.emptyAnswer'))); return }
+        finalizeReasoning(pending)
         finish()
-        record.messages.push({ role: 'assistant', content: pending.text, evidence: pending.evidence, verification: pending.verification, ui: pending.ui })
+        record.messages.push({
+          role: 'assistant',
+          content: pending.text,
+          ...savedReasoningFields(),
+          evidence: pending.evidence,
+          verification: pending.verification,
+          ui: pending.ui,
+        })
         const questions = context.suggestedQuestions === false ? [] : (done?.suggested_questions || [])
         record.suggested = questions.length ? questions : null
         if (token.conversationId) writeSuggested(token.conversationId, record.suggested)
@@ -865,6 +1049,21 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         } else if (name === 'queued') {
           pending.queued = true
           updatePending(record)
+        } else if (name === 'reasoning') {
+          const delta = typeof payload?.delta === 'string' ? payload.delta : ''
+          if (!delta && !payload?.replace) return
+          pending.queued = false
+          if (!pending.reasoningStartedAt) pending.reasoningStartedAt = Date.now()
+          if (pending.reasoningDone) {
+            pending.reasoningDone = false
+            if (pending.reasoning && !payload?.replace && !pending.reasoning.endsWith('\n\n')) {
+              pending.reasoning += '\n\n'
+            }
+          }
+          pending.reasoning = payload?.replace ? delta : (pending.reasoning + delta)
+          if (!pending.reasoningUserToggled) pending.reasoningExpanded = true
+          startReasoningTimer(pending, record)
+          updatePending(record)
         } else if (name === 'recalling') {
           // The model looks something up in other chats and results. It has any pages it asked for earlier.
           pending.queued = false
@@ -885,6 +1084,7 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         else if (name === 'a2ui_status') {
           if (payload?.state === 'building') {
             pending.uiBuilding = true
+            finalizeReasoning(pending)
             updatePending(record, target)
           } else if (payload?.state === 'idle') {
             pending.uiBuilding = false
@@ -892,10 +1092,12 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           }
         } else if (name === 'a2ui_patch' && payload) {
           pending.ui = payload
+          finalizeReasoning(pending)
           updatePending(record, target)
         } else if (name === 'a2ui' && payload) {
           pending.uiBuilding = false
           pending.ui = payload
+          finalizeReasoning(pending)
           updatePending(record, target)
         } else if (name === 'chapter_summary' && payload?.status === 'queued') toast(t('chat:chapterSummaryPreparing'), 'info')
       },
@@ -1020,11 +1222,18 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     const pending = record?.pending
     if (!pending) return
     pending.stop?.()
+    finalizeReasoning(pending)
+    stopReasoningTimer(pending)
     state.endStream(pending.token)
     record.pending = null
     if (pending.previous) record.messages = pending.previous
-    else if (pending.text) record.messages.push({ role: 'assistant', content: pending.text })
-    else {
+    else if (pending.text) {
+      record.messages.push({
+        role: 'assistant',
+        content: pending.text,
+        ...(pending.reasoning.trim() ? { reasoning: pending.reasoning.trim(), reasoningDurationMs: pending.reasoningDurationMs } : {}),
+      })
+    } else {
       record.messages.pop()
       if (!input.value.trim()) input.value = pending.question
       autosize()

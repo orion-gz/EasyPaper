@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 from routers.upload import sessions, ensure_session, require_session_owner
 from services.ownership import require_owned_document, require_owned_documents
-from services.llm_client import AnswerRestart, claude_code_busy, ephemeral_session_id, live_tokens, resumed_evidence, stream_chat
+from services.llm_client import AnswerRestart, ReasoningDelta, claude_code_busy, ephemeral_session_id, live_tokens, resumed_evidence, stream_chat
 from services.chat_memory import ChatMemory, Recalling, open_memory
 from services.document_outline import document_outline, sections_in_question
 from services.page_reading import PageReader, PagesRequested, reading_prompt, strip_requests
@@ -579,6 +579,9 @@ async def _stream_live_turn_with_filters(
 
         splitter = new_splitter()
         async for token in token_stream:
+            if isinstance(token, ReasoningDelta):
+                yield _sse("reasoning", {"delta": token.text, **({"replace": True} if token.replace else {})})
+                continue
             if isinstance(token, Recalling):
                 yield _sse("recalling", {"words": token.words})
                 continue
@@ -608,6 +611,9 @@ async def _stream_live_turn_with_filters(
                     yield _sse("answer", {"delta": cleaned})
     else:
         async for token in token_stream:
+            if isinstance(token, ReasoningDelta):
+                yield _sse("reasoning", {"delta": token.text, **({"replace": True} if token.replace else {})})
+                continue
             if isinstance(token, Recalling):
                 yield _sse("recalling", {"words": token.words})
                 continue
@@ -993,9 +999,12 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     page_image_page=rendered_page,
                     skills_catalog=skills_catalog, skills_catalog_version=skills_catalog_version,
                     memory_prompt=memory.prompt, memory_reminder=memory.reminder,
-                )), pages=reader.may_request)
+                ), include_reasoning=True), pages=reader.may_request)
 
             async for token in reader.answer(history_messages, ask):
+                if isinstance(token, ReasoningDelta):
+                    yield _sse("reasoning", {"delta": token.text, **({"replace": True} if token.replace else {})})
+                    continue
                 if isinstance(token, PagesRequested):
                     evidence_pages.update({item["evidence_id"]: item["page_num"] for item in reader.evidence})
                     yield _sse("reading", {"pages": token.pages})
@@ -1192,6 +1201,9 @@ async def _sse_answer(conversation: dict, announce: bool, tokens, question_id, s
     try:
         full_response = []
         async for token in tokens:
+            if isinstance(token, ReasoningDelta):
+                yield _sse("reasoning", {"delta": token.text, **({"replace": True} if token.replace else {})})
+                continue
             if isinstance(token, Recalling):
                 yield _sse("recalling", {"words": token.words})
                 continue
@@ -1561,7 +1573,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
             context_key=context_key,
             memory_prompt=memory.prompt,
             memory_reminder=memory.reminder,
-        )))
+        ), include_reasoning=True))
         return _sse_response(_sse_answer(conversation, announce, tokens, question_id, save_answer,
                                          closing=lambda answer_id: _memory_events(memory, answer_id)))
 
@@ -1615,7 +1627,7 @@ async def chat_graph_stream(data: GraphChatRequest, current_user: str = Depends(
                 skills_catalog_version=skills_catalog_version,
                 memory_prompt=memory.prompt,
                 memory_reminder=memory.reminder,
-            )))
+            ), include_reasoning=True))
             async for sse_frame in _stream_live_turn_with_filters(
                 token_stream,
                 enable_ui=data.enable_ui,
@@ -1887,7 +1899,7 @@ Below are the texts of {len(read_ids)} distinct papers provided in order.
                 skills_catalog_version=skills_catalog_version,
                 memory_prompt=memory.prompt,
                 memory_reminder=memory.reminder,
-            )))
+            ), include_reasoning=True))
             async for sse_frame in _stream_live_turn_with_filters(
                 token_stream,
                 enable_ui=data.enable_ui,
@@ -2116,7 +2128,7 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
     tokens = memory.answer(history_messages, lambda found, asked: live_tokens(stream_chat(
         system_prompt, asked, session_id=conversation["session_key"], config_group="chat",
         turn_header="\n\n".join(filter(None, [*header, found])), turn_evidence=evidence,
-        memory_prompt=memory.prompt, memory_reminder=memory.reminder)))
+        memory_prompt=memory.prompt, memory_reminder=memory.reminder), include_reasoning=True))
     if finish:
         tokens = until_marker(tokens, tail)
 
