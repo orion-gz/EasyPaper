@@ -505,3 +505,55 @@ test('workspace-layouts.css restores all 6 sliding indicators, fixes Classic dou
     assert.ok(reduced.includes(selector), `expected ${selector} in workspace-layouts.css @media (prefers-reduced-motion: reduce)`)
   }
 })
+
+test('workspace-layouts.css and workspaceLayoutChrome.js style and wire multi-layout bound split pairs (Dock + Arc expanded/collapsed + context menu)', () => {
+  const css = readFrontend('src/styles/workspace-layouts.css')
+  const clean = stripCssComments(css)
+  const chrome = readFrontend('src/workspaceLayoutChrome.js')
+
+  assert.match(clean, /body\[data-ui-layout="dock"\]:not\(\.minimal-ui\)\s+\.workspace-split-pair\b/)
+  assert.match(clean, /body\[data-ui-layout="dock"\]:not\(\.minimal-ui\)\s+\.workspace-split-half\b/)
+  assert.match(clean, /\.arc-split-pair\b/)
+  assert.match(clean, /\.app-sidebar\.collapsed\s+\.arc-split-pair\b/)
+  assert.match(clean, /\.workspace-tab-context-menu\b/)
+  assert.match(clean, /\.dock-studio-menu\.is-drag-hidden\b/)
+
+  const reduced = extractMediaBlock(css, 'prefers-reduced-motion: reduce')
+  for (const selector of ['.workspace-split-pair', '.workspace-split-half', '.arc-split-pair', '.arc-split-half']) {
+    assert.ok(reduced.includes(selector), `expected ${selector} in @media (prefers-reduced-motion: reduce)`)
+  }
+
+  assert.match(chrome, /buildVisualTabEntries\(/)
+  assert.match(chrome, /classifyVerticalTabDrop\(/)
+  assert.match(chrome, /arc-split-pair/)
+  assert.match(chrome, /is-drag-hidden/)
+
+  // Critical XSS guard: never interpolate untrusted tab titles or IDs into close button innerHTML attributes.
+  assert.doesNotMatch(chrome, /data-arc-close-tab="\$\{/)
+  assert.doesNotMatch(chrome, /class="arc-doc-close"[^>]*aria-label="\$\{/)
+  assert.match(chrome, /dataset\.arcCloseTab\s*=/)
+
+  // Important Studio popover recovery: closeStudioMenu & toggleStudioMenu always clear is-drag-hidden.
+  const closeStudioMatch = chrome.match(/function closeStudioMenu\([^)]*\)\s*\{[\s\S]*?\n  \}/)
+  assert.ok(closeStudioMatch && /is-drag-hidden/.test(closeStudioMatch[0]), 'closeStudioMenu must clear is-drag-hidden')
+
+  // Important collapsed Arc overflow guard: hide horizontal overflow & scrollbars and cap pair width cleanly.
+  assert.match(clean, /\.arc-open-docs-list\s*\{[\s\S]*?overflow-x\s*:\s*hidden[\s\S]*?scrollbar-width\s*:\s*none/)
+  assert.match(clean, /\.arc-open-docs-list::-webkit-scrollbar\s*\{[\s\S]*?display\s*:\s*none/)
+  assert.match(clean, /\.app-sidebar\.collapsed\s+\.arc-split-pair\s*\{[\s\S]*?width\s*:\s*min\(44px,\s*100%\)/)
+
+  // Deferred minor #1: hovering padding/gaps inside arcOpenDocsList clears any stale drop indicator.
+  const arcDragOverMatch = chrome.match(/arcOpenDocsList\.addEventListener\('dragover',[\s\S]*?\n  \}\)/)
+  assert.ok(arcDragOverMatch, 'expected arcOpenDocsList dragover listener')
+  assert.match(
+    arcDragOverMatch[0],
+    /return\s*\n\s*\}\s*\n\s*clearArcDropIndicator\(\)\s*\n\s*\}\)/,
+    'arcOpenDocsList dragover must clear stale drop indicator when hovering gaps/padding',
+  )
+
+  // Deferred minor #2: Arc drop handlers skip redundant synchronous render() before async splitWithTarget/reorderOrUnbindTab.
+  const arcListDropMatch = chrome.match(/arcOpenDocsList\.addEventListener\('drop',[\s\S]*?\n  \}\)/)
+  const sidebarNavDropMatch = chrome.match(/sidebarNav\.addEventListener\('drop',[\s\S]*?\n    \}\)/)
+  assert.ok(arcListDropMatch && /endExternalDrag\?\.\(\{\s*render:\s*false\s*\}\)/.test(arcListDropMatch[0]), 'arcOpenDocsList drop must pass { render: false } to endExternalDrag')
+  assert.ok(sidebarNavDropMatch && /endExternalDrag\?\.\(\{\s*render:\s*false\s*\}\)/.test(sidebarNavDropMatch[0]), 'sidebarNav drop must pass { render: false } to endExternalDrag')
+})

@@ -420,3 +420,346 @@ test('whiteboard tab is allowed in research mode and rejected in general documen
   generalStore.restoreWorkspace()
   assert.throws(() => generalStore.openTab('page', 'whiteboard', 'Whiteboard'), /Unsupported workspace tab/)
 })
+
+test('pairs mode creates independent split pairs, switches solo without destroying pairs, and restores pair on click', () => {
+  const { store } = setup(null, { splitMode: 'pairs' })
+  store.restoreWorkspace()
+  assert.equal(store.splitMode, 'pairs')
+  store.openTab('document', 'a', 'EEGNet.pdf')
+  store.openTab('page', 'library', 'Library')
+  store.openTab('document', 'b', 'BERT.pdf')
+  store.openTab('page', 'notes', 'Notes')
+  store.openTab('document', 'c', 'GPT.pdf')
+
+  const pair1 = store.pairTabs('document:a', 'page:library', { focused: 'left', ratio: 0.62 })
+  assert.ok(pair1?.id)
+  assert.equal(store.activeSplitPairId, pair1.id)
+  assert.equal(store.activeTabId, 'document:a')
+  assert.deepEqual(store.activeViewSplit, {
+    mode: 'pairs',
+    leftId: 'document:a',
+    rightId: 'page:library',
+    focused: 'left',
+    ratio: 0.62,
+    pairId: pair1.id,
+  })
+  assert.equal(store.getPaneOf('document:a'), 'left')
+  assert.equal(store.getPaneOf('page:library'), 'right')
+  assert.deepEqual(store.splitTabIds, ['document:a', 'page:library'])
+
+  const pair2 = store.pairTabs('document:b', 'page:notes', { focused: 'right', ratio: 0.42 })
+  assert.equal(store.splitPairs.length, 2)
+  assert.equal(store.activeSplitPairId, pair2.id)
+  assert.equal(store.activeTabId, 'page:notes')
+
+  // Switching to standalone tab shows it solo while both pairs remain intact.
+  store.activateTab('document:c')
+  assert.equal(store.activeSplitPairId, null)
+  assert.equal(store.activeViewSplit, null)
+  assert.equal(store.activeTabId, 'document:c')
+  assert.equal(store.splitPairs.length, 2)
+  assert.equal(store.getPaneOf('document:a'), null)
+
+  // Clicking either half of pair1 returns to pair1 with preserved ratio and focus on the clicked half.
+  store.activateTab('page:library')
+  assert.equal(store.activeSplitPairId, pair1.id)
+  assert.equal(store.activeTabId, 'page:library')
+  assert.equal(store.activeViewSplit.focused, 'right')
+  assert.equal(store.activeViewSplit.ratio, 0.62)
+  assert.deepEqual(store.getPairOf('page:library'), { pair: { id: pair1.id, leftId: 'document:a', rightId: 'page:library', focused: 'right', ratio: 0.62 }, side: 'right' })
+
+  // Opening a page/document that is already in a pair activates that pair instead of going solo.
+  store.activateTab('document:c')
+  store.openTab('page', 'notes', 'Notes')
+  assert.equal(store.activeSplitPairId, pair2.id)
+  assert.equal(store.activeTabId, 'page:notes')
+})
+
+test('pairs mode pairTabs vs replacePairSlot enforces single-pair membership and slot targeting', () => {
+  const { store } = setup(null, { splitMode: 'pairs' })
+  store.restoreWorkspace()
+  store.openTab('document', 'a', 'EEGNet.pdf')
+  store.openTab('page', 'library', 'Library')
+  store.openTab('page', 'notes', 'Notes')
+  store.openTab('document', 'c', 'GPT.pdf')
+
+  const pair1 = store.pairTabs('document:a', 'page:library', { focused: 'left', ratio: 0.64 })
+  assert.equal(store.splitPairs.length, 1)
+
+  // Dropping Notes onto standalone Library nav item pairs (Library | Notes) and frees EEGNet standalone.
+  const pair2 = store.splitTab('page:notes', 'right', { companionId: 'page:library' })
+  assert.equal(pair2.leftId, 'page:library')
+  assert.equal(pair2.rightId, 'page:notes')
+  assert.equal(store.splitPairs.length, 1)
+  assert.equal(store.getPairOf('document:a'), null)
+
+  // Dropping a third tab onto a specific half slot replaces only that slot and keeps ratio.
+  store.setSplitRatio(0.68)
+  const replaced = store.splitTab('document:c', 'left', { targetPairId: pair2.id })
+  assert.equal(replaced.leftId, 'document:c')
+  assert.equal(replaced.rightId, 'page:notes')
+  assert.equal(replaced.focused, 'left')
+  assert.equal(replaced.ratio, 0.68)
+  assert.equal(store.getPairOf('page:library'), null)
+
+  // Dropping a partner onto the opposite slot swaps sides and keeps ratio.
+  const swapped = store.splitTab('page:notes', 'left', { targetPairId: replaced.id })
+  assert.equal(swapped.leftId, 'page:notes')
+  assert.equal(swapped.rightId, 'document:c')
+  assert.equal(swapped.focused, 'left')
+  assert.equal(swapped.ratio, 0.68)
+
+  // Dropping a standalone tab onto the right viewport while a pair is active replaces the right slot.
+  const canvasDrop = store.splitTab('document:a', 'right')
+  assert.equal(canvasDrop.leftId, 'page:notes')
+  assert.equal(canvasDrop.rightId, 'document:a')
+  assert.equal(canvasDrop.ratio, 0.68)
+  assert.equal(store.getPairOf('document:c'), null)
+})
+
+test('pairs mode ensureTab, unsplitPair (active & inactive), closeTab, and closeOtherTabs preserve closedTabs hygiene', () => {
+  const { store } = setup(null, { splitMode: 'pairs' })
+  store.restoreWorkspace()
+  store.openTab('document', 'a', 'EEGNet.pdf')
+  store.openTab('document', 'b', 'BERT.pdf')
+  store.openTab('document', 'c', 'GPT.pdf')
+
+  // ensureTab adds page:library without stealing focus from document:c.
+  const ensured = store.ensureTab('page', 'library', 'Library')
+  assert.equal(ensured.id, 'page:library')
+  assert.equal(store.activeTabId, 'document:c')
+  assert.equal(store.activeSplitPairId, null)
+
+  const pair1 = store.pairTabs('document:a', 'page:library', { focused: 'left' })
+  const pair2 = store.pairTabs('document:b', 'document:c', { focused: 'right' })
+
+  // Unsplitting an inactive pair dissolves it without changing the active pair.
+  store.unsplitPair(pair1.id)
+  assert.equal(store.splitPairs.length, 1)
+  assert.equal(store.activeSplitPairId, pair2.id)
+  assert.equal(store.activeTabId, 'document:c')
+  assert.ok(store.tabs.some(t => t.id === 'document:a'))
+  assert.ok(store.tabs.some(t => t.id === 'page:library'))
+
+  // Unsplitting the active pair keeps keepTabId solo and leaves partner open.
+  store.unsplitPair(pair2.id, { keepTabId: 'document:b' })
+  assert.equal(store.splitPairs.length, 0)
+  assert.equal(store.activeSplitPairId, null)
+  assert.equal(store.activeTabId, 'document:b')
+  assert.ok(store.tabs.some(t => t.id === 'document:c'))
+
+  // Closing a page split half with remember: false does not displace a previously closed PDF.
+  store.closeTab('document:c')
+  const pair3 = store.pairTabs('document:a', 'page:library', { focused: 'left' })
+  store.closeTab('page:library', { remember: false })
+  assert.equal(store.activeSplitPairId, null)
+  assert.equal(store.activeTabId, 'document:a')
+  assert.equal(store.getPairOf('document:a'), null)
+  assert.equal(store.reopenTab().id, 'document:c')
+
+  // closeOtherTabs in Dock/Arc closes other documents and dissolves other pairs without pushing pages to closedTabs.
+  store.ensureTab('page', 'library', 'Library')
+  store.ensureTab('page', 'notes', 'Notes')
+  const keptPair = store.pairTabs('document:a', 'page:library', { focused: 'left' })
+  store.pairTabs('page:dashboard', 'page:notes', { focused: 'left' })
+  store.activateTab('page:dashboard')
+  store.closeOtherTabs('document:a', { keepPair: true, keepStandalonePages: true })
+  assert.equal(store.activeSplitPairId, keptPair.id)
+  assert.equal(store.activeTabId, 'document:a')
+  assert.deepEqual(store.splitPairs.map(p => p.id), [keptPair.id])
+  assert.equal(store.tabs.some(t => t.id === 'document:b'), false)
+  assert.equal(store.tabs.some(t => t.id === 'document:c'), false)
+  assert.equal(store.tabs.some(t => t.id === 'page:notes'), true)
+  // Reopen restores closed documents (not permanent pages).
+  const reopened = store.reopenTab()
+  assert.equal(reopened.kind, 'document')
+})
+
+test('setSplitMode hands off active split across groups <-> pairs and enforces strict solo/paired invariant', () => {
+  const { store } = setup(null, { splitMode: 'pairs' })
+  store.restoreWorkspace()
+  store.openTab('document', 'a', 'EEGNet.pdf')
+  store.openTab('page', 'library', 'Library')
+  store.openTab('document', 'b', 'BERT.pdf')
+  store.openTab('page', 'notes', 'Notes')
+
+  const pair1 = store.pairTabs('document:a', 'page:library', { focused: 'left', ratio: 0.61 })
+  const pair2 = store.pairTabs('document:b', 'page:notes', { focused: 'right', ratio: 0.44 })
+  store.activateTab('document:a')
+  assert.equal(store.activeSplitPairId, pair1.id)
+
+  // Switch Dock -> Classic: active pair hands off cleanly into Classic 2-group split.
+  store.setSplitMode('groups')
+  assert.equal(store.splitMode, 'groups')
+  assert.equal(store.split.leftActiveId, 'document:a')
+  assert.equal(store.split.rightActiveId, 'page:library')
+  assert.equal(store.split.focused, 'left')
+  assert.equal(store.split.ratio, 0.61)
+  assert.equal(store.activeViewSplit.mode, 'groups')
+
+  // Exit split in Classic keeping Library solo, then switch back to Dock:
+  // (a | library) MUST dissolve (strict solo/paired invariant), while unrelated (b | notes) stays intact!
+  store.closeSplit('right')
+  assert.equal(store.split, null)
+  assert.equal(store.activeTabId, 'page:library')
+
+  store.setSplitMode('pairs')
+  assert.equal(store.splitMode, 'pairs')
+  assert.equal(store.activeSplitPairId, null)
+  assert.equal(store.activeViewSplit, null)
+  assert.equal(store.activeTabId, 'page:library')
+  assert.equal(store.getPairOf('page:library'), null)
+  assert.equal(store.getPairOf('document:a'), null)
+  assert.deepEqual(store.splitPairs.map(p => p.id), [pair2.id])
+})
+
+test('pairs mode persists splitPairs and activeSplitPairId across reload and sanitizes duplicates, general mode, and minimal mode', () => {
+  const { store, data } = setup(null, { splitMode: 'pairs' })
+  store.restoreWorkspace()
+  store.openTab('page', 'graph', 'Graph')
+  store.openTab('document', 'a', 'A.pdf')
+  store.openTab('document', 'b', 'B.pdf')
+  store.openTab('page', 'library', 'Library')
+
+  const p1 = store.pairTabs('document:a', 'page:library', { focused: 'right', ratio: 0.58 })
+  const p2 = store.pairTabs('document:b', 'page:graph', { focused: 'left', ratio: 0.4 })
+  store.activateTab('page:library')
+
+  // Reload restores both pairs, activeSplitPairId, focus, and ratio.
+  const restored = setup(JSON.parse(data.get('test')), { splitMode: 'pairs' }).store
+  restored.restoreWorkspace()
+  assert.equal(restored.splitPairs.length, 2)
+  assert.equal(restored.activeSplitPairId, p1.id)
+  assert.equal(restored.activeTabId, 'page:library')
+  assert.equal(restored.activeViewSplit.ratio, 0.58)
+  assert.equal(restored.activeViewSplit.focused, 'right')
+
+  // Minimal mode hides pairs referencing disallowed page:graph while preserving document+library pair.
+  restored.setMinimal(true)
+  assert.deepEqual(restored.splitPairs.map(p => p.id), [p1.id])
+  restored.setMinimal(false)
+  assert.equal(restored.splitPairs.length, 2)
+
+  // Corrupt snapshot with duplicate tab membership across pairs keeps first valid pair only.
+  const corrupt = JSON.parse(data.get('test'))
+  corrupt.splitPairs = [
+    { id: 'pair:1', leftId: 'document:a', rightId: 'page:library', focused: 'left', ratio: 0.9 },
+    { id: 'pair:2', leftId: 'document:a', rightId: 'document:b', focused: 'right', ratio: 0.5 },
+    { id: 'pair:3', leftId: 'document:b', rightId: 'document:b', focused: 'left', ratio: 0.5 },
+  ]
+  corrupt.activeSplitPairId = 'pair:2'
+  const sanitized = setup(corrupt, { splitMode: 'pairs' }).store
+  sanitized.restoreWorkspace()
+  assert.equal(sanitized.splitPairs.length, 1)
+  assert.equal(sanitized.splitPairs[0].id, 'pair:1')
+  assert.equal(sanitized.splitPairs[0].ratio, 0.75)
+
+  // General mode discards pairs referencing page:graph on restore.
+  const generalRestored = setup(JSON.parse(data.get('test')), { mode: 'general', splitMode: 'pairs' }).store
+  generalRestored.restoreWorkspace()
+  assert.deepEqual(generalRestored.splitPairs.map(p => p.id), [p1.id])
+  assert.equal(generalRestored.splitPairs.some(p => p.id === p2.id), false)
+})
+
+test('Classic exit-split then navigating elsewhere does not resurrect exited pair on return to Dock/Arc', () => {
+  const { store } = setup(null, { splitMode: 'pairs' })
+  store.restoreWorkspace()
+  store.openTab('document', 'a', 'EEGNet.pdf')
+  store.openTab('page', 'library', 'Library')
+  store.openTab('document', 'b', 'BERT.pdf')
+  store.openTab('page', 'notes', 'Notes')
+
+  const p1 = store.pairTabs('document:a', 'page:library', { focused: 'left', ratio: 0.6 })
+  const p2 = store.pairTabs('document:b', 'page:notes', { focused: 'right', ratio: 0.45 })
+  store.activateTab('document:a')
+  assert.equal(store.activeSplitPairId, p1.id)
+
+  // Switch to Classic -> exit split -> navigate to Dashboard -> switch back to Dock/Arc.
+  store.setSplitMode('groups')
+  store.closeSplit('right')
+  store.activateTab('page:dashboard')
+  store.setSplitMode('pairs')
+
+  assert.equal(store.activeSplitPairId, null)
+  assert.equal(store.activeTabId, 'page:dashboard')
+  assert.equal(store.getPairOf('document:a'), null)
+  assert.equal(store.getPairOf('page:library'), null)
+  assert.deepEqual(store.splitPairs.map(p => p.id), [p2.id])
+})
+
+test('Classic closeSplit honors explicit keepTabId and minimal closeOtherTabs preserves hidden non-minimal tabs', () => {
+  const { store } = setup()
+  store.restoreWorkspace()
+  store.openTab('page', 'notes', 'Notes')
+  store.openTab('page', 'graph', 'Graph')
+  store.openTab('document', 'a', 'A.pdf')
+  store.openTab('document', 'b', 'B.pdf')
+  store.activateTab('document:a')
+  store.splitTab('document:b', 'right')
+  // Left group has [dashboard, notes, graph, a] with a active; closing split keeping inactive page:notes lands on page:notes.
+  store.closeSplit('left', 'page:notes')
+  assert.equal(store.split, null)
+  assert.equal(store.activeTabId, 'page:notes')
+
+  // Minimal mode closeOtherTabs closes other visible tabs without deleting hidden non-minimal tabs.
+  store.setMinimal(true)
+  store.activateTab('document:a')
+  store.closeOtherTabs('document:a', { keepPair: false, keepStandalonePages: false })
+  assert.equal(store.tabs.some(t => t.id === 'document:b'), false)
+  assert.equal(store.tabs.some(t => t.id === 'page:library'), true)
+  assert.equal(store.tabs.some(t => t.id === 'page:notes'), true)
+  assert.equal(store.tabs.some(t => t.id === 'page:graph'), true)
+})
+
+test('restoring a legacy Classic split snapshot in general + pairs mode reconciles filtered leftActiveId before handoff', () => {
+  const snapshot = {
+    version: 1,
+    tabs: [
+      { kind: 'page', target: 'graph', title: 'Graph' },
+      { kind: 'document', target: 'a', title: 'A.pdf' },
+      { kind: 'page', target: 'library', title: 'Library' },
+    ],
+    activeTabId: 'page:graph',
+    split: {
+      leftIds: ['page:graph', 'document:a'],
+      rightIds: ['page:library'],
+      leftActiveId: 'page:graph',
+      rightActiveId: 'page:library',
+      focused: 'left',
+      ratio: 0.62,
+    },
+  }
+  const { store } = setup(snapshot, { mode: 'general', splitMode: 'pairs' })
+  store.restoreWorkspace()
+  assert.equal(store.split, null)
+  assert.equal(store.splitPairs.length, 1)
+  assert.equal(store.splitPairs[0].leftId, 'document:a')
+  assert.equal(store.splitPairs[0].rightId, 'page:library')
+  assert.equal(store.splitPairs[0].ratio, 0.62)
+  assert.equal(store.activeSplitPairId, store.splitPairs[0].id)
+  assert.equal(store.activeTabId, 'document:a')
+
+  // When an entire legacy split side is filtered out in general mode, restore exits split cleanly onto the survivor.
+  const oneSidedSnapshot = {
+    version: 1,
+    tabs: [
+      { kind: 'page', target: 'graph', title: 'Graph' },
+      { kind: 'page', target: 'library', title: 'Library' },
+    ],
+    activeTabId: 'page:graph',
+    split: {
+      leftIds: ['page:graph'],
+      rightIds: ['page:library'],
+      leftActiveId: 'page:graph',
+      rightActiveId: 'page:library',
+      focused: 'left',
+      ratio: 0.5,
+    },
+  }
+  const { store: oneSided } = setup(oneSidedSnapshot, { mode: 'general', splitMode: 'pairs' })
+  oneSided.restoreWorkspace()
+  assert.equal(oneSided.split, null)
+  assert.equal(oneSided.splitPairs.length, 0)
+  assert.equal(oneSided.activeSplitPairId, null)
+  assert.equal(oneSided.activeTabId, 'page:library')
+})

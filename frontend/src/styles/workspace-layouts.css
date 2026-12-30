@@ -815,6 +815,26 @@ body[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-item:fo
 .dock-studio-item.active:hover .dock-studio-icon {
   color: currentColor;
 }
+.dock-studio-menu.is-drag-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dock-nav-item.in-active-split {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--bg-surface) 75%, var(--bg-hover));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .dock-nav-item.in-active-split::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  background: var(--control-accent, var(--text-primary));
+}
 
 /* ── ADJACENT PILL TAB CAPSULE (positioned right next to the left floating buttons!) ── */
 body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-controls {
@@ -863,7 +883,7 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-group {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
-body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-group:not(:has(.workspace-tab[data-tab-id^="document:"])) {
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-group:not(:has(.workspace-tab[data-tab-id^="document:"], .workspace-split-pair)) {
   display: none;
 }
 body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-list,
@@ -901,6 +921,61 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-close {
 body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab.active .workspace-tab-close:hover {
   background: rgba(128, 128, 128, 0.28);
   color: var(--ink-btn-fg, var(--bg-surface));
+}
+
+/* Bound split-pair pill capsule in Floating Dock: (EEGNet | Library) */
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-pair {
+  height: 30px;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-pair.is-active-pair {
+  background: color-mix(in srgb, var(--bg-elevated) 86%, var(--text-primary) 14%);
+  border-color: color-mix(in srgb, var(--text-primary) 28%, var(--border-strong));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-half {
+  height: 24px;
+  min-width: 72px;
+  max-width: 148px;
+  padding: 0 4px 0 9px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-half:hover:not(.active) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-half.pane-active:not(.active) {
+  background: color-mix(in srgb, var(--bg-surface) 76%, transparent);
+  color: var(--text-primary);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-half.active {
+  background: var(--ink-btn-bg, var(--text-primary));
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-half.active [role="tab"] {
+  font-weight: 600;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-half.active .workspace-tab-close {
+  color: var(--ink-btn-fg, var(--bg-surface));
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-half .workspace-tab-close {
+  width: 18px;
+  height: 18px;
+  font-size: 13px;
+  opacity: 0.45;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-half:hover .workspace-tab-close,
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-half.active .workspace-tab-close {
+  opacity: 0.9;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-split-pair.is-active-pair .workspace-split-pair-divider {
+  opacity: 0.35;
 }
 
 /* Right floating utility pills in Dock mode */
@@ -1173,6 +1248,11 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-nav-sect
   gap: 2px;
   max-height: 176px;
   overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.arc-open-docs-list::-webkit-scrollbar {
+  display: none;
 }
 body[data-ui-layout="arc"]:not(.minimal-ui) .arc-open-docs-list > .ui-sliding-arc-doc {
   border-radius: 6px;
@@ -1261,6 +1341,9 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .arc-open-docs-list.ui-sliding-host 
   background: var(--bg-surface);
   color: var(--text-primary);
 }
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed {
+  padding-inline: 6px;
+}
 body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-doc-tab {
   justify-content: center;
   width: 38px;
@@ -1272,6 +1355,176 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-doc-titl
 body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-doc-pane,
 body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-doc-close {
   display: none;
+}
+
+/* Bound split-pair row in Arc Rail (Expanded 2-column pill & Collapsed 44x34 dual-icon capsule) */
+.arc-split-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2px;
+  height: 32px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  transition: background-color 140ms var(--ease-ui), border-color 140ms var(--ease-ui);
+}
+.arc-split-pair.is-active-pair {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--bg-elevated) 82%, var(--text-primary) 8%);
+}
+.arc-split-half {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-ui), color 140ms var(--ease-ui), border-color 140ms var(--ease-ui);
+}
+.arc-split-half:hover:not(.active) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.arc-split-pair.is-active-pair .arc-split-half.pane-active:not(.active) {
+  background: color-mix(in srgb, var(--bg-surface) 42%, transparent);
+  color: var(--text-secondary);
+}
+.arc-split-pair.is-active-pair .arc-split-half.active {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.arc-split-half .arc-doc-icon svg {
+  width: 13px;
+  height: 13px;
+}
+.arc-split-half.active .arc-doc-icon {
+  color: var(--text-primary);
+}
+.arc-split-half .arc-doc-close {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.arc-split-half:hover .arc-doc-close,
+.arc-split-half.active .arc-doc-close {
+  opacity: 0.9;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-split-pair {
+  width: min(44px, 100%);
+  height: 34px;
+  margin-inline: auto;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-split-half {
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+  border-radius: 5px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-split-half .arc-doc-icon svg {
+  width: 12px;
+  height: 12px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .app-sidebar.collapsed .arc-split-half .workspace-tab-status {
+  display: none;
+}
+
+/* Arc sidebar companion split indicator & drag-to-split drop feedback (expanded & collapsed) */
+body[data-ui-layout="arc"]:not(.minimal-ui) .sidebar-nav-item.in-active-split {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--bg-surface) 52%, transparent);
+  border-color: var(--border);
+}
+.arc-doc-tab.dragging,
+.arc-split-half.dragging,
+body[data-ui-layout="arc"]:not(.minimal-ui) .sidebar-nav-item.dragging {
+  opacity: 0.45;
+}
+.arc-doc-tab.drop-before-y,
+.arc-doc-tab.drop-after-y {
+  position: relative;
+}
+.arc-doc-tab.drop-before-y::before,
+.arc-doc-tab.drop-after-y::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--control-accent, #4e6aff);
+  pointer-events: none;
+  z-index: 3;
+}
+.arc-doc-tab.drop-before-y::before { top: -1px; }
+.arc-doc-tab.drop-after-y::after { bottom: -1px; }
+.arc-doc-tab.drop-split-left,
+.arc-doc-tab.drop-split-right,
+body[data-ui-layout="arc"]:not(.minimal-ui) .sidebar-nav-item.drop-split-left,
+body[data-ui-layout="arc"]:not(.minimal-ui) .sidebar-nav-item.drop-split-right,
+.arc-split-half.drop-split-slot {
+  box-shadow: inset 0 0 0 1.5px var(--control-accent, #4e6aff);
+}
+.arc-doc-tab.drop-split-left,
+body[data-ui-layout="arc"]:not(.minimal-ui) .sidebar-nav-item.drop-split-left {
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--control-accent, #4e6aff) 20%, transparent) 0%, color-mix(in srgb, var(--control-accent, #4e6aff) 20%, transparent) 50%, transparent 50%);
+}
+.arc-doc-tab.drop-split-right,
+body[data-ui-layout="arc"]:not(.minimal-ui) .sidebar-nav-item.drop-split-right {
+  background-image: linear-gradient(90deg, transparent 50%, color-mix(in srgb, var(--control-accent, #4e6aff) 20%, transparent) 50%, color-mix(in srgb, var(--control-accent, #4e6aff) 20%, transparent) 100%);
+}
+.arc-split-half.drop-split-slot {
+  background: color-mix(in srgb, var(--control-accent, #4e6aff) 20%, transparent) !important;
+}
+
+/* Unified tab context menu layout-matched styling */
+.workspace-tab-context-menu {
+  min-width: 212px;
+}
+.workspace-tab-context-menu .library-context-menu-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.workspace-tab-context-menu .library-context-menu-item:disabled:hover {
+  background: transparent;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-context-menu {
+  border-radius: 14px;
+  padding: 5px;
+  background: var(--dock-pill-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--dock-pill-sh);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab-context-menu .library-context-menu-item {
+  border-radius: 9px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .workspace-tab-context-menu {
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .workspace-tab-context-menu .library-context-menu-item {
+  border-radius: 6px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-tab-context-menu {
+  border-radius: 6px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-tab-context-menu .library-context-menu-item {
+  border-radius: 4px;
 }
 
 body[data-ui-layout="arc"]:not(.minimal-ui) .arc-only-footer-btn {
@@ -3484,6 +3737,21 @@ body[data-ui-layout="classic"]:not(.minimal-ui) #tab-workspace .workspace-topnav
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
   padding: 0 10px 0 6px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui):not(.desktop-window) #tab-workspace.is-group-split .workspace-topnav {
+  padding-left: 0;
+  padding-right: 0;
+  gap: 0;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui):not(.desktop-window).sidebar-collapsed #tab-workspace.is-group-split .workspace-topnav {
+  padding-right: 12px;
+  gap: 8px;
+}
+@media (max-width: 1100px) {
+  body[data-ui-layout="classic"]:not(.minimal-ui):not(.desktop-window) #tab-workspace.is-group-split .workspace-topnav {
+    padding-right: 12px;
+    gap: 8px;
+  }
 }
 body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-history-nav button,
 body[data-ui-layout="classic"]:not(.minimal-ui) .ai-panel-toggle {
@@ -6095,6 +6363,8 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .toggle-switch input:checked + .
   .dock-studio-item,
   body[data-ui-layout="dock"] .workspace-tab-controls,
   body[data-ui-layout="dock"] .workspace-tab,
+  body[data-ui-layout="dock"] .workspace-split-pair,
+  body[data-ui-layout="dock"] .workspace-split-half,
   body[data-ui-layout="dock"] .library-folder-card,
   body[data-ui-layout="dock"] .lib-card-thumb,
   body[data-ui-layout="dock"] .lib-card-thumb img,
@@ -6104,6 +6374,8 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .toggle-switch input:checked + .
   .rg-view-tabs .library-tab-btn,
   body[data-ui-layout="arc"] .arc-cmd-btn,
   .arc-doc-tab,
+  .arc-split-pair,
+  .arc-split-half,
   body.document-workspace-runtime[data-ui-layout="dock"] #viewer-topbar .topbar-right :is(
     #image-extract-indicator,
     #viewer-refresh-btn,

@@ -1,6 +1,7 @@
 import { icon } from './icons.js'
 import { t } from './i18n.js'
 import { bindSlidingIndicator, flipChildrenMove } from './interactiveUi.js'
+import { buildVisualTabEntries, classifyVerticalTabDrop } from './workspaceSplitDrop.js'
 
 const BRAND_MARK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 9 Q12 13 16 13 Q12 13 12 17 Q12 13 8 13 Q12 13 12 9 Z" fill="currentColor" stroke="none"/></svg>'
 
@@ -130,7 +131,15 @@ export function installWorkspaceLayoutChrome({
   openPage,
   activateTab,
   closeTab,
+  closeSplitHalf,
   openCommandSearch,
+  armPointerDown,
+  beginExternalDrag,
+  endExternalDrag,
+  getDragSource,
+  splitWithTarget,
+  reorderOrUnbindTab,
+  openContextMenu,
 }) {
   const topnavActions = topnav.querySelector('.workspace-topnav-actions')
 
@@ -378,6 +387,7 @@ export function installWorkspaceLayoutChrome({
   }
 
   let studioCloseTimer = null
+  let studioDragging = false
   let lastStudioPage = loadLastStudioPage()
 
   function closeStudioMenu(immediate = false) {
@@ -385,19 +395,27 @@ export function installWorkspaceLayoutChrome({
       clearTimeout(studioCloseTimer)
       studioCloseTimer = null
     }
+    const wasStudioDragging = studioDragging
+    studioDragging = false
+    dockStudioMenu.classList.remove('is-drag-hidden')
     const trigger = dockNavCluster.querySelector('[data-dock-studio]')
     trigger?.setAttribute('aria-expanded', 'false')
-    if (dockStudioMenu.hidden) return
+    if (dockStudioMenu.hidden) {
+      if (wasStudioDragging) endExternalDrag?.()
+      return
+    }
     dockStudioMenu.classList.remove('is-open')
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     if (immediate || reduced) {
       dockStudioMenu.hidden = true
+      if (wasStudioDragging) endExternalDrag?.()
       return
     }
     studioCloseTimer = window.setTimeout(() => {
       dockStudioMenu.hidden = true
       studioCloseTimer = null
     }, 200)
+    if (wasStudioDragging) endExternalDrag?.()
   }
 
   function syncStudioButton() {
@@ -407,6 +425,7 @@ export function installWorkspaceLayoutChrome({
     const iconName = lastStudioPage ? pageIconName(lastStudioPage) : 'layoutGrid'
     studioBtn.setAttribute('aria-label', labelText)
     studioBtn.dataset.recentStudio = lastStudioPage || ''
+    studioBtn.draggable = Boolean(lastStudioPage)
     const iconSlot = studioBtn.querySelector('.dock-nav-icon')
     if (iconSlot) iconSlot.innerHTML = icon(iconName, 16)
     const textSlot = studioBtn.querySelector('.dock-studio-label-text')
@@ -419,7 +438,7 @@ export function installWorkspaceLayoutChrome({
   function renderStudioMenu(activePage) {
     const mid = (STUDIO_PAGES.length - 1) / 2
     dockStudioMenu.innerHTML = STUDIO_PAGES.map((page, index) => `
-      <button type="button" class="dock-studio-item ${activePage === page ? 'active' : ''}" role="menuitem" data-dock-page="${page}" style="--stagger:${Math.abs(index - mid).toFixed(1)}">
+      <button type="button" class="dock-studio-item ${activePage === page ? 'active' : ''}" role="menuitem" draggable="true" data-dock-page="${page}" style="--stagger:${Math.abs(index - mid).toFixed(1)}">
         <span class="dock-studio-icon">${icon(pageIconName(page), 15, 'aria-hidden="true"')}</span>
         <span>${pageLabel(page)}</span>
       </button>
@@ -436,7 +455,8 @@ export function installWorkspaceLayoutChrome({
       studioCloseTimer = null
     }
     renderStudioMenu(lastActivePage)
-    dockStudioMenu.classList.remove('is-open')
+    studioDragging = false
+    dockStudioMenu.classList.remove('is-open', 'is-drag-hidden')
     dockStudioMenu.hidden = false
     trigger.setAttribute('aria-expanded', 'true')
 
@@ -512,7 +532,7 @@ export function installWorkspaceLayoutChrome({
     const items = getDockItems(currentMode)
     dockNavCluster.setAttribute('aria-label', t('navigation:tabs.label'))
     dockNavCluster.innerHTML = items.map(item => `
-      <button type="button" class="dock-nav-item" ${item.studio ? `data-dock-studio data-recent-studio="${lastStudioPage || ''}" aria-haspopup="menu" aria-expanded="false"` : `data-dock-page="${item.page}"`} aria-label="${item.tip}">
+      <button type="button" class="dock-nav-item" ${item.studio ? `data-dock-studio data-recent-studio="${lastStudioPage || ''}" draggable="${Boolean(lastStudioPage)}" aria-haspopup="menu" aria-expanded="false"` : `data-dock-page="${item.page}" draggable="true"`} aria-label="${item.tip}">
         <span class="dock-nav-icon" aria-hidden="true">${icon(item.icon, 16)}</span>
         <span class="dock-nav-label">${item.studio ? `<span class="dock-studio-label-text">${item.label}</span><span class="dock-caret" data-dock-studio-caret aria-hidden="true">▾</span>` : item.label}</span>
         <span class="dock-nav-tip" aria-hidden="true">${item.tip}</span>
@@ -520,6 +540,91 @@ export function installWorkspaceLayoutChrome({
     `).join('')
     dockNavIndicator?.sync(false)
   }
+
+  function dockButtonPage(button) {
+    if (!button) return null
+    if (button.dataset.dockPage) return button.dataset.dockPage
+    if (button.hasAttribute('data-dock-studio')) return button.dataset.recentStudio || lastStudioPage || null
+    return null
+  }
+
+  const armDockPointerDown = event => {
+    if (event.button !== 0) return
+    const btn = event.target.closest('.dock-nav-item, .dock-studio-item')
+    if (btn && dockButtonPage(btn)) armPointerDown?.()
+  }
+  dockNavCluster.addEventListener('pointerdown', armDockPointerDown)
+  dockNavCluster.addEventListener('mousedown', armDockPointerDown)
+  dockNavCluster.addEventListener('dragstart', event => {
+    const btn = event.target.closest('.dock-nav-item')
+    const page = dockButtonPage(btn)
+    if (!btn || !page) {
+      event.preventDefault()
+      return
+    }
+    closeStudioMenu(true)
+    beginExternalDrag?.({
+      id: `page:${page}`,
+      kind: 'page',
+      target: page,
+      title: pageLabel(page),
+      origin: 'dock-nav',
+    }, event, btn)
+  })
+  dockNavCluster.addEventListener('dragend', () => endExternalDrag?.())
+  dockNavCluster.addEventListener('contextmenu', event => {
+    const btn = event.target.closest('.dock-nav-item')
+    const page = dockButtonPage(btn)
+    if (!btn || !page) return
+    event.preventDefault()
+    closeStudioMenu(true)
+    openContextMenu?.({
+      id: `page:${page}`,
+      kind: 'page',
+      target: page,
+      title: pageLabel(page),
+      isNavShortcut: true,
+    }, { x: event.clientX, y: event.clientY, anchor: btn })
+  })
+
+  dockStudioMenu.addEventListener('pointerdown', armDockPointerDown)
+  dockStudioMenu.addEventListener('mousedown', armDockPointerDown)
+  dockStudioMenu.addEventListener('dragstart', event => {
+    const item = event.target.closest('.dock-studio-item[data-dock-page]')
+    if (!item) return
+    const page = item.dataset.dockPage
+    studioDragging = true
+    beginExternalDrag?.({
+      id: `page:${page}`,
+      kind: 'page',
+      target: page,
+      title: pageLabel(page),
+      origin: 'dock-studio',
+    }, event, item)
+    requestAnimationFrame(() => {
+      if (studioDragging) dockStudioMenu.classList.add('is-drag-hidden')
+    })
+  })
+  dockStudioMenu.addEventListener('dragend', () => {
+    studioDragging = false
+    dockStudioMenu.classList.remove('is-drag-hidden')
+    closeStudioMenu(true)
+    endExternalDrag?.()
+  })
+  dockStudioMenu.addEventListener('contextmenu', event => {
+    const item = event.target.closest('.dock-studio-item[data-dock-page]')
+    if (!item) return
+    const page = item.dataset.dockPage
+    event.preventDefault()
+    closeStudioMenu(true)
+    openContextMenu?.({
+      id: `page:${page}`,
+      kind: 'page',
+      target: page,
+      title: pageLabel(page),
+      isNavShortcut: true,
+    }, { x: event.clientX, y: event.clientY, anchor: dockNavCluster.querySelector('[data-dock-studio]') || item })
+  })
 
   dockNavCluster.addEventListener('click', event => {
     const studioBtn = event.target.closest('[data-dock-studio]')
@@ -662,16 +767,235 @@ export function installWorkspaceLayoutChrome({
     else sidebarNav.append(studioHeading)
   }
 
+  let lastTabsSnapshot = []
+  let arcDropEl = null
+  let arcDropAction = null
+
+  function isArcLayout() {
+    return document.body?.dataset?.uiLayout === 'arc' && !document.body?.classList?.contains('minimal-ui')
+  }
+  function tabDisplayTitle(tab) {
+    return tab.kind === 'page' ? pageLabel(tab.target) : tab.title
+  }
+  function tabDisplayIcon(tab) {
+    return tab.kind === 'document' ? 'fileText' : pageIconName(tab.target)
+  }
+  function clearArcDropIndicator() {
+    arcDropEl?.classList.remove('drop-split-left', 'drop-split-right', 'drop-split-slot', 'drop-before-y', 'drop-after-y')
+    arcDropEl = null
+    arcDropAction = null
+  }
+  function syncArcNavDraggable() {
+    if (!sidebarNav) return
+    const enable = isArcLayout()
+    sidebarNav.querySelectorAll('.sidebar-nav-item[data-page]').forEach(btn => {
+      btn.draggable = enable
+    })
+  }
+
   arcOpenDocs.addEventListener('click', event => {
     const closeBtn = event.target.closest('[data-arc-close-tab]')
     if (closeBtn) {
       event.stopPropagation()
-      closeTab(closeBtn.dataset.arcCloseTab)
+      const targetId = closeBtn.dataset.arcCloseTab
+      if (closeBtn.closest('.arc-split-half') && closeSplitHalf) closeSplitHalf(targetId)
+      else closeTab(targetId)
       return
     }
     const tabBtn = event.target.closest('[data-arc-tab]')
     if (tabBtn) activateTab(tabBtn.dataset.arcTab)
   })
+
+  const armArcDocPointerDown = event => {
+    if (event.button !== 0 || event.target.closest('.arc-doc-close')) return
+    if (event.target.closest('.arc-split-half, .arc-doc-tab')) armPointerDown?.()
+  }
+  arcOpenDocsList.addEventListener('pointerdown', armArcDocPointerDown)
+  arcOpenDocsList.addEventListener('mousedown', armArcDocPointerDown)
+  arcOpenDocsList.addEventListener('dragstart', event => {
+    if (event.target.closest('.arc-doc-close')) {
+      event.preventDefault()
+      return
+    }
+    const item = event.target.closest('.arc-split-half, .arc-doc-tab')
+    if (!item) return
+    const tabId = item.dataset.arcTab
+    const tab = lastTabsSnapshot.find(entry => entry.id === tabId)
+    beginExternalDrag?.({
+      id: tabId,
+      kind: tab?.kind || (tabId.startsWith('page:') ? 'page' : 'document'),
+      target: tab?.target || tabId.split(':').slice(1).join(':'),
+      title: tab ? tabDisplayTitle(tab) : item.title || '',
+      origin: item.classList.contains('arc-split-half') ? 'split-half' : 'arc-doc',
+      fromPairId: item.dataset.pairId || null,
+    }, event, item)
+  })
+  arcOpenDocsList.addEventListener('dragend', () => {
+    clearArcDropIndicator()
+    endExternalDrag?.()
+  })
+  arcOpenDocsList.addEventListener('dragover', event => {
+    const source = getDragSource?.()
+    if (!source) return
+    const halfEl = event.target.closest('.arc-split-half')
+    if (halfEl && arcOpenDocsList.contains(halfEl)) {
+      if (halfEl.dataset.arcTab === source.id) { clearArcDropIndicator(); return }
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+      clearArcDropIndicator()
+      arcDropEl = halfEl
+      halfEl.classList.add('drop-split-slot')
+      arcDropAction = {
+        type: 'replace-slot',
+        pairId: halfEl.dataset.pairId,
+        side: halfEl.dataset.splitSide,
+      }
+      return
+    }
+    const docEl = event.target.closest('.arc-doc-tab')
+    if (docEl && arcOpenDocsList.contains(docEl)) {
+      if (docEl.dataset.arcTab === source.id) { clearArcDropIndicator(); return }
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+      clearArcDropIndicator()
+      const allowReorder = source.origin === 'arc-doc'
+        || (source.origin === 'split-half' && source.kind === 'document')
+      const { mode: dropMode } = classifyVerticalTabDrop({
+        clientX: event.clientX,
+        clientY: event.clientY,
+        rect: docEl.getBoundingClientRect(),
+        allowReorder,
+      })
+      arcDropEl = docEl
+      if (dropMode === 'split-left' || dropMode === 'split-right') {
+        docEl.classList.add(dropMode === 'split-left' ? 'drop-split-left' : 'drop-split-right')
+        arcDropAction = {
+          type: 'pair-with',
+          companionId: docEl.dataset.arcTab,
+          side: dropMode === 'split-left' ? 'left' : 'right',
+        }
+      } else {
+        docEl.classList.add(dropMode === 'reorder-before' ? 'drop-before-y' : 'drop-after-y')
+        const rows = [...arcOpenDocsList.children].filter(el => el.matches?.('.arc-doc-tab, .arc-split-pair'))
+        const idx = rows.indexOf(docEl)
+        const nextRow = dropMode === 'reorder-before' ? docEl : rows[idx + 1]
+        const beforeId = nextRow?.dataset.arcTab || nextRow?.querySelector?.('[data-arc-tab]')?.dataset.arcTab
+        arcDropAction = { type: 'reorder', beforeId }
+      }
+      return
+    }
+    clearArcDropIndicator()
+  })
+  arcOpenDocsList.addEventListener('dragleave', event => {
+    if (!arcOpenDocsList.contains(event.relatedTarget)) clearArcDropIndicator()
+  })
+  arcOpenDocsList.addEventListener('drop', event => {
+    const source = getDragSource?.()
+    const action = arcDropAction
+    if (!source || !action) return
+    event.preventDefault()
+    clearArcDropIndicator()
+    endExternalDrag?.({ render: false })
+    if (action.type === 'replace-slot') {
+      splitWithTarget?.(source, action.side, { targetPairId: action.pairId })
+    } else if (action.type === 'pair-with') {
+      splitWithTarget?.(source, action.side, { companionId: action.companionId })
+    } else if (action.type === 'reorder') {
+      reorderOrUnbindTab?.(source.id, action.beforeId)
+    }
+  })
+  arcOpenDocsList.addEventListener('contextmenu', event => {
+    const item = event.target.closest('.arc-split-half, .arc-doc-tab')
+    if (!item) return
+    const tabId = item.dataset.arcTab
+    const tab = lastTabsSnapshot.find(entry => entry.id === tabId)
+    if (!tab) return
+    event.preventDefault()
+    openContextMenu?.({
+      id: tab.id,
+      kind: tab.kind,
+      target: tab.target,
+      title: tabDisplayTitle(tab),
+      isNavShortcut: false,
+      pairId: item.dataset.pairId || null,
+    }, { x: event.clientX, y: event.clientY, anchor: item })
+  })
+
+  if (sidebarNav) {
+    const armArcNavPointerDown = event => {
+      if (!isArcLayout() || event.button !== 0) return
+      if (event.target.closest('.sidebar-nav-item[data-page]')) armPointerDown?.()
+    }
+    sidebarNav.addEventListener('pointerdown', armArcNavPointerDown)
+    sidebarNav.addEventListener('mousedown', armArcNavPointerDown)
+    sidebarNav.addEventListener('dragstart', event => {
+      if (!isArcLayout()) return
+      const navEl = event.target.closest('.sidebar-nav-item[data-page]')
+      if (!navEl) return
+      const page = navEl.dataset.page
+      beginExternalDrag?.({
+        id: `page:${page}`,
+        kind: 'page',
+        target: page,
+        title: pageLabel(page),
+        origin: 'arc-nav',
+      }, event, navEl)
+    })
+    sidebarNav.addEventListener('dragend', () => {
+      clearArcDropIndicator()
+      endExternalDrag?.()
+    })
+    sidebarNav.addEventListener('dragover', event => {
+      const source = getDragSource?.()
+      if (!isArcLayout() || !source) return
+      const navEl = event.target.closest('.sidebar-nav-item[data-page]')
+      if (!navEl || !sidebarNav.contains(navEl)) { clearArcDropIndicator(); return }
+      const targetId = `page:${navEl.dataset.page}`
+      if (targetId === source.id) { clearArcDropIndicator(); return }
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+      clearArcDropIndicator()
+      const { mode: dropMode } = classifyVerticalTabDrop({
+        clientX: event.clientX,
+        clientY: event.clientY,
+        rect: navEl.getBoundingClientRect(),
+        allowReorder: false,
+      })
+      arcDropEl = navEl
+      navEl.classList.add(dropMode === 'split-left' ? 'drop-split-left' : 'drop-split-right')
+      arcDropAction = {
+        type: 'pair-with',
+        companionId: targetId,
+        side: dropMode === 'split-left' ? 'left' : 'right',
+      }
+    })
+    sidebarNav.addEventListener('dragleave', event => {
+      if (!sidebarNav.contains(event.relatedTarget)) clearArcDropIndicator()
+    })
+    sidebarNav.addEventListener('drop', event => {
+      const source = getDragSource?.()
+      const action = arcDropAction
+      if (!isArcLayout() || !source || !action || action.type !== 'pair-with') return
+      event.preventDefault()
+      clearArcDropIndicator()
+      endExternalDrag?.({ render: false })
+      splitWithTarget?.(source, action.side, { companionId: action.companionId })
+    })
+    sidebarNav.addEventListener('contextmenu', event => {
+      if (!isArcLayout()) return
+      const navEl = event.target.closest('.sidebar-nav-item[data-page]')
+      if (!navEl) return
+      const page = navEl.dataset.page
+      event.preventDefault()
+      openContextMenu?.({
+        id: `page:${page}`,
+        kind: 'page',
+        target: page,
+        title: pageLabel(page),
+        isNavShortcut: true,
+      }, { x: event.clientX, y: event.clientY, anchor: navEl })
+    })
+  }
 
   // Arc footer AI assistant proxy (since topnav is hidden in Arc)
   const sidebarFooter = sidebar.querySelector('.app-sidebar-footer')
@@ -737,14 +1061,23 @@ export function installWorkspaceLayoutChrome({
     if (studioHeading) studioHeading.hidden = currentMode === 'general'
   }
 
-  function syncTabs({ tabs = [], activeTabId = null, split = null } = {}) {
+  function syncTabs({
+    tabs = [],
+    activeTabId = null,
+    split = null,
+    splitPairs = [],
+    activeSplitPairId = null,
+    activeViewSplit = null,
+  } = {}) {
+    lastTabsSnapshot = tabs
     buildDockNav(false)
     syncModePills()
     syncThemeIcon()
+    syncArcNavDraggable()
 
     const docTabs = tabs.filter(tab => tab.kind === 'document')
     const activeTab = tabs.find(tab => tab.id === activeTabId) || null
-    const hasDocTabs = docTabs.length > 0
+    const hasCapsuleItems = docTabs.length > 0 || splitPairs.length > 0
     lastActiveIsDocument = activeTab?.kind === 'document'
     if (activeTab?.kind === 'page') {
       lastActivePage = activeTab.target
@@ -756,76 +1089,152 @@ export function installWorkspaceLayoutChrome({
     }
 
     const hadDocTabs = document.body.classList.contains('dock-has-doc-tabs')
-    const shouldAnimateMerge = initializedTabSync && !hadDocTabs && hasDocTabs
+    const shouldAnimateMerge = initializedTabSync && !hadDocTabs && hasCapsuleItems
     const pillBoxBeforeMerge = shouldAnimateMerge ? measureBoxInBrand(dockModePill) : null
     const logoBoxBeforeMerge = shouldAnimateMerge ? measureBoxInBrand(dockBrandLogo) : null
     initializedTabSync = true
 
-    document.body.classList.toggle('dock-has-doc-tabs', hasDocTabs)
-    shell.classList.toggle('dock-has-doc-tabs', hasDocTabs)
-    if (hadDocTabs !== hasDocTabs) closeStudioMenu(true)
+    document.body.classList.toggle('dock-has-doc-tabs', hasCapsuleItems)
+    shell.classList.toggle('dock-has-doc-tabs', hasCapsuleItems)
+    if (hadDocTabs !== hasCapsuleItems) closeStudioMenu(true)
     syncBrandModeButton()
     if (shouldAnimateMerge && pillBoxBeforeMerge && logoBoxBeforeMerge && dockBrandBtn?.dataset.brandAction === 'switch-mode') {
       playModeMergeAnimation(pillBoxBeforeMerge, logoBoxBeforeMerge)
-    } else if (hadDocTabs && !hasDocTabs) {
+    } else if (hadDocTabs && !hasCapsuleItems) {
       cancelModeMergeAnimation()
     }
+
+    const companionPage = activeViewSplit
+      ? [activeViewSplit.leftId, activeViewSplit.rightId]
+          .filter(id => id !== activeTabId && id.startsWith('page:'))
+          .map(id => id.slice(5))[0] || null
+      : null
 
     dockNavCluster.querySelectorAll('[data-dock-page]').forEach(btn => {
       const isCurrent = !lastActiveIsDocument && btn.dataset.dockPage === lastActivePage
       btn.classList.toggle('active', isCurrent)
+      btn.classList.toggle('in-active-split', Boolean(companionPage && btn.dataset.dockPage === companionPage))
     })
     const studioBtn = dockNavCluster.querySelector('[data-dock-studio]')
     if (studioBtn) {
       studioBtn.classList.toggle('active', !lastActiveIsDocument && STUDIO_PAGES.includes(lastActivePage))
+      studioBtn.classList.toggle('in-active-split', Boolean(companionPage && STUDIO_PAGES.includes(companionPage)))
     }
-    dockNavIndicator?.sync(hadDocTabs === hasDocTabs)
-    if (hadDocTabs !== hasDocTabs) dockModeIndicator?.sync(false)
+    dockNavIndicator?.sync(hadDocTabs === hasCapsuleItems)
+    if (hadDocTabs !== hasCapsuleItems) dockModeIndicator?.sync(false)
 
-    arcOpenDocs.hidden = !hasDocTabs
+    const entries = buildVisualTabEntries(tabs, splitPairs, { includeStandalonePages: false })
+    arcOpenDocs.hidden = entries.length === 0
     const arcList = arcOpenDocsList
     if (arcList) {
-      const existingRows = [...arcList.querySelectorAll('.arc-doc-tab')]
-      const sameOrder = existingRows.length === docTabs.length && existingRows.every((el, idx) => el.dataset.arcTab === docTabs[idx].id)
-      const renderArcRowContent = (row, tab, isActive, pane) => {
+      const entryKey = entry => (entry.type === 'pair' ? entry.pair.id : entry.tab.id)
+      const existingItems = [...arcList.children].filter(el => el.matches?.('.arc-doc-tab, .arc-split-pair'))
+      const sameOrder = existingItems.length === entries.length
+        && existingItems.every((el, idx) => el.dataset.arcKey === entryKey(entries[idx]))
+
+      const renderArcDocRow = (row, tab, isActive, pane) => {
         row.className = `arc-doc-tab ${isActive ? 'active' : ''}`
+        row.dataset.arcKey = tab.id
         row.dataset.arcTab = tab.id
+        row.draggable = true
         row.title = tab.title
         row.innerHTML = `
           <span class="arc-doc-icon">${icon('fileText', 14, 'aria-hidden="true"')}</span>
           <span class="arc-doc-title"></span>
           ${pane ? `<span class="arc-doc-pane">${pane}</span>` : ''}
           ${tab.status ? `<span class="workspace-tab-status ${tab.status}">${icon(tab.status === 'busy' ? 'refreshCw' : tab.status === 'error' ? 'alertTriangle' : 'checkCircle', 11, 'aria-hidden="true"')}</span>` : ''}
-          <button type="button" class="arc-doc-close" data-arc-close-tab="${tab.id}" aria-label="${t('navigation:tabs.close', { title: tab.title })}">×</button>
+          <button type="button" class="arc-doc-close">×</button>
         `
         row.querySelector('.arc-doc-title').textContent = tab.title
+        const closeBtn = row.querySelector('.arc-doc-close')
+        if (closeBtn) {
+          closeBtn.dataset.arcCloseTab = tab.id
+          closeBtn.setAttribute('aria-label', t('navigation:tabs.close', { title: tab.title }))
+        }
       }
+
+      const renderArcPairRow = (row, entry) => {
+        const { pair, leftTab, rightTab } = entry
+        const isPairActive = pair.id === activeSplitPairId
+        const leftTitle = tabDisplayTitle(leftTab)
+        const rightTitle = tabDisplayTitle(rightTab)
+        row.className = `arc-split-pair${isPairActive ? ' is-active-pair' : ''}`
+        row.dataset.arcKey = pair.id
+        row.dataset.pairId = pair.id
+        row.setAttribute('role', 'group')
+        row.setAttribute('aria-label', t('navigation:tabs.splitPairLabel', { left: leftTitle, right: rightTitle }))
+        row.title = `${leftTitle} | ${rightTitle}`
+
+        const renderHalf = (tab, side) => {
+          const halfTitle = tabDisplayTitle(tab)
+          const isFocusedHalf = isPairActive && activeTabId === tab.id
+          const half = document.createElement('div')
+          half.className = 'arc-split-half'
+            + (isFocusedHalf ? ' active' : '')
+            + (isPairActive ? ' pane-active' : '')
+            + (isPairActive && !isFocusedHalf ? ' split-companion' : '')
+          half.dataset.arcTab = tab.id
+          half.dataset.pairId = pair.id
+          half.dataset.splitSide = side
+          half.draggable = true
+          half.title = halfTitle
+          half.setAttribute('role', 'tab')
+          half.setAttribute('aria-selected', String(isFocusedHalf))
+          half.setAttribute('aria-label', halfTitle)
+          half.innerHTML = `
+            <span class="arc-doc-icon">${icon(tabDisplayIcon(tab), 13, 'aria-hidden="true"')}</span>
+            <span class="arc-doc-title"></span>
+            ${tab.status ? `<span class="workspace-tab-status ${tab.status}">${icon(tab.status === 'busy' ? 'refreshCw' : tab.status === 'error' ? 'alertTriangle' : 'checkCircle', 10, 'aria-hidden="true"')}</span>` : ''}
+            <button type="button" class="arc-doc-close">×</button>
+          `
+          half.querySelector('.arc-doc-title').textContent = halfTitle
+          const closeBtn = half.querySelector('.arc-doc-close')
+          if (closeBtn) {
+            closeBtn.dataset.arcCloseTab = tab.id
+            closeBtn.setAttribute('aria-label', t('navigation:tabs.close', { title: halfTitle }))
+          }
+          return half
+        }
+
+        row.replaceChildren(renderHalf(leftTab, 'left'), renderHalf(rightTab, 'right'))
+      }
+
       if (sameOrder) {
-        docTabs.forEach((tab, idx) => {
-          const row = existingRows[idx]
-          const isActive = tab.id === activeTabId
-          const pane = split ? (split.left?.activeTabId === tab.id ? 'L' : split.right?.activeTabId === tab.id ? 'R' : '') : ''
-          const statusEl = row.querySelector('.workspace-tab-status')
-          const statusMatches = statusEl ? Boolean(tab.status && statusEl.classList.contains(tab.status)) : !tab.status
-          const paneEl = row.querySelector('.arc-doc-pane')
-          const paneMatches = (paneEl?.textContent || '') === pane
-          if (!statusMatches || !paneMatches || row.title !== tab.title) {
-            renderArcRowContent(row, tab, isActive, pane)
+        entries.forEach((entry, idx) => {
+          const row = existingItems[idx]
+          if (entry.type === 'pair') {
+            renderArcPairRow(row, entry)
           } else {
-            row.classList.toggle('active', isActive)
+            const tab = entry.tab
+            const isActive = tab.id === activeTabId && !activeSplitPairId
+            const pane = split ? (split.leftActiveId === tab.id ? 'L' : split.rightActiveId === tab.id ? 'R' : '') : ''
+            const statusEl = row.querySelector('.workspace-tab-status')
+            const statusMatches = statusEl ? Boolean(tab.status && statusEl.classList.contains(tab.status)) : !tab.status
+            const paneEl = row.querySelector('.arc-doc-pane')
+            const paneMatches = (paneEl?.textContent || '') === pane
+            if (!statusMatches || !paneMatches || row.title !== tab.title) {
+              renderArcDocRow(row, tab, isActive, pane)
+            } else {
+              row.classList.toggle('active', isActive)
+            }
           }
         })
       } else {
         flipChildrenMove(arcList, () => {
-          existingRows.forEach(el => el.remove())
-          for (const tab of docTabs) {
-            const isActive = tab.id === activeTabId
-            const pane = split ? (split.left?.activeTabId === tab.id ? 'L' : split.right?.activeTabId === tab.id ? 'R' : '') : ''
+          existingItems.forEach(el => el.remove())
+          for (const entry of entries) {
             const row = document.createElement('div')
-            renderArcRowContent(row, tab, isActive, pane)
+            if (entry.type === 'pair') {
+              renderArcPairRow(row, entry)
+            } else {
+              const tab = entry.tab
+              const isActive = tab.id === activeTabId && !activeSplitPairId
+              const pane = split ? (split.leftActiveId === tab.id ? 'L' : split.rightActiveId === tab.id ? 'R' : '') : ''
+              renderArcDocRow(row, tab, isActive, pane)
+            }
             arcList.append(row)
           }
-        }, { itemSelector: '.arc-doc-tab', keyAttr: 'data-arc-tab', enterNew: true, duration: 200 })
+        }, { itemSelector: '.arc-doc-tab, .arc-split-pair', keyAttr: 'data-arc-key', enterNew: true, duration: 200 })
       }
       arcDocsIndicator?.sync(sameOrder)
     }
@@ -833,6 +1242,8 @@ export function installWorkspaceLayoutChrome({
     const aiToggle = document.getElementById('ai-panel-toggle')
     arcAiBtn.classList.toggle('active', Boolean(aiToggle?.getAttribute('aria-expanded') === 'true'))
   }
+
+  window.addEventListener('easypaper:ui-layout-changed', () => syncArcNavDraggable())
 
   document.addEventListener('click', event => {
     if (!dockStudioMenu.hidden && !dockStudioMenu.contains(event.target) && !event.target.closest('[data-dock-studio]')) {

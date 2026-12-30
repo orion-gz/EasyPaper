@@ -149,3 +149,33 @@ test('workspaceTabs.js omits tab hairline track, filters drop target tabs, skips
   assert.match(source, /if\s*\(Boolean\(prevId\)\s*&&\s*prevId\s*!==\s*nextId\)/)
   assert.doesNotMatch(source, /prevVisible\.size\s*>\s*0[\s\S]{0,80}prevId\s*!==\s*nextId/)
 })
+
+test('workspaceTabs.js syncs splitMode on layout changes, renders Dock bound split pairs, and wires unified tab context menu', () => {
+  const source = readFileSync(jsPath, 'utf8')
+  assert.match(source, /easypaper:ui-layout-changed/)
+  assert.match(source, /setSplitMode\(/)
+  assert.match(source, /workspace-split-pair/)
+  assert.match(source, /workspace-split-half/)
+  assert.match(source, /openWorkspaceTabMenu\(/)
+  assert.match(source, /buildTabContextMenuItems\(/)
+  // Keyboard split-half reorder sync, keyboard closeSplitHalf hygiene, paired updateDropTarget guard, and Classic keepTabId unsplit.
+  assert.match(source, /prevActivePairId\s*=\s*store\.activeSplitPairId/)
+  assert.match(source, /closeSplitHalf\(store\.activeTabId\)/)
+  assert.match(source, /closeSplitHalf\(item\.dataset\.tabId\)/)
+  assert.match(source, /if\s*\(store\?\.splitMode\s*===\s*'pairs'\)\s*\{[\s\S]*?if\s*\(!event\)\s*return/)
+  assert.match(source, /exitSplit\(splitSide,\s*targetDescriptor\.id\)/)
+
+  // Deferred minor #2: endExternalDrag allows callers to suppress redundant synchronous render() before async drop actions.
+  assert.match(source, /endExternalDrag:\s*\(\{\s*render:\s*shouldRender\s*=\s*true\s*\}\s*=\s*\{\}\)\s*=>/)
+
+  // Deferred minor #4: hide() removes is-group-split alongside is-split.
+  const hideMatch = source.match(/\bhide\(\)\s*\{[\s\S]*?\n    \},/)
+  assert.ok(hideMatch && /shell\.classList\.remove\([^)]*'is-group-split'/.test(hideMatch[0]), 'hide() must remove is-group-split from shell')
+
+  // Deferred minor #6: copy-title reports failure when clipboard copy fails instead of faking a success toast.
+  const copyTitleMatch = source.match(/if\s*\(action\s*===\s*'copy-title'\)\s*\{[\s\S]*?\n        \}/)
+  assert.ok(copyTitleMatch, 'expected copy-title action handler')
+  assert.match(copyTitleMatch[0], /copyTextWithFeedback\(text\)/)
+  assert.match(copyTitleMatch[0], /navigation:tabs\.titleCopied/)
+  assert.match(copyTitleMatch[0], /navigation:tabs\.titleCopyFailed/)
+})

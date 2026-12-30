@@ -329,10 +329,67 @@ body.sidebar-collapsed #tab-workspace .workspace-mode-switch-compact { display: 
 .document-workspace-runtime .floating-memo { animation: none; }
 
 /* Show the insertion boundary without moving the native drag source. */
-.workspace-tab.dragging { opacity: .45; }
+.workspace-tab.dragging,
+.workspace-split-half.dragging { opacity: .45; }
 .workspace-tab.drop-before::before, .workspace-tab.drop-after::before { content: ''; position: absolute; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: var(--control-accent, #4e6aff); z-index: 2; pointer-events: none; }
 .workspace-tab.drop-before::before { left: 0; }
 .workspace-tab.drop-after::before { right: 0; }
+.workspace-tab.drop-split-left,
+.workspace-tab.drop-split-right,
+.workspace-split-half.drop-split-slot {
+  box-shadow: inset 0 0 0 1.5px var(--control-accent, #4e6aff);
+}
+.workspace-tab.drop-split-left {
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--control-accent, #4e6aff) 20%, transparent) 0%, color-mix(in srgb, var(--control-accent, #4e6aff) 20%, transparent) 50%, transparent 50%);
+}
+.workspace-tab.drop-split-right {
+  background-image: linear-gradient(90deg, transparent 50%, color-mix(in srgb, var(--control-accent, #4e6aff) 20%, transparent) 50%, color-mix(in srgb, var(--control-accent, #4e6aff) 20%, transparent) 100%);
+}
+.workspace-split-half.drop-split-slot {
+  background: color-mix(in srgb, var(--control-accent, #4e6aff) 18%, transparent) !important;
+}
+
+.workspace-split-pair {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 0;
+  position: relative;
+}
+.workspace-split-half {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  position: relative;
+}
+.workspace-split-half [role="tab"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+.workspace-split-half [role="tab"] svg {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  color: currentColor;
+}
+.workspace-split-pair-divider {
+  width: 1px;
+  height: 14px;
+  flex-shrink: 0;
+  background: var(--border-strong);
+  opacity: 0.7;
+}
 
 .workspace-document-loading { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: var(--bg-surface); color: var(--text-primary); pointer-events: none; }
 .workspace-document-loading[hidden] { display: none; }
@@ -370,18 +427,18 @@ body[data-theme-id] #tab-workspace .workspace-split-resizer { background: var(--
   --history-nav-offset: 56px;
 }
 body:not(.desktop-window) .tab-workspace-main { container-type: inline-size; }
-body:not(.desktop-window) #tab-workspace.is-split .workspace-topnav {
+body:not(.desktop-window) #tab-workspace.is-group-split .workspace-topnav {
   padding-left: 0;
   padding-right: 0;
   gap: 0;
 }
-body:not(.desktop-window).sidebar-collapsed #tab-workspace.is-split .workspace-topnav {
+body:not(.desktop-window).sidebar-collapsed #tab-workspace.is-group-split .workspace-topnav {
   padding-right: 12px;
   gap: 8px;
   --history-nav-offset: 64px;
 }
 @media (max-width: 1100px) {
-  body:not(.desktop-window) #tab-workspace.is-split .workspace-topnav {
+  body:not(.desktop-window) #tab-workspace.is-group-split .workspace-topnav {
     padding-right: 12px;
     gap: 8px;
     --history-nav-offset: 64px;
