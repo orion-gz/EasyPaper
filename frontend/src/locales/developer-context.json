@@ -5531,6 +5531,27 @@
   "navigation:tabs.outline": {
     "description": "Workspace tabs: Outline"
   },
+  "navigation:tabs.briefingShort": {
+    "description": "Classic viewer ghost header short label: Briefing"
+  },
+  "navigation:tabs.findShort": {
+    "description": "Classic viewer ghost header short label: Find"
+  },
+  "navigation:tabs.captureShort": {
+    "description": "Classic viewer ghost header short label: Capture"
+  },
+  "navigation:tabs.toolsShort": {
+    "description": "Classic viewer ghost header short label: Tools"
+  },
+  "navigation:tabs.syncShort": {
+    "description": "Classic viewer ghost header short label: Sync scroll"
+  },
+  "navigation:tabs.refreshShort": {
+    "description": "Classic viewer ghost header short label: Refresh viewer"
+  },
+  "navigation:tabs.moreShort": {
+    "description": "Classic viewer ghost header short label: More actions"
+  },
   "navigation:tabs.previousMatch": {
     "description": "Document workspace tool: Previous match"
   },
@@ -6319,6 +6340,9 @@
   },
   "settings:categoryAccountDescription": {
     "description": "Settings information architecture label or description for categoryAccountDescription."
+  },
+  "settings:accountLogoutDescription": {
+    "description": "Short helper description shown beside the Sign out button in Settings > Account & Security."
   },
   "settings:categoryAutomation": {
     "description": "Settings information architecture label or description for categoryAutomation."
@@ -8147,6 +8171,9 @@
   },
   "viewer:a11y.toolbarMenu": {
     "description": "Accessible label for the viewer overflow menu."
+  },
+  "viewer:a11y.toolbarToolsToggle": {
+    "description": "Tooltip and accessible label for the Floating Dock viewer toolbar button that expands or collapses the fanned-out viewer tool buttons."
   },
   "viewer:a11y.yellow": {
     "description": "Accessible memo color name."
@@ -10778,6 +10805,12 @@
   },
   "navigation:dockStudio": {
     "description": "Short label for the Studio tools popover button in the floating top dock."
+  },
+  "navigation:dockSwitchToGeneral": {
+    "description": "Tooltip and accessible label on the compact floating dock brand button when clicking it switches from Research mode to General documents mode."
+  },
+  "navigation:dockSwitchToResearch": {
+    "description": "Tooltip and accessible label on the compact floating dock brand button when clicking it switches from General documents mode to Research mode."
   },
   "navigation:arcOpenDocs": {
     "description": "Section heading for open document tabs inside the Arc sidebar rail."

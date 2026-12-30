@@ -39,6 +39,7 @@
   "a11y.chatResizer": "AI 채팅 패널 크기 조절",
   "a11y.graphResizer": "그래프 상세 패널 크기 조절",
   "a11y.toolbarMenu": "뷰어 추가 메뉴",
+  "a11y.toolbarToolsToggle": "뷰어 도구 펼치기/접기",
   "kebab.sectionTranslation": "번역 설정",
   "kebab.sectionDocument": "문서 관리",
   "kebab.sectionActions": "번역 및 캐시",

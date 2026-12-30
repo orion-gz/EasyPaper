@@ -39,6 +39,7 @@
   "a11y.chatResizer": "调整 AI 对话面板宽度",
   "a11y.graphResizer": "调整图谱详情面板宽度",
   "a11y.toolbarMenu": "阅读器更多菜单",
+  "a11y.toolbarToolsToggle": "展开/收起阅读器工具",
   "kebab.sectionTranslation": "翻译",
   "kebab.sectionDocument": "文档",
   "kebab.sectionActions": "操作",

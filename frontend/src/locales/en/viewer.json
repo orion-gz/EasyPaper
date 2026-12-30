@@ -39,6 +39,7 @@
   "a11y.chatResizer": "Resize AI chat panel",
   "a11y.graphResizer": "Resize graph details panel",
   "a11y.toolbarMenu": "Viewer more menu",
+  "a11y.toolbarToolsToggle": "Toggle viewer tools",
   "kebab.sectionTranslation": "Translation",
   "kebab.sectionDocument": "Document",
   "kebab.sectionActions": "Actions",

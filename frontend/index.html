@@ -445,7 +445,8 @@
              메모 숨기기, 테마 전환을 한데 모아 툴바를 간결하게 유지한다. -->
         <div class="kebab-wrapper">
           <button id="toolbar-kebab-btn" class="icon-btn" title="추가 메뉴" aria-label="Viewer more menu" data-i18n-aria-label="viewer:a11y.toolbarMenu" aria-haspopup="dialog" aria-expanded="false" aria-controls="toolbar-kebab-menu">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+            <svg class="toolbar-kebab-icon-default" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+            <svg class="toolbar-kebab-icon-dock" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <div id="toolbar-kebab-menu" class="kebab-menu hidden" role="dialog" aria-modal="false" aria-label="Viewer more menu" data-i18n-aria-label="viewer:a11y.toolbarMenu">
             <!-- 번역 작업 상태 정보 -->
@@ -1744,6 +1745,20 @@
               <span class="toggle-switch-track"><span class="toggle-switch-thumb"></span></span>
               <span class="toggle-switch-label">로그인 화면 없이 바로 사용하기</span>
             </label>
+          </div>
+
+          <!-- 세션 / 로그아웃 -->
+          <div class="form-group settings-action-card settings-account-logout-card">
+            <div class="settings-account-logout-row">
+              <div class="settings-account-logout-copy">
+                <h3 class="settings-block-heading" data-i18n="navigation:logout">Sign out</h3>
+                <p data-i18n="settings:accountLogoutDescription">Sign out of the current account in this browser.</p>
+              </div>
+              <button type="button" id="account-logout-btn" class="btn btn-secondary">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+                <span data-i18n="navigation:logout">Sign out</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>

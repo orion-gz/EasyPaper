@@ -65,9 +65,13 @@ body[data-theme-id] :is(#pdf-parser-inline-log, #pdf-parser-install-log) { backg
 .theme-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
 .theme-editor h3 { margin: 0; font-size: 14px; font-weight: 650; }
 .theme-editor button, .theme-dialog button { cursor: pointer; font: inherit; }
-.theme-editor button, .theme-editor input:not([type=color]):not([type=range]), .theme-dialog button {
+.theme-editor button, .theme-dialog button {
   box-sizing: border-box; min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-md); padding: 8px 12px;
   background: var(--bg-surface); color: var(--text-primary); font-size: 12px; line-height: 1.4;
+}
+.theme-editor input:not([type=color]):not([type=range]) {
+  box-sizing: border-box; min-width: 0; border: 0; border-radius: var(--field-radius, var(--radius-md)); padding: 8px 12px;
+  background: var(--field-bg); color: var(--text-primary); font-size: 12px; line-height: 1.4; outline: none; box-shadow: none;
 }
 .theme-editor button { transition: background-color .15s, border-color .15s, box-shadow .15s; }
 .theme-editor button:hover { background: var(--bg-hover); border-color: var(--text-muted); }
@@ -121,7 +125,7 @@ body[data-theme-id] :is(#pdf-parser-inline-log, #pdf-parser-install-log) { backg
 .theme-color-row input[type=color]::-webkit-color-swatch { border: 0; border-radius: var(--radius-xs); }
 .theme-color-row input[type=color]::-moz-color-swatch { border: 0; border-radius: var(--radius-xs); }
 .theme-color-row input[type=text] { grid-column: 3; grid-row: 1; padding: 6px 6px; width: 100%; font: 10px var(--font-mono); background: var(--bg-base); }
-.theme-color-row input[type=range] { grid-column: 2 / 4; grid-row: 2; box-sizing: border-box; width: 100%; height: 3px; padding: 0; margin: 3px 0; border: 0; border-radius: 2px; appearance: none; background: var(--border-strong); accent-color: var(--control-accent); opacity: .65; }
+.theme-color-row input[type=range] { grid-column: 2 / 4; grid-row: 2; box-sizing: border-box; width: 100%; height: 18px; padding: 0; margin: 2px 0; border: 0; opacity: .82; }
 .theme-color-row input[type=range]:hover, .theme-color-row input[type=range]:focus-visible { opacity: 1; }
 .theme-editor .theme-color-row button { grid-column: 4; grid-row: 1; border: 0; background: transparent; color: var(--text-muted); padding: 2px; font-size: 15px; }
 .theme-color-row [aria-invalid=true] { border-color: var(--error) !important; }
@@ -199,9 +203,6 @@ body[data-theme-id] :is(#pdf-parser-inline-log, #pdf-parser-install-log) { backg
 [data-theme-preview][data-ui-style="editorial"] :is(.theme-sample-paper, .theme-sample-translation, .theme-preview h4) {
   font-family: var(--font-serif-editorial, Georgia, serif);
 }
-[data-theme-preview][data-ui-style="editorial"] .theme-sample-tab {
-  border-top: 2px solid var(--control-accent);
-}
 .theme-contrast { font-size: 10px; line-height: 1.6; color: var(--text-secondary); margin: 0; overflow-wrap: anywhere; }
 .theme-footer { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; background: var(--bg-surface); border-top: 1px solid var(--border); }
 .theme-status { margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
@@ -222,5 +223,5 @@ body[data-theme-id] :is(#pdf-parser-inline-log, #pdf-parser-install-log) { backg
 }
 @media (prefers-reduced-motion: reduce) { .theme-editor button { transition: none; } }
 
-.theme-color-row input[type=range]::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; background: var(--text-secondary); border: 2px solid var(--bg-panel); cursor: pointer; }
-.theme-color-row input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; background: var(--text-secondary); border: 2px solid var(--bg-panel); cursor: pointer; }
+.theme-color-row input[type=range]::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: calc((var(--slider-track-h) - 12px) / 2); }
+.theme-color-row input[type=range]::-moz-range-thumb { width: 12px; height: 12px; }

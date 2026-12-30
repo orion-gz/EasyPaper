@@ -1776,7 +1776,6 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
 
 .rg-slider-row input[type="range"] {
   width: 100%;
-  accent-color: var(--control-accent);
   cursor: pointer;
   margin: 0;
 }
@@ -1972,7 +1971,7 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
-  border-left: 2px solid var(--rg-node-note);
+  border: 1px solid var(--border);
   font-size: 12px;
   color: var(--text-primary);
   line-height: 1.4;
@@ -2226,7 +2225,6 @@ body.light-theme .rg-view-tabs .library-tab-btn.active {
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-left: 2.5px solid var(--rg-node-note);
   display: flex;
   flex-direction: column;
   gap: 6px;

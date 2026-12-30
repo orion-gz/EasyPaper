@@ -827,7 +827,7 @@ body.light-theme .document-resource-memo:not(.color-default) .document-resource-
 }
 body.light-theme .document-resource-memo:not(.color-default) .document-resource-markdown blockquote:not(:has(.memo-callout-marker)) {
   background: rgba(255, 255, 255, 0.6);
-  border-left-color: color-mix(in srgb, var(--memo-accent) 45%, transparent);
+  border-color: color-mix(in srgb, var(--memo-accent) 32%, transparent);
 }
 body.light-theme .document-resource-memo:not(.color-default) .document-resource-markdown :is(pre, th, td, hr) {
   border-color: var(--border-strong);

@@ -28,7 +28,13 @@ body.minimal-ui .minimal-shell-actions { display: flex; }
   border-radius: 0;
 }
 .doc-card.minimal-doc-card .doc-card-kebab-wrapper { flex: 0 0 auto; margin-left: auto; }
-.doc-card.minimal-doc-card :focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }
+.doc-card.minimal-doc-card :focus-visible:not(.minimal-card-open) { outline: 2px solid var(--control-accent); outline-offset: 2px; }
+.doc-card.minimal-doc-card:is(:focus, :active, :has(.minimal-card-open:focus)),
+body.minimal-ui .library-folder-card:is(:focus, :active) {
+  outline: none;
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
 body.minimal-ui #tab-workspace .workspace-topnav { gap: 16px; padding-right: 20px; }
 body.minimal-ui .workspace-topnav-actions { gap: 16px; }
 body.minimal-ui .library-header-subtitle { display: none; }

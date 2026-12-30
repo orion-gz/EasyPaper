@@ -129,9 +129,6 @@ export function createWorkspaceTabs(adapter) {
     list.dataset.splitGroup = side
     list.setAttribute('role', 'tablist')
     list.setAttribute('aria-label', side === 'left' ? t('navigation:tabs.label') : t('navigation:tabs.splitRightBadge'))
-    const indicatorTrack = document.createElement('span')
-    indicatorTrack.className = 'workspace-tab-indicator-track'
-    indicatorTrack.setAttribute('aria-hidden', 'true')
     const actions = document.createElement('div')
     actions.className = 'workspace-tab-group-actions'
     actions.hidden = true
@@ -146,7 +143,7 @@ export function createWorkspaceTabs(adapter) {
     const swapBtn = makeBtn('swap', 'arrowLeftRight')
     const expandBtn = makeBtn('expand', 'expand')
     actions.append(swapBtn, expandBtn)
-    group.append(list, indicatorTrack, actions)
+    group.append(list, actions)
     const focusGroup = event => {
       if (!store?.split || event.target.closest('.workspace-split-pane-btn, .workspace-tab-close')) return
       if (!event.target.closest('.workspace-tab')) focusSplitPane(side)
@@ -155,7 +152,7 @@ export function createWorkspaceTabs(adapter) {
     group.addEventListener('mousedown', focusGroup)
     swapBtn.addEventListener('click', () => enqueue(() => swapSplitPanes()))
     expandBtn.addEventListener('click', () => enqueue(() => exitSplit(side)))
-    return { group, list, indicatorTrack, actions, swapBtn, expandBtn }
+    return { group, list, actions, swapBtn, expandBtn }
   }
 
   const leftGroup = createTabGroup('left')
@@ -341,14 +338,6 @@ export function createWorkspaceTabs(adapter) {
   initUiStyleSync(document)
   bindSlidingIndicator(document.getElementById('workspace-mode-switch'))
   bindSlidingIndicator(document.getElementById('workspace-mode-switch-compact'))
-  const createTabIndicatorOptions = group => ({
-    itemSelector: '.workspace-tab',
-    variant: 'tab',
-    indicatorHost: group.indicatorTrack,
-    activePredicate: el => el.classList.contains('active') || el.classList.contains('pane-active'),
-  })
-  const leftTabIndicator = bindSlidingIndicator(leftGroup.list, createTabIndicatorOptions(leftGroup))
-  const rightTabIndicator = bindSlidingIndicator(rightGroup.list, createTabIndicatorOptions(rightGroup))
   attachDesktopWindow(shell, topnav, controls, tablist)
   document.body.classList.add('has-tab-workspace')
 
@@ -397,8 +386,6 @@ export function createWorkspaceTabs(adapter) {
     shell.style.setProperty('--workspace-ui-scale', scale)
     syncDocumentUiStyle(undefined, document)
     syncDocumentUiLayout(undefined, document)
-    leftTabIndicator?.sync(false)
-    rightTabIndicator?.sync(false)
     const light = document.body.classList.contains('light-theme')
     const locale = adapter.locale()
     for (const [, record] of allFrames()) {
@@ -412,11 +399,6 @@ export function createWorkspaceTabs(adapter) {
   scaleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   scaleObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme-id'] })
   initUiLayoutSync(document)
-  const uiStyleObserver = new MutationObserver(() => {
-    leftTabIndicator?.sync(false)
-    rightTabIndicator?.sync(false)
-  })
-  uiStyleObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ui-style'] })
   syncScale()
 
   function currentLayout() {
@@ -1197,8 +1179,6 @@ export function createWorkspaceTabs(adapter) {
       if (rightGroup.list.scrollLeft !== rightScroll) rightGroup.list.scrollLeft = rightScroll
     }
     renderSplitChrome()
-    leftTabIndicator?.sync(enterNew && !skipFlip)
-    rightTabIndicator?.sync(enterNew && !skipFlip)
     if (store.active) outlet.setAttribute('aria-labelledby', `workspace-tab-${encodeURIComponent(store.activeTabId)}`)
     const active = tabGroupsEl.querySelector('[aria-selected="true"]')
     if (focusedTabElId) tabGroupsEl.querySelector(`[data-tab-id="${CSS.escape(focusedTabElId)}"] [role="tab"]`)?.focus({ preventScroll: true })

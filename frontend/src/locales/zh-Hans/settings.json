@@ -163,6 +163,7 @@
   "memory.counts": "问答 {{question}} 条、导读 {{brief}} 份、总结 {{summary}} 份、代码 {{code}} 份、白板 {{whiteboard}} 个、论文批注 {{memo}} 条",
   "memory.availableNote": "直接读取原始内容。删除原始内容后，记忆中也会随之消失。",
   "categoryAccountDescription": "管理账号信息与登录安全策略。",
+  "accountLogoutDescription": "在此浏览器中退出当前账号。",
   "categoryDataSystemDescription": "导出或恢复用户数据，以及清理缓存。",
   "categoryInfoDescription": "查看 EasyPaper 项目与版本信息，并更新服务器或桌面端应用。",
   "versionHistoryTitle": "版本与更新日志",

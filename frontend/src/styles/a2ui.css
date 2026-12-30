@@ -1721,7 +1721,6 @@ body.light-theme .a2ui-heatmap-cell.is-high,
 .a2ui-select.is-wrong { border-color: var(--a2ui-series-danger); }
 .a2ui-slider input[type="range"] {
   width: 100%;
-  accent-color: var(--a2ui-accent);
   cursor: pointer;
 }
 
