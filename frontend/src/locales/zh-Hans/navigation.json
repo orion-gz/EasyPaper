@@ -90,6 +90,8 @@
   "history.back": "后退",
   "history.forward": "前进",
   "dockStudio": "工作室",
+  "dockSwitchToGeneral": "切换到普通文档模式",
+  "dockSwitchToResearch": "切换到研究模式",
   "arcOpenDocs": "已打开文档",
   "arcSectionRead": "阅读",
   "arcSectionStudio": "工作室",

@@ -90,6 +90,8 @@
   "history.back": "뒤로",
   "history.forward": "앞으로",
   "dockStudio": "스튜디오",
+  "dockSwitchToGeneral": "일반 문서 모드로 전환",
+  "dockSwitchToResearch": "연구 모드로 전환",
   "arcOpenDocs": "열린 문서",
   "arcSectionRead": "읽기",
   "arcSectionStudio": "스튜디오",

@@ -147,9 +147,9 @@ export function installReaderTools(adapter, { scroll, toolbar, floating, changed
     if (open) { input.focus(); input.select(); if (input.value) void runSearch() }
     else {
       searchController?.abort(); ++revision; ++locateRevision; clearTimeout(queryTimer)
-      const focusTarget = getComputedStyle(findButton).visibility === 'hidden'
-        ? document.getElementById('toolbar-kebab-btn') || scroll
-        : findButton
+      const dockToggle = document.getElementById('dock-tools-toggle-btn')
+      const fallback = (dockToggle && !dockToggle.hidden ? dockToggle : null) || document.getElementById('toolbar-kebab-btn') || scroll
+      const focusTarget = getComputedStyle(findButton).visibility === 'hidden' ? fallback : findButton
       focusTarget?.focus()
       CSS.highlights?.delete('document-find')
     }

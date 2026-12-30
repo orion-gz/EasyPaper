@@ -39,6 +39,7 @@
   "a11y.chatResizer": "AIチャットパネルのサイズを変更",
   "a11y.graphResizer": "グラフ詳細パネルのサイズを変更",
   "a11y.toolbarMenu": "ビューアの詳細メニュー",
+  "a11y.toolbarToolsToggle": "ビューアツールを表示/非表示",
   "kebab.sectionTranslation": "翻訳",
   "kebab.sectionDocument": "文書",
   "kebab.sectionActions": "操作",
