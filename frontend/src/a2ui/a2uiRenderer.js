@@ -136,8 +136,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
   } = options
 
   const t = (key, params) => (typeof rawT === 'function' ? rawT(key, params) : key)
-  const tr = (key, fallback) => {
-    const val = t(key, fallback)
+  const resolveLabel = (val, key, fallback) => {
     const bare = key.includes(':') ? key.split(':').slice(1).join(':') : key
     return val && val !== key && val !== bare ? val : fallback
   }
@@ -3077,7 +3076,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
   if (!isPureSandboxRoot && !hideExportToolbar) {
     const strip = document.createElement('div')
     strip.className = 'a2ui-export-strip'
-    const exportTitle = String(rootComp?.title || '').trim() || tr('chat:a2ui.sandboxBadge', 'Interactive Visual')
+    const exportTitle = String(rootComp?.title || '').trim() || resolveLabel(t('chat:a2ui.sandboxBadge'), 'chat:a2ui.sandboxBadge', 'Interactive Visual')
     const makeBtn = (label, onClick) => {
       const btn = document.createElement('button')
       btn.type = 'button'
@@ -3097,18 +3096,18 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
       return btn
     }
     strip.append(
-      makeBtn(tr('chat:artifacts.exportPng', 'PNG'), async () => {
+      makeBtn(resolveLabel(t('chat:artifacts.exportPng'), 'chat:artifacts.exportPng', 'PNG'), async () => {
         const { exportArtifactPng } = await import('./artifactExport.js')
         await exportArtifactPng({ surface: surfacePayload, title: exportTitle, rootEl: rootWrap })
       }),
-      makeBtn(tr('chat:artifacts.exportHtml', 'HTML'), async () => {
+      makeBtn(resolveLabel(t('chat:artifacts.exportHtml'), 'chat:artifacts.exportHtml', 'HTML'), async () => {
         const { exportArtifactHtml } = await import('./artifactExport.js')
         await exportArtifactHtml({ surface: surfacePayload, title: exportTitle, rootEl: rootWrap })
       }),
     )
     if (resolvedArtifactId && onOpenArtifact !== false) {
       strip.append(
-        makeBtn(tr('chat:artifacts.openInVault', 'Artifacts'), () => {
+        makeBtn(resolveLabel(t('chat:artifacts.openInVault'), 'chat:artifacts.openInVault', 'Artifacts'), () => {
           if (typeof onOpenArtifact === 'function') {
             return onOpenArtifact(resolvedArtifactId)
           }

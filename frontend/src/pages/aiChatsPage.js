@@ -44,14 +44,6 @@ function escapeHtml(str) {
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
-// Never pass a fallback string as the 2nd parameter of i18n's t().
-const tr = (key, fallback, params) => {
-  const val = params ? t(key, params) : t(key)
-  if (!val || val === key) return fallback
-  const bare = key.includes(':') ? key.split(':').slice(1).join(':') : key
-  return val === bare ? fallback : val
-}
-
 // The list's views: every conversation, one kind, or grouped by paper.
 const VIEW_LABELS = {
   all: () => t('chat:chats.filter.all'),
@@ -63,11 +55,11 @@ const VIEW_LABELS = {
   paper: () => t('chat:chats.filter.paper'),
 }
 const ARTIFACT_FILTER_LABELS = {
-  all: () => tr('chat:artifacts.filterAll', '전체'),
-  pinned: () => tr('chat:artifacts.filterPinned', '고정됨'),
-  chat: () => tr('chat:artifacts.filterChat', '채팅'),
-  brief: () => tr('chat:artifacts.filterBrief', 'Brief'),
-  paper: () => tr('chat:artifacts.filterPaper', '논문별'),
+  all: () => t('chat:artifacts.filterAll'),
+  pinned: () => t('chat:artifacts.filterPinned'),
+  chat: () => t('chat:artifacts.filterChat'),
+  brief: () => t('chat:artifacts.filterBrief'),
+  paper: () => t('chat:artifacts.filterPaper'),
 }
 const KINDS = ['document', 'compare', 'graph', 'whiteboard', 'paper2code']
 const ARTIFACT_FILTERS = ['all', 'pinned', 'chat', 'brief', 'paper']
@@ -127,13 +119,13 @@ const lastActivity = row => row.last_message_at || row.created_at
 const artifactKindLabel = kind => (kind === 'sandbox_visual' ? 'HTML' : 'A2UI')
 
 function artifactSourceLabel(sourceKind) {
-  if (sourceKind === 'brief') return tr('chat:artifacts.sourceBrief', 'Brief')
-  if (sourceKind === 'manual') return tr('chat:artifacts.sourceManual', '수동')
-  if (sourceKind === 'chat_compare') return tr('chat:artifacts.sourceCompare', '비교 채팅')
-  if (sourceKind === 'chat_graph') return tr('chat:artifacts.sourceGraph', '그래프 채팅')
-  if (sourceKind === 'chat_whiteboard') return tr('chat:artifacts.sourceWhiteboard', '화이트보드')
-  if (sourceKind === 'chat_paper2code') return tr('chat:artifacts.sourcePaper2Code', 'Paper2Code')
-  return tr('chat:artifacts.sourceChat', '채팅')
+  if (sourceKind === 'brief') return t('chat:artifacts.sourceBrief')
+  if (sourceKind === 'manual') return t('chat:artifacts.sourceManual')
+  if (sourceKind === 'chat_compare') return t('chat:artifacts.sourceCompare')
+  if (sourceKind === 'chat_graph') return t('chat:artifacts.sourceGraph')
+  if (sourceKind === 'chat_whiteboard') return t('chat:artifacts.sourceWhiteboard')
+  if (sourceKind === 'chat_paper2code') return t('chat:artifacts.sourcePaper2Code')
+  return t('chat:artifacts.sourceChat')
 }
 
 function artifactPaperSummary(artifact) {
@@ -175,7 +167,7 @@ function artifactItem(artifact) {
     type: 'artifact',
     id: artifact.id,
     artifact,
-    title: artifact.title || tr('chat:artifacts.untitled', '제목 없는 아티팩트'),
+    title: artifact.title || t('chat:artifacts.untitled'),
     kindLabel: artifactKindLabel(artifact.artifact_kind),
     meta: [artifactPaperSummary(artifact), formatRelativeTime(artifact.updated_at || artifact.created_at)],
     pin: artifact.pin_order ?? null,
@@ -193,7 +185,7 @@ function artifactPaperItem(group) {
     group,
     title: paper.name || paper.title,
     meta: [
-      tr('chat:artifacts.paperCount', `${group.rows.length}개`, { count: group.rows.length }),
+      t('chat:artifacts.paperCount', { count: group.rows.length }),
       formatRelativeTime(latest?.updated_at || latest?.created_at),
     ],
     pin: null,
@@ -232,7 +224,7 @@ function paperGroups(rows) {
 function itemsHtml(items) {
   if (!items.length) {
     const emptyText = workspaceMode === 'artifacts'
-      ? tr('chat:artifacts.emptyList', '저장된 아티팩트가 없습니다')
+      ? t('chat:artifacts.emptyTitle')
       : t('chat:panel.listEmpty')
     return `<div class="aic-state"><p>${escapeHtml(emptyText)}</p></div>`
   }
@@ -356,8 +348,8 @@ function renderArtifactList(main) {
     main.innerHTML = `
       <div class="aic-state aic-state-error">
         <div class="aic-state-icon">${icon('alertTriangle', 32)}</div>
-        <p>${escapeHtml(tr('chat:artifacts.loadError', '아티팩트를 불러오지 못했습니다'))}</p>
-        <button type="button" class="aic-retry-btn" id="aic-artifacts-retry-btn">${escapeHtml(tr('chat:artifacts.retry', '다시 시도'))}</button>
+        <p>${escapeHtml(t('chat:artifacts.loadError'))}</p>
+        <button type="button" class="aic-retry-btn" id="aic-artifacts-retry-btn">${escapeHtml(t('chat:artifacts.retry'))}</button>
       </div>
     `
     main.querySelector('#aic-artifacts-retry-btn')?.addEventListener('click', () => {
@@ -372,8 +364,8 @@ function renderArtifactList(main) {
     main.innerHTML = `
       <div class="aic-state">
         <div class="aic-state-icon">${icon('sparkles', 32)}</div>
-        <p>${escapeHtml(tr('chat:artifacts.emptyTitle', '저장된 아티팩트가 없습니다'))}</p>
-        <p class="aic-state-sub">${escapeHtml(tr('chat:artifacts.emptySub', '채팅이나 브리핑에서 시각화 자료를 생성하면 자동으로 보관됩니다'))}</p>
+        <p>${escapeHtml(t('chat:artifacts.emptyTitle'))}</p>
+        <p class="aic-state-sub">${escapeHtml(t('chat:artifacts.emptySub'))}</p>
       </div>
     `
     openPaper = null
@@ -411,8 +403,8 @@ function renderStageEmpty(message = '') {
   stage.innerHTML = `
     <div class="aic-state aic-artifact-stage-empty">
       <div class="aic-state-icon">${icon('sparkles', 28)}</div>
-      <p>${escapeHtml(message || tr('chat:artifacts.selectPrompt', '아티팩트를 선택해 미리 보기 및 내보내기'))}</p>
-      <p class="aic-state-sub">${escapeHtml(tr('chat:artifacts.selectHint', 'PNG 또는 단독 HTML 파일로 바로 저장할 수 있습니다'))}</p>
+      <p>${escapeHtml(message || t('chat:artifacts.selectPrompt'))}</p>
+      <p class="aic-state-sub">${escapeHtml(t('chat:artifacts.selectHint'))}</p>
     </div>
   `
 }
@@ -442,7 +434,7 @@ function resolvePaperChipsHtml(artifact) {
       const label = paper.name || paper.title
       return `<a class="aic-artifact-paper-chip" href="#viewer?id=${encodeURIComponent(docId)}" title="${escapeHtml(label)}">${icon('fileText', 12)}<span>${escapeHtml(label)}</span>${icon('externalLink', 11)}</a>`
     }
-    return `<span class="aic-artifact-paper-chip is-deleted">${icon('fileText', 12)}<span>${escapeHtml(tr('chat:artifacts.deletedPaper', '삭제된 문서'))}</span></span>`
+    return `<span class="aic-artifact-paper-chip is-deleted">${icon('fileText', 12)}<span>${escapeHtml(t('chat:artifacts.deletedPaper'))}</span></span>`
   }).join('')
 }
 
@@ -465,8 +457,7 @@ const allowSandboxVisualForArtifact = (artifact) =>
 const canExportPngForArtifact = (artifact) =>
   canExportArtifactPng(artifact, { disableSandboxChatVisuals: Boolean(getModeSetting('disableSandboxChatVisuals', page.mode)) })
 
-const pngDisabledHint = () =>
-  tr('chat:artifacts.pngDisabledSandbox', '보안 설정 또는 로컬 전용 문서에서는 PNG 내보내기를 사용할 수 없습니다')
+const pngDisabledHint = () => t('chat:artifacts.pngDisabledSandbox')
 
 async function dispatchArtifactAgentAction(artifact, built, agentTarget) {
   if (!built?.promptText || !agentTarget || !inlinePanel) return false
@@ -525,7 +516,7 @@ function renderArtifactStage(artifact) {
   const isPinned = artifact.pin_order != null
   const hasSourceChat = Boolean(artifact.source_conversation_exists && artifact.source_conversation_id)
   const agentTarget = resolveArtifactAgentTarget(artifact, { papers: page.artifactPapers })
-  const titleText = artifact.title || tr('chat:artifacts.untitled', '제목 없는 아티팩트')
+  const titleText = artifact.title || t('chat:artifacts.untitled')
 
   stage.innerHTML = `
     <header class="aic-artifact-stage-header">
@@ -534,18 +525,18 @@ function renderArtifactStage(artifact) {
           <h3 class="aic-artifact-stage-title" title="${escapeHtml(titleText)}">${escapeHtml(titleText)}</h3>
           <span class="aic-kind-pill aic-kind-pill--stage">${escapeHtml(artifactKindLabel(artifact.artifact_kind))}</span>
           <span class="aic-source-pill">${escapeHtml(artifactSourceLabel(artifact.source_kind))}</span>
-          ${artifact.local_only ? `<span class="aic-source-pill aic-source-pill--local">${escapeHtml(tr('chat:artifacts.localOnly', '로컬 전용'))}</span>` : ''}
+          ${artifact.local_only ? `<span class="aic-source-pill aic-source-pill--local">${escapeHtml(t('chat:artifacts.localOnly'))}</span>` : ''}
         </div>
         <div class="aic-artifact-paper-chips">${resolvePaperChipsHtml(artifact)}</div>
       </div>
       <div class="aic-artifact-stage-actions">
-        ${hasSourceChat ? `<button type="button" class="aic-stage-btn" data-stage-action="open-chat">${icon('messageSquare', 13)}<span>${escapeHtml(tr('chat:artifacts.openSourceChat', '원본 대화'))}</span></button>` : ''}
-        <button type="button" class="aic-stage-btn${isPinned ? ' is-active' : ''}" data-stage-action="pin" aria-pressed="${isPinned}" title="${escapeHtml(isPinned ? t('chat:chats.menu.unpin') : t('chat:chats.menu.pin'))}">${icon('pin', 13)}<span>${escapeHtml(isPinned ? tr('chat:artifacts.pinned', '고정됨') : tr('chat:artifacts.pin', '고정'))}</span></button>
-        ${hasSandboxScript ? `<button type="button" class="aic-stage-btn" data-stage-action="reset">${icon('refreshCw', 13)}<span>${escapeHtml(tr('chat:a2ui.sandboxReset', '초기화'))}</span></button>` : ''}
-        ${canSandboxInteract ? `<button type="button" class="aic-stage-btn" data-stage-action="expand">${icon('expand', 13)}<span>${escapeHtml(tr('chat:a2ui.sandboxExpand', '크게 보기'))}</span></button>` : ''}
+        ${hasSourceChat ? `<button type="button" class="aic-stage-btn" data-stage-action="open-chat">${icon('messageSquare', 13)}<span>${escapeHtml(t('chat:artifacts.openSourceChat'))}</span></button>` : ''}
+        <button type="button" class="aic-stage-btn${isPinned ? ' is-active' : ''}" data-stage-action="pin" aria-pressed="${isPinned}" title="${escapeHtml(isPinned ? t('chat:chats.menu.unpin') : t('chat:chats.menu.pin'))}">${icon('pin', 13)}<span>${escapeHtml(isPinned ? t('chat:artifacts.pinned') : t('chat:artifacts.pin'))}</span></button>
+        ${hasSandboxScript ? `<button type="button" class="aic-stage-btn" data-stage-action="reset">${icon('refreshCw', 13)}<span>${escapeHtml(t('chat:a2ui.sandboxReset'))}</span></button>` : ''}
+        ${canSandboxInteract ? `<button type="button" class="aic-stage-btn" data-stage-action="expand">${icon('expand', 13)}<span>${escapeHtml(t('chat:a2ui.sandboxExpand'))}</span></button>` : ''}
         <button type="button" class="aic-stage-btn aic-stage-btn--icon" data-stage-action="rename" aria-label="${escapeHtml(t('chat:chats.menu.rename'))}" title="${escapeHtml(t('chat:chats.menu.rename'))}">${icon('edit3', 13)}</button>
-        <button type="button" class="aic-stage-btn" data-stage-action="export-png"${pngAllowed ? '' : ` disabled aria-disabled="true" title="${escapeHtml(pngDisabledHint())}"`}>${icon('image', 13)}<span>${escapeHtml(tr('chat:artifacts.exportPng', 'PNG'))}</span></button>
-        <button type="button" class="aic-stage-btn" data-stage-action="export-html">${icon('code', 13)}<span>${escapeHtml(tr('chat:artifacts.exportHtml', 'HTML'))}</span></button>
+        <button type="button" class="aic-stage-btn" data-stage-action="export-png"${pngAllowed ? '' : ` disabled aria-disabled="true" title="${escapeHtml(pngDisabledHint())}"`}>${icon('image', 13)}<span>${escapeHtml(t('chat:artifacts.exportPng'))}</span></button>
+        <button type="button" class="aic-stage-btn" data-stage-action="export-html">${icon('code', 13)}<span>${escapeHtml(t('chat:artifacts.exportHtml'))}</span></button>
         <button type="button" class="aic-stage-btn aic-stage-btn--icon aic-stage-btn--danger" data-stage-action="delete" aria-label="${escapeHtml(t('chat:chats.menu.delete'))}" title="${escapeHtml(t('chat:chats.menu.delete'))}">${icon('trash2', 13)}</button>
       </div>
     </header>
@@ -590,7 +581,7 @@ function renderArtifactStage(artifact) {
           }
           if (action.name === 'copy_text' && action.text) {
             navigator.clipboard?.writeText?.(String(action.text)).catch(() => {})
-            toast(tr('chat:a2ui.copiedText', '복사했습니다'), 'info')
+            toast(t('chat:a2ui.copiedText'), 'info')
           }
         },
         onAgentAction: agentTarget
@@ -602,7 +593,7 @@ function renderArtifactStage(artifact) {
   if (surfaceEl) {
     bodyEl.appendChild(surfaceEl)
   } else {
-    bodyEl.innerHTML = `<div class="aic-state"><p>${escapeHtml(tr('chat:artifacts.renderError', '아티팩트를 표시할 수 없습니다'))}</p></div>`
+    bodyEl.innerHTML = `<div class="aic-state"><p>${escapeHtml(t('chat:artifacts.renderError'))}</p></div>`
   }
 
   const triggerInnerSandboxButton = (selector) => {
@@ -657,7 +648,7 @@ async function selectArtifact(artifactId) {
     const detail = data?.artifact || null
     selectedArtifactDetail = detail
     if (!detail) {
-      renderStageEmpty(tr('chat:artifacts.notFound', '아티팩트를 찾을 수 없습니다'))
+      renderStageEmpty(t('chat:artifacts.notFound'))
       return
     }
     if (workspaceMode === 'artifacts') renderArtifactStage(detail)
@@ -665,11 +656,11 @@ async function selectArtifact(artifactId) {
     if (gen !== artifactLoadGeneration) return
     selectedArtifactDetail = null
     if (error.status === 404 || error.code === 'artifact_not_found') {
-      renderStageEmpty(tr('chat:artifacts.notFound', '아티팩트를 찾을 수 없습니다'))
+      renderStageEmpty(t('chat:artifacts.notFound'))
       return
     }
     page.host.toast?.(error.message, 'error')
-    renderStageEmpty(tr('chat:artifacts.loadError', '아티팩트를 불러오지 못했습니다'))
+    renderStageEmpty(t('chat:artifacts.loadError'))
   }
 }
 
@@ -885,10 +876,10 @@ async function actOnArtifact(artifact, action, { useStageRoot = false } = {}) {
     if (action === 'rename') {
       const currentTitle = artifact.title || ''
       const title = await prompt({
-        title: tr('chat:artifacts.renameTitle', '아티팩트 이름 바꾸기'),
-        label: tr('chat:artifacts.renameLabel', '이름'),
+        title: t('chat:artifacts.renameTitle'),
+        label: t('chat:artifacts.renameLabel'),
         value: currentTitle,
-        confirmText: tr('chat:chats.renameSave', '저장'),
+        confirmText: t('chat:chats.renameSave'),
       })
       if (!title || title === currentTitle) return
       const res = await updateArtifactAPI(artifact.id, { title })
@@ -911,7 +902,7 @@ async function actOnArtifact(artifact, action, { useStageRoot = false } = {}) {
         await reload()
       }
       if (!openInlineConversationById(artifact.source_conversation_id, artifact.source_message_id ?? null)) {
-        toast(tr('chat:artifacts.chatMissing', '원본 대화를 찾을 수 없습니다'), 'info')
+        toast(t('chat:artifacts.chatMissing'), 'info')
       }
       return
     }
@@ -922,7 +913,7 @@ async function actOnArtifact(artifact, action, { useStageRoot = false } = {}) {
       }
       const detail = await resolveArtifactDetailForAction(artifact)
       if (!detail?.payload) {
-        toast(tr('chat:artifacts.exportFailed', '내보내기에 실패했습니다'), 'error')
+        toast(t('chat:artifacts.exportFailed'), 'error')
         return
       }
       if (action === 'export-png' && !canExportPngForArtifact(detail)) {
@@ -938,7 +929,7 @@ async function actOnArtifact(artifact, action, { useStageRoot = false } = {}) {
       return
     }
     if (action === 'delete') {
-      const msg = tr('chat:artifacts.deleteConfirm', `"${artifact.title}" 아티팩트를 삭제할까요?`, { title: artifact.title })
+      const msg = t('chat:artifacts.deleteConfirm', { title: artifact.title })
       if (!await confirm(msg)) return
       await deleteArtifactAPI(artifact.id)
       if (selectedArtifactId === artifact.id) {
@@ -950,7 +941,7 @@ async function actOnArtifact(artifact, action, { useStageRoot = false } = {}) {
       await reloadArtifacts({ includeQuery: Boolean(artifactQuery.trim()), preserveStage: false })
     }
   } catch (error) {
-    toast(error.message || tr('chat:artifacts.actionFailed', '작업을 완료하지 못했습니다'), 'error')
+    toast(error.message || t('chat:artifacts.actionFailed'), 'error')
   }
 }
 
@@ -990,14 +981,14 @@ function openArtifactItemMenu(anchor, { pinned, hasLivePaper, hasSourceChat, png
     entry('rename', 'edit3', t('chat:chats.menu.rename')),
     entry('pin', 'pin', pinned ? t('chat:chats.menu.unpin') : t('chat:chats.menu.pin')),
     separator(),
-    entry('export-png', 'image', tr('chat:artifacts.exportPngMenu', 'PNG 내보내기'), {
+    entry('export-png', 'image', t('chat:artifacts.exportPngMenu'), {
       disabled: pngDisabled,
       hint: pngDisabled ? pngDisabledHint() : '',
     }),
-    entry('export-html', 'code', tr('chat:artifacts.exportHtmlMenu', 'HTML 내보내기')),
+    entry('export-html', 'code', t('chat:artifacts.exportHtmlMenu')),
     ...(hasLivePaper || hasSourceChat ? [separator()] : []),
-    ...(hasLivePaper ? [entry('open-paper', 'externalLink', tr('chat:artifacts.openPaper', '원본 논문 열기'))] : []),
-    ...(hasSourceChat ? [entry('open-chat', 'messageSquare', tr('chat:artifacts.openSourceChat', '원본 대화 열기'))] : []),
+    ...(hasLivePaper ? [entry('open-paper', 'externalLink', t('chat:artifacts.openPaper'))] : []),
+    ...(hasSourceChat ? [entry('open-chat', 'messageSquare', t('chat:artifacts.openSourceChatMenu'))] : []),
     separator(),
     entry('delete', 'trash2', t('chat:chats.menu.delete'), { danger: true }),
   )
@@ -1215,12 +1206,12 @@ function buildShell(container, documentMode, { adapters, toast, confirm }) {
     <div class="aic-page">
       <div class="aic-layout">
         <section class="aic-list-col">
-          <div class="aic-mode-switch" role="tablist" aria-label="${escapeHtml(tr('chat:artifacts.modeSwitchLabel', '대화 및 아티팩트 보기 전환'))}">
+          <div class="aic-mode-switch" role="tablist" aria-label="${escapeHtml(t('chat:artifacts.modeSwitchLabel'))}">
             <button type="button" class="aic-mode-tab" role="tab" data-mode="chats" aria-selected="true">
-              <span>${escapeHtml(tr('chat:artifacts.tabChats', '대화'))}</span>
+              <span>${escapeHtml(t('chat:artifacts.tabChats'))}</span>
             </button>
             <button type="button" class="aic-mode-tab" role="tab" data-mode="artifacts" aria-selected="false">
-              <span>${escapeHtml(tr('chat:artifacts.tabArtifacts', '아티팩트'))}</span>
+              <span>${escapeHtml(t('chat:artifacts.tabArtifacts'))}</span>
               <span class="aic-mode-badge" hidden>0</span>
             </button>
           </div>
@@ -1231,9 +1222,9 @@ function buildShell(container, documentMode, { adapters, toast, confirm }) {
           <div class="aic-artifact-toolbar" hidden>
             <label class="aic-artifact-search-wrap">
               ${icon('search', 14, 'class="aic-artifact-search-icon" aria-hidden="true"')}
-              <input type="search" class="aic-artifact-search" placeholder="${escapeHtml(tr('chat:artifacts.searchPlaceholder', '아티팩트 검색…'))}" aria-label="${escapeHtml(tr('chat:artifacts.searchPlaceholder', '아티팩트 검색…'))}" />
+              <input type="search" class="aic-artifact-search" placeholder="${escapeHtml(t('chat:artifacts.searchPlaceholder'))}" aria-label="${escapeHtml(t('chat:artifacts.searchPlaceholder'))}" />
             </label>
-            <div class="list-header-picker"><select class="aic-artifact-filter" aria-label="${escapeHtml(tr('chat:artifacts.filterLabel', '아티팩트 필터'))}"></select></div>
+            <div class="list-header-picker"><select class="aic-artifact-filter" aria-label="${escapeHtml(t('chat:artifacts.filterLabel'))}"></select></div>
           </div>
           <div class="aic-viewport">
             <div class="aic-slider">
@@ -1367,7 +1358,7 @@ export async function renderAiChatsPage(
       artifactListError = false
     } else {
       artifactListError = true
-      console.error('아티팩트 목록 로드 실패:', artifactsResult.reason)
+      console.error('Failed to load artifacts list:', artifactsResult.reason)
     }
   }
 

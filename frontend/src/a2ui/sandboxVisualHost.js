@@ -1841,9 +1841,8 @@ export function createSandboxVisualElement(component, {
   showExportControls = true,
   t: rawT,
 } = {}) {
-  const t = typeof rawT === 'function' ? rawT : (_k, fallback) => fallback || ''
-  const tr = (key, fallback) => {
-    const val = t(key, fallback)
+  const t = typeof rawT === 'function' ? rawT : () => ''
+  const resolveLabel = (val, key, fallback) => {
     const bare = key.includes(':') ? key.split(':').slice(1).join(':') : key
     return val && val !== key && val !== bare ? val : fallback
   }
@@ -1906,7 +1905,7 @@ export function createSandboxVisualElement(component, {
     }
 
     targetControls.append(
-      makeExportBtn(tr('chat:artifacts.exportPng', 'PNG'), async () => {
+      makeExportBtn(resolveLabel(t('chat:artifacts.exportPng'), 'chat:artifacts.exportPng', 'PNG'), async () => {
         if (typeof onExportPng === 'function') {
           await onExportPng({ surface: buildExportSurface(), title: displayTitle, rootEl: wrap })
         } else {
@@ -1914,7 +1913,7 @@ export function createSandboxVisualElement(component, {
           await exportArtifactPng({ surface: buildExportSurface(), title: displayTitle, rootEl: wrap })
         }
       }),
-      makeExportBtn(tr('chat:artifacts.exportHtml', 'HTML'), async () => {
+      makeExportBtn(resolveLabel(t('chat:artifacts.exportHtml'), 'chat:artifacts.exportHtml', 'HTML'), async () => {
         if (typeof onExportHtml === 'function') {
           await onExportHtml({ surface: buildExportSurface(), title: displayTitle, rootEl: wrap })
         } else {
@@ -1926,7 +1925,7 @@ export function createSandboxVisualElement(component, {
 
     if (resolvedArtifactId && onOpenArtifact !== false) {
       targetControls.append(
-        makeExportBtn(tr('chat:artifacts.openInVault', 'Artifacts'), () => {
+        makeExportBtn(resolveLabel(t('chat:artifacts.openInVault'), 'chat:artifacts.openInVault', 'Artifacts'), () => {
           if (typeof onOpenArtifact === 'function') {
             return onOpenArtifact(resolvedArtifactId)
           }

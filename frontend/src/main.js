@@ -5006,6 +5006,7 @@ async function checkAuthentication() {
         focusChanged: tab => aiPanel?.focusTab(tab),
         panelShortcut: event => aiPanel?.handleShortcut(event) || false,
         openChat: id => { pendingChatDoc = id || null },
+        openArtifact: id => { pendingChatArtifact = id || null },
         openCompare: ids => openCompareChat(ids),
       })
       if (!$('minimal-shell-actions')) {
