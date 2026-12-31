@@ -37,6 +37,8 @@ function element(tag, className, text) {
 export function mountBriefVisual(container, { docId, targetLang, totalPages, onJumpPage }) {
   let run = 0
   let shown = ''
+  let shownArtifactId = ''
+  let notifiedArtifactId = ''
   let frame = null
   const button = (label, force) => {
     const node = element('button', 'brief-visual-btn', label)
@@ -60,14 +62,29 @@ export function mountBriefVisual(container, { docId, targetLang, totalPages, onJ
     frame = null
   }
 
-  function show(visual) {
+  function show(visual, artifactId = '') {
     const root = visual?.components?.find(item => item.id === visual.rootId)
-    if (!root || JSON.stringify(root) === shown) return
-    shown = JSON.stringify(root)
+    const nextArtifactId = String(artifactId || visual?.artifactId || '').trim()
+    if (!root) return
+    const key = JSON.stringify(root)
+    if (key === shown && nextArtifactId === shownArtifactId) return
+    shown = key
+    shownArtifactId = nextArtifactId
     drop()
-    frame = createSandboxVisualElement({ ...root, css: BASE_CSS + (root.css || '') }, {
+    const mergedRoot = { ...root, css: BASE_CSS + (root.css || '') }
+    const exportSurface = {
+      ...visual,
+      artifactId: nextArtifactId || visual.artifactId,
+      components: visual.components.map(item => (item.id === visual.rootId ? mergedRoot : item)),
+    }
+    frame = createSandboxVisualElement(mergedRoot, {
       t,
       maxHeight: MAX_HEIGHT,
+      artifactId: nextArtifactId,
+      surfacePayload: exportSurface,
+      onOpenArtifact: (id) => {
+        location.hash = `#chats?artifact=${encodeURIComponent(id)}`
+      },
       bridgeContext: { allowedDocIds: new Set([docId]), totalPagesByDoc: { [docId]: totalPages }, defaultDocId: docId },
       onAction: action => {
         // The click that opened the briefing still counts as a gesture for some seconds, so a script could
@@ -84,7 +101,13 @@ export function mountBriefVisual(container, { docId, targetLang, totalPages, onJ
 
   // `retryForce`: a failed run needs a new one, a lost connection only has to ask again.
   function render(state, retryForce = false) {
-    show(state.visual)
+    show(state.visual, state.artifact_id)
+    if (state.status === 'ready' && state.artifact_id && state.artifact_id !== notifiedArtifactId) {
+      notifiedArtifactId = state.artifact_id
+      document.dispatchEvent(new CustomEvent('easypaper:artifacts-updated', {
+        detail: { artifactId: state.artifact_id, docId },
+      }))
+    }
     const text = {
       pending: t('common:briefing.visualPending'),
       failed: t('common:briefing.visualFailed'),

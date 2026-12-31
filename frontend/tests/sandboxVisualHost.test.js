@@ -595,6 +595,233 @@ test('SandboxVisual theme observer watches data-ui-layout and data-ui-style for 
   }
 })
 
+test('buildSandboxSrcdoc standalone mode emits title, centered CSS, safe no-op bridge actions, and ep:capture-png CDATA escaping', () => {
+  const doc = buildSandboxSrcdoc({
+    html: '<div class="ep-card"><span>EEG</span></div>',
+    css: '.ep-card > span { color: var(--ep-accent); }',
+    js: 'console.log("standalone")',
+    themeTokens: { '--ep-accent': '#264b8a' },
+    standalone: true,
+    title: 'EEGNet <v2>',
+    channelToken: '',
+  })
+
+  assert.match(doc, /<title>EEGNet &lt;v2&gt;<\/title>/)
+  assert.match(doc, /data-ep-standalone="true"/)
+  assert.match(doc, /max-width:\s*1120px/)
+  assert.match(doc, /margin:\s*0 auto/)
+  assert.match(doc, /padding:\s*24px/)
+  assert.match(doc, /var IS_STANDALONE = true;/)
+  assert.match(doc, /ep:capture-png/)
+  assert.match(doc, /ep:loaded/)
+  assert.match(doc, /<!\[CDATA\[/)
+  assert.match(doc, /\]\]\]\]><!\[CDATA\[>/)
+
+  const headScriptMatch = doc.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>[\s\S]*?<\/head>/)
+  assert.ok(headScriptMatch, 'Expected bridge <script> in <head>')
+  assert.doesNotThrow(() => new Function(headScriptMatch[1]), 'Bridge script must parse cleanly as valid JS')
+})
+
+test('SandboxVisual _a2uiCapturePng validates origin/source/token/dataUrl and renders export controls with distinct class', async () => {
+  const { doc, win } = createMiniDom()
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = undefined
+
+  try {
+    const opened = []
+    const wrap = createSandboxVisualElement(
+      {
+        id: 'vis_png_1',
+        type: 'SandboxVisual',
+        title: 'Capture Test',
+        height: 300,
+        html: '<div id="box">PNG</div>',
+        css: '',
+        js: '',
+      },
+      {
+        artifactId: 'art_123',
+        onOpenArtifact: (id) => opened.push(id),
+        t: (k) => k,
+      },
+    )
+    doc.body.appendChild(wrap)
+
+    // Inline export buttons must use .a2ui-sandbox-export-btn, NOT .a2ui-sandbox-btn
+    assert.equal(wrap.querySelectorAll('.a2ui-sandbox-btn').length, 1)
+    const exportBtns = wrap.querySelectorAll('.a2ui-sandbox-export-btn')
+    assert.equal(exportBtns.length, 3)
+    assert.equal(exportBtns[0].textContent, 'PNG')
+    assert.equal(exportBtns[1].textContent, 'HTML')
+    assert.equal(exportBtns[2].textContent, 'Artifacts')
+    exportBtns[2].click()
+    assert.deepEqual(opened, ['art_123'])
+
+    const iframe = wrap.querySelector('iframe.a2ui-sandbox-frame')
+    const posted = []
+    iframe.contentWindow.postMessage = (msg) => posted.push(msg)
+    const tokenMatch = iframe.srcdoc.match(/var TOKEN = "([^"]+)"/)
+    assert.ok(tokenMatch)
+    const validToken = tokenMatch[1]
+
+    // Start PNG capture
+    const capturePromise = wrap._a2uiCapturePng({ scale: 2, timeoutMs: 200 })
+    assert.equal(posted.length, 1)
+    assert.equal(posted[0].type, 'ep:capture-png')
+    assert.equal(posted[0].token, validToken)
+    assert.equal(posted[0].scale, 2)
+    const reqId = posted[0].requestId
+    assert.ok(reqId)
+
+    let settled = false
+    capturePromise.then(() => { settled = true }, () => { settled = true })
+
+    // Spoofed origin must be ignored
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'https://evil.example',
+      source: iframe.contentWindow,
+      data: { token: validToken, type: 'ep:png', requestId: reqId, dataUrl: 'data:image/png;base64,SPOOF' },
+    })
+    // Wrong token must be ignored
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: iframe.contentWindow,
+      data: { token: 'wrong_tok', type: 'ep:png', requestId: reqId, dataUrl: 'data:image/png;base64,WRONG' },
+    })
+    // Wrong source window must be ignored
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: { id: 'other' },
+      data: { token: validToken, type: 'ep:png', requestId: reqId, dataUrl: 'data:image/png;base64,OTHER' },
+    })
+    await Promise.resolve()
+    assert.equal(settled, false, 'Invalid origin/token/source messages must not resolve capture promise')
+
+    // Valid message resolves with exact PNG data URL
+    const goodDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=='
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: iframe.contentWindow,
+      data: { token: validToken, type: 'ep:png', requestId: reqId, dataUrl: goodDataUrl },
+    })
+    assert.equal(await capturePromise, goodDataUrl)
+
+    // Non-PNG dataUrl with valid token must reject
+    const badPromise = wrap._a2uiCapturePng({ scale: 2, timeoutMs: 200 })
+    const badReqId = posted[1].requestId
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: iframe.contentWindow,
+      data: { token: validToken, type: 'ep:png', requestId: badReqId, dataUrl: 'data:image/svg+xml,<svg/>' },
+    })
+    await assert.rejects(badPromise, /PNG/i)
+
+    // Cleanup rejects any in-flight capture cleanly
+    const cleanupPromise = wrap._a2uiCapturePng({ scale: 2, timeoutMs: 5000 })
+    wrap._a2uiCleanup()
+    await assert.rejects(cleanupPromise)
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+  }
+})
+
+test('nested SandboxVisual modal export builds a single-component SandboxVisual surface instead of parent hybrid surface', async () => {
+  const { doc, win } = createMiniDom()
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = undefined
+
+  try {
+    const pngCalls = []
+    const htmlCalls = []
+    const parentHybridSurface = {
+      version: '1.0',
+      surfaceId: 's_hybrid_parent',
+      rootId: 'col_root',
+      dataModel: {},
+      components: [
+        { id: 'col_root', type: 'Column', children: ['metric_1', 'child_vis'] },
+        { id: 'metric_1', type: 'Metric', label: 'Acc', value: '91%' },
+        { id: 'child_vis', type: 'SandboxVisual', title: 'Child Visual', html: '<div id="c">V</div>', css: '', js: 'console.log(1)' },
+      ],
+    }
+
+    const wrap = createSandboxVisualElement(
+      parentHybridSurface.components[2],
+      {
+        artifactId: 'art_hybrid_1',
+        surfacePayload: parentHybridSurface,
+        showExportControls: false,
+        onExportPng: (args) => pngCalls.push(args),
+        onExportHtml: (args) => htmlCalls.push(args),
+        t: (k) => k,
+      },
+    )
+    doc.body.appendChild(wrap)
+
+    // Inline controls hidden for nested child inside hybrid surface
+    assert.equal(wrap.querySelectorAll('.a2ui-sandbox-export-btn').length, 0)
+
+    // Open expand modal and click PNG and HTML
+    const expandBtn = wrap.querySelector('.a2ui-sandbox-btn[aria-expanded]')
+    expandBtn.click()
+    const overlay = doc.querySelector('.a2ui-expand-overlay')
+    const modalExportBtns = overlay.querySelectorAll('.a2ui-sandbox-export-btn')
+    assert.equal(modalExportBtns.length, 3)
+
+    modalExportBtns[0].click()
+    modalExportBtns[1].click()
+    await Promise.resolve()
+
+    assert.equal(pngCalls.length, 1)
+    assert.equal(htmlCalls.length, 1)
+    for (const call of [pngCalls[0], htmlCalls[0]]) {
+      assert.equal(call.rootEl, wrap)
+      assert.equal(call.title, 'Child Visual')
+      assert.equal(call.surface.rootId, 'child_vis')
+      assert.equal(call.surface.components.length, 1)
+      assert.equal(call.surface.components[0].type, 'SandboxVisual')
+      assert.equal(call.surface.components[0].id, 'child_vis')
+    }
+
+    wrap._a2uiCleanup()
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+  }
+})
+
+test('buildSandboxSrcdoc handles null/empty capture scale and CSS Color 4 slash-zero opacity without breaking rgb(0, 0, 0)', () => {
+  const html = buildSandboxSrcdoc({ html: '<p>Opacity</p>', css: '', js: '', channelToken: 'tok_scale' })
+  assert.match(html, /rawScale === '' \|\| rawScale == null \? NaN : Number\(rawScale\)/)
+  const opacityMatch = html.match(/function isOpaque\(c\) \{[\s\S]*?\n    \}/)
+  assert.ok(opacityMatch)
+  const isOpaque = new Function(`return (${opacityMatch[0]})`)()
+  assert.equal(isOpaque('rgb(0, 0, 0)'), true)
+  assert.equal(isOpaque('rgb(255, 255, 255)'), true)
+  assert.equal(isOpaque('rgba(0, 0, 0, 0.5)'), true)
+  assert.equal(isOpaque('rgba(0, 0, 0, 0)'), false)
+  assert.equal(isOpaque('rgb(0 0 0 / 0)'), false)
+  assert.equal(isOpaque('rgb(255 255 255 / 0%)'), false)
+  assert.equal(isOpaque('color(srgb 0 0 0 / 0.0)'), false)
+  assert.equal(isOpaque('color(srgb 1 1 1 / 0.8)'), true)
+})
+
 test('SandboxVisual inline iframe uses loading="eager" and defers initial srcdoc mount until connected', () => {
   const { doc, win } = createMiniDom()
   const rafQueue = new Map()
@@ -808,6 +1035,3 @@ test('SandboxVisual ignores pre-mount about:blank loads during async KaTeX mount
     globalThis.cancelAnimationFrame = prevCancelRaf
   }
 })
-
-
-

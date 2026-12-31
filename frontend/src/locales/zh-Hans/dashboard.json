@@ -129,5 +129,8 @@
   "notesDocumentNotesRequired": "请输入标题或笔记内容。",
   "notesDocumentNotesSaveFailed": "无法保存文档笔记。",
   "notesSectionRef": "第 {{number}} 节",
-  "partialLoadFailed": "部分记录无法加载，显示的数字可能低于实际值。"
+  "partialLoadFailed": "部分记录无法加载，显示的数字可能低于实际值。",
+  "notesArtifactsTab": "制品",
+  "notesArtifactsEmpty": "此文档尚无已保存的制品。",
+  "notesArtifactOpenInChats": "在制品中打开"
 }

@@ -62,6 +62,7 @@ from routers import chapters as chapters_router
 from routers import whiteboards as whiteboards_router
 from routers import paper2code as paper2code_router
 from routers import conversations as conversations_router
+from routers import artifacts as artifacts_router
 from routers import memory as memory_router
 from routers import skills as skills_router
 from routers import writing as writing_router
@@ -182,6 +183,7 @@ app.include_router(web_import.router, prefix="/api", dependencies=[Depends(get_c
 app.include_router(translate.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Translate"])
 app.include_router(chat.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Chat"])
 app.include_router(conversations_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Conversations"])
+app.include_router(artifacts_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Artifacts"])
 app.include_router(memory_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Memory"])
 app.include_router(bibliography_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Bibliography"])
 app.include_router(zotero_router.router, prefix="/api", dependencies=[Depends(get_current_user)], tags=["Zotero"])

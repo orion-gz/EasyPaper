@@ -9,16 +9,20 @@
 import '../styles/notes.css'
 import { fetchLibrary, fetchPrimer } from '../library.js'
 import { putDocumentExternalNotes } from '../bibliographyApi.js'
+import { deleteArtifactAPI, listArtifactsAPI, updateArtifactAPI } from '../api.js'
 import { syncDocumentAnnotations } from '../annotationSync.js'
 import { icon } from '../icons.js'
 import { skel, skeletonLabel, skeletonLines } from '../statusState.js'
 import { lastActivityIso } from '../readPages.js'
 import { formatTranslationHtml, formatMarkdownLatexHtml, applyKatexToElement } from '../textFormat.js'
 import { documentTypeLabel } from '../documentModes.js'
-import { t } from '../i18n.js'
+import { formatDate, formatRelativeTime as intlFormatRelativeTime, t } from '../i18n.js'
 import { getModeSetting } from '../modeSettings.js'
 import { bindAdaptiveBriefing, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from '../adaptiveBriefing.js'
 import { briefVisualEnabled, mountBriefVisual } from '../briefVisual.js'
+import { cleanupA2uiSurfaces, renderA2uiSurface } from '../a2ui/a2uiRenderer.js'
+import { exportArtifactHtml, exportArtifactPng } from '../a2ui/artifactExport.js'
+import { canExportArtifactPng, sortArtifactsPinnedFirst } from '../artifactsModel.js'
 import { bindSlidingIndicator, enableAutoAnimate, animateDirectionalReveal, pulseIconPop } from '../interactiveUi.js'
 import { installPaneResizer } from '../paneResizer.js'
 import {
@@ -34,7 +38,36 @@ import {
 export { notesSubtabDirection }
 
 let renderGeneration = 0
+let artifactsLoadGeneration = 0
+let artifactCountsGeneration = 0
 let activeDocumentMode = 'research'
+
+function formatArtifactRelativeTime(isoString) {
+  if (!isoString) return ''
+  const date = new Date(isoString)
+  if (Number.isNaN(date.getTime())) return ''
+  const diffMs = Date.now() - date.getTime()
+  const day = Math.floor(diffMs / 86_400_000)
+  if (day >= 7) return formatDate(date, { year: 'numeric', month: 'short', day: 'numeric' })
+  return intlFormatRelativeTime(date)
+}
+
+const artifactKindLabel = (kind) => (kind === 'sandbox_visual' ? 'HTML' : 'A2UI')
+
+function artifactSourceLabel(sourceKind) {
+  if (sourceKind === 'brief') return t('chat:artifacts.sourceBrief')
+  if (sourceKind === 'manual') return t('chat:artifacts.sourceManual')
+  if (sourceKind === 'chat_compare') return t('chat:artifacts.sourceCompare')
+  if (sourceKind === 'chat_graph') return t('chat:artifacts.sourceGraph')
+  if (sourceKind === 'chat_whiteboard') return t('chat:artifacts.sourceWhiteboard')
+  if (sourceKind === 'chat_paper2code') return t('chat:artifacts.sourcePaper2Code')
+  return t('chat:artifacts.sourceChat')
+}
+
+const pngDisabledHint = () => t('chat:artifacts.pngDisabledSandbox')
+
+const announceArtifactUpdated = (artifactId) =>
+  document.dispatchEvent(new CustomEvent('easypaper:artifacts-updated', { detail: { artifactId, from: 'notesPage' } }))
 
 function notesCopy(researchCopy, generalCopy) {
   return activeDocumentMode === 'general' ? generalCopy : researchCopy
@@ -76,7 +109,7 @@ let filterMode = 'all'      // 'all' | 'hasNotes' | 'read' | 'favorites'
 let sortMode = 'recent'     // 'recent' | 'title' | 'uploaded'
 let searchQuery = ''
 let selectedDocId = null
-let activeSubtab = 'summary' // 'summary' | 'document-notes' | 'memo' | 'highlight' | 'underline' | 'all'
+let activeSubtab = 'summary' // 'summary' | 'document-notes' | 'artifacts' | 'memo' | 'highlight' | 'underline' | 'all'
 let annotationSortMode = 'page-asc' // 'page-asc' | 'page-desc' | 'newest' | 'oldest'
 let docNoteEditingId = null
 let docNoteIsAdding = false
@@ -86,7 +119,11 @@ let docNoteDraft = null
 let docNoteSessionToken = 0
 // 쓰던 문서 노트. 다른 논문으로 옮기거나 페이지를 떠나도 저장하거나 취소할 때까지 남긴다.
 const keptDocNotes = new Map() // docId -> { isAdding, editingId, draft, error }
+// docId -> { status: 'loading' | 'ready' | 'error', items: object[], loadGen: number }
+const artifactsCache = new Map()
 let confirmDialog = async () => true
+let promptDialog = async () => null
+let toastFn = () => {}
 
 function resetDocNoteEditorState() {
   docNoteSessionToken += 1
@@ -189,7 +226,7 @@ function buildPaperEntry(doc) {
     categories,
     read,
     favorite: isFavoriteDoc(doc.id),
-    counts: summary.counts,
+    counts: { ...summary.counts, artifacts: 0 },
     items: summary.items,
     externalNotes: summary.externalNotes,
     hasAnyNotes: summary.hasAnyNotes,
@@ -358,6 +395,7 @@ function bindThumbFallback(container) {
 const SUBTABS = [
   { key: 'summary', get label() { return t('dashboard:notesBriefingTab') }, icon: 'lightbulb' },
   { key: 'document-notes', get label() { return t('dashboard:notesDocumentNotesTab') }, icon: 'stickyNote' },
+  { key: 'artifacts', get label() { return t('dashboard:notesArtifactsTab') }, icon: 'sparkles' },
   { key: 'memo', label: '메모', icon: 'edit3' },
   { key: 'highlight', label: '하이라이트', icon: 'highlighter' },
   { key: 'underline', get label() { return t('library:article.underline') }, icon: 'underline' },
@@ -592,8 +630,357 @@ function renderAnnotationSortControl() {
   `
 }
 
+function getPureSandboxComp(artifact) {
+  const payload = artifact?.payload
+  if (!payload || !Array.isArray(payload.components)) return null
+  const rootComp = payload.components.find(c => c && c.id === payload.rootId)
+  return rootComp?.type === 'SandboxVisual' ? rootComp : null
+}
+
+function updateArtifactsTabBadge(root, entry) {
+  if (!root || !entry || selectedDocId !== entry.doc.id) return
+  const countEl = root.querySelector('.notes-tab-btn[data-subtab="artifacts"] .notes-tab-count')
+  if (countEl) countEl.textContent = String(entry.counts.artifacts || 0)
+}
+
+function allowSandboxForArtifact(artifact) {
+  return Boolean(artifact) && !getModeSetting('disableSandboxChatVisuals', activeDocumentMode) && !artifact.local_only
+}
+
+function canExportPngForArtifact(artifact) {
+  return canExportArtifactPng(artifact, {
+    disableSandboxChatVisuals: Boolean(getModeSetting('disableSandboxChatVisuals', activeDocumentMode)),
+  })
+}
+
+function renderArtifactCardShell(artifact) {
+  const sandboxComp = getPureSandboxComp(artifact)
+  const allowSandboxVisual = allowSandboxForArtifact(artifact)
+  const pngAllowed = canExportPngForArtifact(artifact)
+  const hasSandboxScript = Boolean(sandboxComp && allowSandboxVisual && String(sandboxComp?.js || '').trim())
+  const canSandboxExpand = Boolean(sandboxComp && allowSandboxVisual)
+  const isPinned = artifact.pin_order != null
+  const titleText = artifact.title || t('chat:artifacts.untitled')
+  const relTime = formatArtifactRelativeTime(artifact.updated_at || artifact.created_at)
+  const showFooterCaption = Boolean(artifact.caption && (!sandboxComp || !allowSandboxVisual))
+  return `
+    <article class="notes-artifact-card${isPinned ? ' is-pinned' : ''}" data-artifact-id="${escapeHtml(artifact.id)}">
+      <header class="notes-artifact-card-header">
+        <div class="notes-artifact-card-heading">
+          <div class="notes-artifact-card-title-row">
+            <h4 class="notes-artifact-card-title" title="${escapeHtml(titleText)}">${escapeHtml(titleText)}</h4>
+            <span class="notes-artifact-pill">${escapeHtml(artifactKindLabel(artifact.artifact_kind))}</span>
+            <span class="notes-artifact-pill notes-artifact-pill--source">${escapeHtml(artifactSourceLabel(artifact.source_kind))}</span>
+            ${artifact.local_only ? `<span class="notes-artifact-pill notes-artifact-pill--local">${escapeHtml(t('chat:artifacts.localOnly'))}</span>` : ''}
+          </div>
+          ${relTime ? `<span class="notes-artifact-card-time">${escapeHtml(relTime)}</span>` : ''}
+        </div>
+        <div class="notes-artifact-card-actions">
+          <button type="button" class="notes-artifact-btn${isPinned ? ' is-active' : ''}" data-artifact-action="pin" aria-pressed="${isPinned}" title="${escapeHtml(isPinned ? t('chat:chats.menu.unpin') : t('chat:chats.menu.pin'))}">${icon('pin', 13)}<span>${escapeHtml(isPinned ? t('chat:artifacts.pinned') : t('chat:artifacts.pin'))}</span></button>
+          <button type="button" class="notes-artifact-btn notes-artifact-btn--icon" data-artifact-action="rename" aria-label="${escapeHtml(t('chat:chats.menu.rename'))}" title="${escapeHtml(t('chat:chats.menu.rename'))}">${icon('edit3', 13)}</button>
+          ${hasSandboxScript ? `<button type="button" class="notes-artifact-btn" data-artifact-action="reset">${icon('refreshCw', 13)}<span>${escapeHtml(t('chat:a2ui.sandboxReset'))}</span></button>` : ''}
+          <button type="button" class="notes-artifact-btn" data-artifact-action="export-png"${pngAllowed ? '' : ` disabled aria-disabled="true" title="${escapeHtml(pngDisabledHint())}"`}>${icon('image', 13)}<span>${escapeHtml(t('chat:artifacts.exportPng'))}</span></button>
+          <button type="button" class="notes-artifact-btn" data-artifact-action="export-html">${icon('code', 13)}<span>${escapeHtml(t('chat:artifacts.exportHtml'))}</span></button>
+          ${canSandboxExpand ? `<button type="button" class="notes-artifact-btn" data-artifact-action="expand">${icon('expand', 13)}<span>${escapeHtml(t('chat:a2ui.sandboxExpand'))}</span></button>` : ''}
+          <a class="notes-artifact-btn" href="#chats?artifact=${encodeURIComponent(artifact.id)}" title="${escapeHtml(t('dashboard:notesArtifactOpenInChats'))}">${icon('externalLink', 13)}<span>${escapeHtml(t('dashboard:notesArtifactOpenInChats'))}</span></a>
+          <button type="button" class="notes-artifact-btn notes-artifact-btn--icon notes-artifact-btn--danger" data-artifact-action="delete" aria-label="${escapeHtml(t('chat:chats.menu.delete'))}" title="${escapeHtml(t('chat:chats.menu.delete'))}">${icon('trash2', 13)}</button>
+        </div>
+      </header>
+      <div class="notes-artifact-card-body"></div>
+      ${showFooterCaption ? `<footer class="notes-artifact-card-caption">${escapeHtml(artifact.caption)}</footer>` : ''}
+    </article>
+  `
+}
+
+function renderArtifactsTabContent(entry) {
+  const cached = artifactsCache.get(entry.doc.id)
+  if (!cached || cached.status === 'loading') {
+    return `<div class="notes-artifacts-loading">${skeletonLabel(t('common:status.loading'))}<div class="skel-stack" style="gap:12px">${skel('100%', 220)}${skel('100%', 180)}</div></div>`
+  }
+  if (cached.status === 'error') {
+    return `<div class="notes-empty" role="alert">${icon('alertTriangle', 24, 'aria-hidden="true"')}<p>${escapeHtml(t('chat:artifacts.loadError'))}</p><button type="button" class="notes-summary-retry notes-artifacts-retry">${escapeHtml(t('chat:artifacts.retry'))}</button></div>`
+  }
+  const items = cached.items || []
+  if (!items.length) {
+    return `<div class="notes-empty">${icon('sparkles', 24, 'aria-hidden="true"')}<p>${escapeHtml(t('dashboard:notesArtifactsEmpty'))}</p></div>`
+  }
+  return `<div class="notes-artifacts-list">${items.map(renderArtifactCardShell).join('')}</div>`
+}
+
+function mountArtifactCards(root, contentEl, entry) {
+  if (!contentEl || !entry) return
+  const cached = artifactsCache.get(entry.doc.id)
+  if (!cached || cached.status !== 'ready') return
+  const aiPanel = window.__easypaperAiPanel
+  const canAskAgent = Boolean(aiPanel && typeof aiPanel.open === 'function')
+  const itemsById = new Map((cached.items || []).map(item => [item.id, item]))
+
+  contentEl.querySelectorAll('.notes-artifact-card[data-artifact-id]').forEach(cardEl => {
+    const artifact = itemsById.get(cardEl.dataset.artifactId)
+    const bodyEl = cardEl.querySelector('.notes-artifact-card-body')
+    if (!artifact || !bodyEl) return
+    const allowSandboxVisual = allowSandboxForArtifact(artifact)
+    const linkedIds = Array.isArray(artifact.doc_ids) && artifact.doc_ids.length
+      ? artifact.doc_ids
+      : [entry.doc.id]
+    const totalPagesByDoc = entry.doc?.total_pages ? { [entry.doc.id]: entry.doc.total_pages } : {}
+
+    const surfaceEl = artifact.payload
+      ? renderA2uiSurface(artifact.payload, {
+          t,
+          formatMarkdown: (md) => formatMarkdownLatexHtml(md),
+          onRenderMath: (el) => applyKatexToElement(el),
+          allowSandboxVisual,
+          disableAgentActions: !canAskAgent,
+          hideExportToolbar: true,
+          onOpenArtifact: false,
+          resolveDocTitle: (docId) => {
+            const match = allPapers.find(p => p.doc.id === docId)
+            return match ? match.title : null
+          },
+          sandboxBridgeContext: {
+            allowedDocIds: new Set([...linkedIds, entry.doc.id]),
+            totalPagesByDoc,
+            defaultDocId: entry.doc.id,
+          },
+          onLocalAction: (action) => {
+            if (!action || typeof action !== 'object') return
+            if (action.name === 'jump_page' && action.page_num) {
+              openPage(action.doc_id || entry.doc.id, action.page_num)
+              return
+            }
+            if (action.name === 'open_document' && action.doc_id) {
+              const pg = action.page_num ? `&page=${encodeURIComponent(action.page_num)}` : ''
+              location.hash = `viewer?id=${encodeURIComponent(action.doc_id)}${pg}`
+              return
+            }
+            if (action.name === 'compare_docs' && Array.isArray(action.doc_ids) && action.doc_ids.length >= 2) {
+              location.hash = `compare?ids=${action.doc_ids.map(encodeURIComponent).join(',')}`
+              return
+            }
+            if (action.name === 'copy_text' && action.text) {
+              navigator.clipboard?.writeText?.(String(action.text)).catch(() => {})
+              toastFn(t('chat:a2ui.copiedText'), 'info')
+            }
+          },
+          onAgentAction: canAskAgent
+            ? (built) => {
+                if (!built?.promptText) return false
+                aiPanel.open({
+                  target: { kind: 'document', id: entry.doc.id, label: entry.title },
+                  promptOverride: built.promptText,
+                  uiAction: built.uiAction || null,
+                  send: true,
+                })
+                return true
+              }
+            : undefined,
+        })
+      : null
+
+    if (surfaceEl) {
+      bodyEl.appendChild(surfaceEl)
+    } else {
+      bodyEl.innerHTML = `<div class="notes-empty"><p>${escapeHtml(t('chat:artifacts.renderError'))}</p></div>`
+    }
+  })
+}
+
+function rerenderArtifactsTab(root, entry) {
+  const contentEl = root.querySelector('.notes-tab-content')
+  if (!contentEl || !entry || selectedDocId !== entry.doc.id || activeSubtab !== 'artifacts') return
+  cleanupA2uiSurfaces(contentEl)
+  contentEl.innerHTML = renderArtifactsTabContent(entry)
+  mountArtifactCards(root, contentEl, entry)
+  updateArtifactsTabBadge(root, entry)
+}
+
+function ensureArtifactsLoaded(root, docId, { force = false } = {}) {
+  const cached = artifactsCache.get(docId)
+  if (!force && cached?.status === 'ready') return
+  if (!force && cached?.status === 'loading' && cached.loadGen === artifactsLoadGeneration) return
+  const loadGen = ++artifactsLoadGeneration
+  const pageGen = renderGeneration
+  const modeSnapshot = activeDocumentMode
+  artifactsCache.set(docId, { status: 'loading', items: cached?.items || [], loadGen })
+
+  listArtifactsAPI({ doc_id: docId, include_payload: 1 })
+    .then(data => {
+      if (loadGen !== artifactsLoadGeneration || pageGen !== renderGeneration || modeSnapshot !== activeDocumentMode) return
+      const items = sortArtifactsPinnedFirst(
+        (data?.artifacts || []).filter(item => !item.document_mode || item.document_mode === modeSnapshot),
+      )
+      artifactsCache.set(docId, { status: 'ready', items, loadGen })
+      const entry = allPapers.find(e => e.doc.id === docId)
+      if (entry) {
+        entry.counts.artifacts = items.length
+        updateArtifactsTabBadge(root, entry)
+      }
+    })
+    .catch(err => {
+      if (loadGen !== artifactsLoadGeneration || pageGen !== renderGeneration || modeSnapshot !== activeDocumentMode) return
+      console.error('Failed to load paper artifacts:', err)
+      artifactsCache.set(docId, { status: 'error', items: [], loadGen })
+    })
+    .finally(() => {
+      if (loadGen !== artifactsLoadGeneration || pageGen !== renderGeneration || modeSnapshot !== activeDocumentMode) return
+      if (root.classList.contains('active') && selectedDocId === docId && activeSubtab === 'artifacts') {
+        const entry = allPapers.find(e => e.doc.id === docId)
+        if (entry) rerenderArtifactsTab(root, entry)
+      }
+    })
+}
+
+function syncArtifactsView(root, entry) {
+  if (!root || !entry || activeSubtab !== 'artifacts') return
+  const contentEl = root.querySelector('.notes-tab-content')
+  const cached = artifactsCache.get(entry.doc.id)
+  if (cached?.status === 'ready') {
+    mountArtifactCards(root, contentEl, entry)
+  } else {
+    ensureArtifactsLoaded(root, entry.doc.id)
+  }
+}
+
+async function hydrateArtifactCounts(root, isCurrent) {
+  const countsGen = ++artifactCountsGeneration
+  const modeSnapshot = activeDocumentMode
+  try {
+    const data = await listArtifactsAPI({ document_mode: modeSnapshot })
+    if (countsGen !== artifactCountsGeneration || !isCurrent() || modeSnapshot !== activeDocumentMode) return
+    const countByDoc = new Map()
+    for (const artifact of data?.artifacts || []) {
+      const uniqueDocs = new Set(artifact?.doc_ids || [])
+      for (const docId of uniqueDocs) {
+        countByDoc.set(docId, (countByDoc.get(docId) || 0) + 1)
+      }
+    }
+    for (const entry of allPapers) {
+      entry.counts.artifacts = countByDoc.get(entry.doc.id) || 0
+    }
+    const selected = allPapers.find(e => e.doc.id === selectedDocId)
+    if (selected) updateArtifactsTabBadge(root, selected)
+  } catch (err) {
+    if (countsGen !== artifactCountsGeneration || !isCurrent()) return
+    console.error('Notes page: failed to load artifact counts:', err)
+  }
+}
+
+async function actOnNotesArtifact(root, entry, cardEl, artifact, action) {
+  const docId = entry.doc.id
+  const pageGen = renderGeneration
+  const modeSnapshot = activeDocumentMode
+  const isSameContext = () => pageGen === renderGeneration && modeSnapshot === activeDocumentMode
+  const readCachedItems = () => {
+    const cur = artifactsCache.get(docId)
+    return cur?.status === 'ready' ? cur.items : null
+  }
+  try {
+    if (action === 'reset') {
+      cardEl.querySelector('.notes-artifact-card-body .a2ui-surface > .a2ui-sandbox-wrap .a2ui-sandbox-header .a2ui-sandbox-btn:not([aria-expanded])')?.click()
+      return
+    }
+    if (action === 'expand') {
+      cardEl.querySelector('.notes-artifact-card-body .a2ui-surface > .a2ui-sandbox-wrap .a2ui-sandbox-header .a2ui-sandbox-btn[aria-expanded]')?.click()
+      return
+    }
+    if (action === 'export-png' || action === 'export-html') {
+      if (action === 'export-png' && !canExportPngForArtifact(artifact)) {
+        toastFn(pngDisabledHint(), 'info')
+        return
+      }
+      if (!artifact.payload) {
+        toastFn(t('chat:artifacts.exportFailed'), 'error')
+        return
+      }
+      const rootEl = cardEl.querySelector('.notes-artifact-card-body')
+      if (action === 'export-png') {
+        await exportArtifactPng({ surface: artifact.payload, title: artifact.title, rootEl })
+      } else {
+        await exportArtifactHtml({ surface: artifact.payload, title: artifact.title, rootEl })
+      }
+      return
+    }
+    if (action === 'pin') {
+      const nextPinned = artifact.pin_order == null
+      const res = await updateArtifactAPI(artifact.id, { pinned: nextPinned })
+      announceArtifactUpdated(artifact.id)
+      if (!isSameContext()) return
+      const updated = res?.artifact ? { ...artifact, ...res.artifact } : { ...artifact, pin_order: nextPinned ? 0 : null }
+      const cachedItems = readCachedItems()
+      if (cachedItems) {
+        const nextItems = sortArtifactsPinnedFirst(cachedItems.map(item => (item.id === artifact.id ? updated : item)))
+        artifactsCache.set(docId, { ...artifactsCache.get(docId), items: nextItems })
+      }
+      if (root.classList.contains('active') && selectedDocId === docId && activeSubtab === 'artifacts') {
+        rerenderArtifactsTab(root, entry)
+      }
+      return
+    }
+    if (action === 'rename') {
+      const currentTitle = artifact.title || ''
+      const title = await promptDialog({
+        title: t('chat:artifacts.renameTitle'),
+        label: t('chat:artifacts.renameLabel'),
+        value: currentTitle,
+        confirmText: t('chat:chats.renameSave'),
+      })
+      if (!title || title === currentTitle) return
+      const res = await updateArtifactAPI(artifact.id, { title })
+      announceArtifactUpdated(artifact.id)
+      if (!isSameContext()) return
+      const updated = res?.artifact ? { ...artifact, ...res.artifact } : { ...artifact, title }
+      const cachedItems = readCachedItems()
+      if (cachedItems) {
+        const nextItems = cachedItems.map(item => (item.id === artifact.id ? updated : item))
+        artifactsCache.set(docId, { ...artifactsCache.get(docId), items: nextItems })
+      }
+      if (cardEl.isConnected) {
+        const titleEl = cardEl.querySelector('.notes-artifact-card-title')
+        if (titleEl) {
+          titleEl.textContent = updated.title || currentTitle
+          titleEl.title = updated.title || currentTitle
+        }
+      }
+      return
+    }
+    if (action === 'delete') {
+      const titleText = artifact.title || t('chat:artifacts.untitled')
+      const msg = t('chat:artifacts.deleteConfirm', { title: titleText })
+      const ok = await confirmDialog(msg, {
+        title: t('chat:chats.menu.delete'),
+        confirmText: t('chat:chats.menu.delete'),
+        cancelText: t('dashboard:notesDocumentNotesCancel'),
+      })
+      if (!ok) return
+      await deleteArtifactAPI(artifact.id)
+      announceArtifactUpdated(artifact.id)
+      if (!isSameContext()) return
+      artifactCountsGeneration += 1
+      const cachedItems = readCachedItems()
+      if (cachedItems) {
+        const nextItems = cachedItems.filter(item => item.id !== artifact.id)
+        artifactsCache.set(docId, { ...artifactsCache.get(docId), items: nextItems })
+        entry.counts.artifacts = nextItems.length
+      } else {
+        entry.counts.artifacts = Math.max(0, (entry.counts.artifacts || 0) - 1)
+      }
+      if (root.classList.contains('active') && selectedDocId === docId && activeSubtab === 'artifacts') {
+        rerenderArtifactsTab(root, entry)
+      } else {
+        updateArtifactsTabBadge(root, entry)
+      }
+    }
+  } catch (error) {
+    if (isSameContext()) {
+      toastFn(error?.message || t('chat:artifacts.actionFailed'), 'error')
+    }
+  }
+}
+
 function renderTabContent(entry) {
   if (activeSubtab === 'summary') return renderSummaryTabContent(entry.doc.id)
+  if (activeSubtab === 'artifacts') return renderArtifactsTabContent(entry)
   if (activeSubtab === 'document-notes') {
     return renderDocumentNotesHtml({
       notes: entry.externalNotes,
@@ -616,6 +1003,7 @@ function renderTabContent(entry) {
 function subtabBadgeCount(entry, key) {
   if (key === 'all') return totalCount(entry)
   if (key === 'document-notes') return entry.counts.externalNotes || 0
+  if (key === 'artifacts') return entry.counts.artifacts || 0
   return entry.counts[key]
 }
 
@@ -635,6 +1023,7 @@ function updateDetailSubtab(root, prevSubtab) {
     if (countEl) countEl.textContent = String(subtabBadgeCount(entry, btn.dataset.subtab))
   })
 
+  cleanupA2uiSurfaces(contentEl)
   contentEl.innerHTML = renderTabContent(entry)
   contentEl.scrollTop = 0
   applyKatexToElement(contentEl)
@@ -647,6 +1036,7 @@ function updateDetailSubtab(root, prevSubtab) {
   })
   showBriefVisual(root)
   if (activeSubtab === 'summary') ensureSummaryLoaded(root, entry.doc.id)
+  if (activeSubtab === 'artifacts') syncArtifactsView(root, entry)
   emitAiContext()
 }
 
@@ -654,6 +1044,7 @@ function renderDetail(root) {
   const detailEl = root.querySelector('.notes-detail')
   if (!detailEl) return
 
+  cleanupA2uiSurfaces(detailEl)
   const entry = allPapers.find(e => e.doc.id === selectedDocId)
   if (!entry) {
     delete detailEl.dataset.renderedDocId
@@ -707,6 +1098,7 @@ function renderDetail(root) {
 
   showBriefVisual(root)
   if (activeSubtab === 'summary') ensureSummaryLoaded(root, entry.doc.id)
+  if (activeSubtab === 'artifacts') syncArtifactsView(root, entry)
   emitAiContext()
 }
 
@@ -745,6 +1137,32 @@ function attachListeners(root) {
   listenerRoots.add(root)
 
   root.addEventListener('click', (e) => {
+    if (e.target.closest('.notes-artifacts-retry') && selectedDocId) {
+      ensureArtifactsLoaded(root, selectedDocId, { force: true })
+      const entry = allPapers.find(en => en.doc.id === selectedDocId)
+      if (entry) rerenderArtifactsTab(root, entry)
+      return
+    }
+
+    const artifactActionBtn = e.target.closest('[data-artifact-action]')
+    if (artifactActionBtn && !artifactActionBtn.disabled) {
+      const cardEl = artifactActionBtn.closest('.notes-artifact-card[data-artifact-id]')
+      const entry = allPapers.find(en => en.doc.id === selectedDocId)
+      const artifact = artifactsCache.get(selectedDocId)?.items?.find(item => item.id === cardEl?.dataset.artifactId)
+      if (cardEl && entry && artifact) {
+        const action = artifactActionBtn.dataset.artifactAction
+        if (action === 'export-png' || action === 'export-html' || action === 'pin') {
+          artifactActionBtn.disabled = true
+          void actOnNotesArtifact(root, entry, cardEl, artifact, action).finally(() => {
+            if (artifactActionBtn.isConnected) artifactActionBtn.disabled = false
+          })
+        } else {
+          void actOnNotesArtifact(root, entry, cardEl, artifact, action)
+        }
+      }
+      return
+    }
+
     if (e.target.closest('.notes-summary-retry') && selectedDocId) {
       summaryCache.delete(summaryCacheKey(selectedDocId))
       renderDetail(root)
@@ -921,6 +1339,17 @@ function attachListeners(root) {
     void persistDocumentNotes(root, entry, nextNotes)
   })
 
+  root.addEventListener('dblclick', (e) => {
+    const titleEl = e.target.closest('.notes-artifact-card-title')
+    if (!titleEl) return
+    const cardEl = titleEl.closest('.notes-artifact-card[data-artifact-id]')
+    const entry = allPapers.find(en => en.doc.id === selectedDocId)
+    const artifact = artifactsCache.get(selectedDocId)?.items?.find(item => item.id === cardEl?.dataset.artifactId)
+    if (cardEl && entry && artifact) {
+      void actOnNotesArtifact(root, entry, cardEl, artifact, 'rename')
+    }
+  })
+
   root.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return
     if (e.target.closest('input, textarea')) return
@@ -1051,7 +1480,7 @@ async function syncPaperEntries(root, isCurrent) {
       if (!isCurrent()) return
       const { items, counts } = buildPaperEntry(entry.doc)
       if (JSON.stringify(items) === JSON.stringify(entry.items)) continue
-      Object.assign(entry, { items, counts: { ...counts, externalNotes: entry.counts.externalNotes } })
+      Object.assign(entry, { items, counts: { ...counts, externalNotes: entry.counts.externalNotes, artifacts: entry.counts.artifacts } })
       entry.hasAnyNotes = entryHasNotes(entry)
       root.querySelector(`.notes-paper-row[data-doc-id="${CSS.escape(entry.doc.id)}"]`)?.remove()
       renderPaperList(root)
@@ -1066,18 +1495,63 @@ async function syncPaperEntries(root, isCurrent) {
   await Promise.all(Array.from({ length: 4 }, worker))
 }
 
-export async function renderNotesPage(documentMode = 'research', { confirm } = {}) {
+document.addEventListener('easypaper:artifacts-updated', ({ detail }) => {
+  if (detail?.from === 'notesPage') return
+  artifactsCache.clear()
+  const root = document.getElementById('page-notes')
+  if (!root || !root.classList.contains('active')) return
+  const generation = renderGeneration
+  const isCurrent = () => generation === renderGeneration && root.classList.contains('active')
+  void hydrateArtifactCounts(root, isCurrent)
+  if (selectedDocId && activeSubtab === 'artifacts') {
+    const entry = allPapers.find(en => en.doc.id === selectedDocId)
+    ensureArtifactsLoaded(root, selectedDocId, { force: true })
+    if (entry) rerenderArtifactsTab(root, entry)
+  }
+})
+
+export function resetNotesPage() {
+  renderGeneration += 1
+  artifactsLoadGeneration += 1
+  artifactCountsGeneration += 1
+  unmountBriefVisual()
+  unmountBriefVisual = () => {}
+  const root = document.getElementById('page-notes')
+  if (root) {
+    cleanupA2uiSurfaces(root)
+    root.innerHTML = ''
+  }
+  artifactsCache.clear()
+  summaryCache.clear()
+  keptDocNotes.clear()
+  resetDocNoteEditorState()
+  allPapers = []
+  selectedDocId = null
+}
+
+window.addEventListener('lab-account-cleared', resetNotesPage)
+
+export async function renderNotesPage(documentMode = 'research', { confirm, prompt, toast } = {}) {
   const root = document.getElementById('page-notes')
   if (!root) return
   for (const [key, cached] of summaryCache) {
     if (cached.status === 'error') summaryCache.delete(key)
   }
+  const normalizedMode = documentMode === 'general' ? 'general' : 'research'
+  if (normalizedMode !== activeDocumentMode) {
+    artifactsLoadGeneration += 1
+    artifactCountsGeneration += 1
+    artifactsCache.clear()
+  }
   const generation = ++renderGeneration
-  activeDocumentMode = documentMode === 'general' ? 'general' : 'research'
+  activeDocumentMode = normalizedMode
   if (confirm) confirmDialog = confirm
+  if (prompt) promptDialog = prompt
+  if (toast) toastFn = toast
   stashDocNoteEditor()
   const isCurrent = () => generation === renderGeneration && root.classList.contains('active')
 
+  cleanupA2uiSurfaces(root)
   root.innerHTML = shellHtml()
   attachListeners(root)
   installPaneResizer(root.querySelector('.notes-layout > .pane-resizer'), { pane: root.querySelector('.notes-sidebar'), storageKey: 'easypaper_notes_list_width' })
@@ -1120,5 +1594,8 @@ export async function renderNotesPage(documentMode = 'research', { confirm } = {
   restoreDocNoteEditor()
   renderPaperList(root)
   renderDetail(root)
-  await syncPaperEntries(root, isCurrent)
+  await Promise.all([
+    hydrateArtifactCounts(root, isCurrent),
+    syncPaperEntries(root, isCurrent),
+  ])
 }

@@ -124,6 +124,10 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
     onRenderMath,
     onLocalAction,
     onAgentAction,
+    disableAgentActions = false,
+    artifactId = '',
+    onOpenArtifact = null,
+    hideExportToolbar = false,
     resolveDocTitle,
     allowSandboxVisual = true,
     sandboxBridgeContext = {},
@@ -132,7 +136,15 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
   } = options
 
   const t = (key, params) => (typeof rawT === 'function' ? rawT(key, params) : key)
+  const resolveLabel = (val, key, fallback) => {
+    const bare = key.includes(':') ? key.split(':').slice(1).join(':') : key
+    return val && val !== key && val !== bare ? val : fallback
+  }
+  const effectiveOnAgentAction = disableAgentActions ? null : onAgentAction
+  const resolvedArtifactId = String(artifactId || surfacePayload.artifactId || '').trim()
   const store = externalStore || createSurfaceStore(surfacePayload)
+  const rootComp = store.getComponent(store.getRootId())
+  const isPureSandboxRoot = rootComp?.type === 'SandboxVisual'
   const reactiveBindings = []
   const cleanups = []
 
@@ -171,9 +183,9 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
 
     if (scope === 'agent') {
       if (!AGENT_ACTIONS.has(name)) return false
-      if (typeof onAgentAction === 'function') {
+      if (typeof effectiveOnAgentAction === 'function') {
         const built = buildAgentActionPayload({ ...rawAction, scope: 'agent', name }, store)
-        const dispatched = onAgentAction(built)
+        const dispatched = effectiveOnAgentAction(built)
         if (dispatched !== false && triggerButton && (name === 'submit_form' || name === 'submit_quiz')) {
           triggerButton.dataset.submitted = 'true'
           const labelSpan = triggerButton.querySelector(':scope > span')
@@ -1029,7 +1041,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
               }
               actions.appendChild(pgBadge)
             }
-            if (typeof onAgentAction === 'function') {
+            if (typeof effectiveOnAgentAction === 'function') {
               const askBtn = document.createElement('button')
               askBtn.type = 'button'
               askBtn.className = 'a2ui-btn a2ui-btn--ghost a2ui-btn--compact'
@@ -1636,7 +1648,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
             rightActs.className = 'a2ui-formula-term-actions'
             const pgBadge = makePageBadge(term.doc_id, term.page_num)
             if (pgBadge) rightActs.appendChild(pgBadge)
-            if (typeof onAgentAction === 'function') {
+            if (typeof effectiveOnAgentAction === 'function') {
               const askBtn = document.createElement('button')
               askBtn.type = 'button'
               askBtn.className = 'a2ui-formula-ask-btn'
@@ -2015,7 +2027,7 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
           actions.className = 'a2ui-algo-step-actions'
           const pgBadge = makePageBadge(st.doc_id, st.page_num)
           if (pgBadge) actions.appendChild(pgBadge)
-          if (typeof onAgentAction === 'function') {
+          if (typeof effectiveOnAgentAction === 'function') {
             const askBtn = document.createElement('button')
             askBtn.type = 'button'
             askBtn.className = 'a2ui-formula-ask-btn'
@@ -3003,7 +3015,15 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
         } else {
           el.textContent = comp.label
         }
-        el.addEventListener('click', () => dispatchAction(comp.action, el))
+        const actName = String(comp.action?.name || comp.action?.actionName || '').trim()
+        const actScope = String(comp.action?.scope || '').toLowerCase() ||
+          (LOCAL_ACTIONS.has(actName) ? 'local' : (AGENT_ACTIONS.has(actName) ? 'agent' : ''))
+        if (disableAgentActions && actScope === 'agent') {
+          el.disabled = true
+          el.setAttribute('aria-disabled', 'true')
+        } else {
+          el.addEventListener('click', () => dispatchAction(comp.action, el))
+        }
         break
       }
 
@@ -3016,6 +3036,10 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
           el = createSandboxVisualElement(comp, {
             surfaceId: store.getSurfaceId(),
             bridgeContext: sandboxBridgeContext,
+            artifactId: resolvedArtifactId,
+            surfacePayload: isPureSandboxRoot ? surfacePayload : null,
+            onOpenArtifact,
+            showExportControls: isPureSandboxRoot,
             onAction: (act) => dispatchAction(act),
             t,
           })
@@ -3048,6 +3072,54 @@ export function renderA2uiSurface(surfacePayload, options = {}) {
   const renderedRoot = renderNode(store.getRootId(), 0)
   if (!renderedRoot) return null
   rootWrap.appendChild(renderedRoot)
+
+  if (!isPureSandboxRoot && !hideExportToolbar) {
+    const strip = document.createElement('div')
+    strip.className = 'a2ui-export-strip'
+    const exportTitle = String(rootComp?.title || '').trim() || resolveLabel(t('chat:a2ui.sandboxBadge'), 'chat:a2ui.sandboxBadge', 'Interactive Visual')
+    const makeBtn = (label, onClick) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'a2ui-sandbox-export-btn'
+      btn.textContent = label
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return
+        btn.disabled = true
+        try {
+          await onClick()
+        } catch (err) {
+          console.error('Artifact export action failed:', err)
+        } finally {
+          btn.disabled = false
+        }
+      })
+      return btn
+    }
+    strip.append(
+      makeBtn(resolveLabel(t('chat:artifacts.exportPng'), 'chat:artifacts.exportPng', 'PNG'), async () => {
+        const { exportArtifactPng } = await import('./artifactExport.js')
+        await exportArtifactPng({ surface: surfacePayload, title: exportTitle, rootEl: rootWrap })
+      }),
+      makeBtn(resolveLabel(t('chat:artifacts.exportHtml'), 'chat:artifacts.exportHtml', 'HTML'), async () => {
+        const { exportArtifactHtml } = await import('./artifactExport.js')
+        await exportArtifactHtml({ surface: surfacePayload, title: exportTitle, rootEl: rootWrap })
+      }),
+    )
+    if (resolvedArtifactId && onOpenArtifact !== false) {
+      strip.append(
+        makeBtn(resolveLabel(t('chat:artifacts.openInVault'), 'chat:artifacts.openInVault', 'Artifacts'), () => {
+          if (typeof onOpenArtifact === 'function') {
+            return onOpenArtifact(resolvedArtifactId)
+          }
+          if (typeof window !== 'undefined' && window.location) {
+            window.location.hash = `#chats?artifact=${encodeURIComponent(resolvedArtifactId)}`
+          }
+          return undefined
+        }),
+      )
+    }
+    rootWrap.appendChild(strip)
+  }
 
   const unsub = store.subscribe(() => {
     for (const fn of reactiveBindings) {

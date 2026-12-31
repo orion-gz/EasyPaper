@@ -195,6 +195,9 @@ export async function mockBaseRoutes(page, {
     if (url.includes('/brief-visual')) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'unavailable', visual: null }) })
     }
+    if (new URL(url).pathname === '/api/artifacts') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ artifacts: [], papers: {} }) })
+    }
     if (url.includes('/api/library') && !url.includes('/pdf') && !url.includes('/images') && !url.includes('/history')) {
       const idMatch = url.match(/\/api\/library\/([^/?]+)$/)
       if (idMatch) {

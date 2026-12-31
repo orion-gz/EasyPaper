@@ -13301,5 +13301,155 @@
   },
   "common:notifications.detail.partialPages": {
     "description": "Secondary line explaining how many pages failed in a partially failed task. Placeholder {{failed}}."
+  },
+  "chat:artifacts.actionFailed": {
+    "description": "Fallback error toast when an artifact action fails without a detailed message."
+  },
+  "chat:artifacts.chatMissing": {
+    "description": "Toast shown when attempting to jump to a deleted or unavailable source conversation."
+  },
+  "chat:artifacts.deleteConfirm": {
+    "description": "Confirmation message shown before permanently deleting an artifact; {{title}} is the artifact title."
+  },
+  "chat:artifacts.deletedPaper": {
+    "description": "Non-clickable chip label when an artifact references a deleted document."
+  },
+  "chat:artifacts.emptySub": {
+    "description": "Empty-state helper copy explaining automatic archiving of visuals."
+  },
+  "chat:artifacts.emptyTitle": {
+    "description": "Empty-state heading in the AI Chats Artifacts list."
+  },
+  "chat:artifacts.exportFailed": {
+    "description": "Error toast when artifact export cannot complete."
+  },
+  "chat:artifacts.exportHtml": {
+    "description": "Compact button label to export an artifact as a standalone offline HTML file."
+  },
+  "chat:artifacts.exportHtmlMenu": {
+    "description": "Context menu item label to export an artifact as a standalone offline HTML file."
+  },
+  "chat:artifacts.exportPng": {
+    "description": "Compact button label to export an artifact as a 2x PNG image."
+  },
+  "chat:artifacts.exportPngMenu": {
+    "description": "Context menu item label to export an artifact as a PNG image."
+  },
+  "chat:artifacts.filterAll": {
+    "description": "Filter option showing all artifacts in the current workspace mode."
+  },
+  "chat:artifacts.filterBrief": {
+    "description": "Filter option showing artifacts generated from paper briefings."
+  },
+  "chat:artifacts.filterChat": {
+    "description": "Filter option showing artifacts generated from AI chats."
+  },
+  "chat:artifacts.filterLabel": {
+    "description": "Accessible label for the artifact filter dropdown."
+  },
+  "chat:artifacts.filterPaper": {
+    "description": "Filter option grouping artifacts by linked paper (auto-adapted to document in general mode)."
+  },
+  "chat:artifacts.filterPinned": {
+    "description": "Filter option showing only pinned artifacts."
+  },
+  "chat:artifacts.loadError": {
+    "description": "Error message shown when loading the artifacts list or detail fails."
+  },
+  "chat:artifacts.localOnly": {
+    "description": "Badge indicating an artifact linked to a local-only document whose sandbox scripts are restricted."
+  },
+  "chat:artifacts.modeSwitchLabel": {
+    "description": "Accessible label for the segmented switcher between Chats and Artifacts in the AI Chats page."
+  },
+  "chat:artifacts.notFound": {
+    "description": "Message shown when opening a missing or deleted artifact."
+  },
+  "chat:artifacts.openInVault": {
+    "description": "Compact button on inline Chat/Brief visuals that opens the archived artifact in AI Chats → Artifacts."
+  },
+  "chat:artifacts.openPaper": {
+    "description": "Context menu item label opening the primary linked document in the viewer."
+  },
+  "chat:artifacts.openSourceChat": {
+    "description": "Stage toolbar button label jumping back to the conversation that produced the artifact."
+  },
+  "chat:artifacts.openSourceChatMenu": {
+    "description": "Context menu item label jumping back to the conversation that produced the artifact."
+  },
+  "chat:artifacts.paperCount_one": {
+    "description": "Singular artifact count shown under a paper group in AI Chats Artifacts mode."
+  },
+  "chat:artifacts.paperCount_other": {
+    "description": "Plural artifact count shown under a paper group in AI Chats Artifacts mode."
+  },
+  "chat:artifacts.pin": {
+    "description": "Button label to pin an artifact."
+  },
+  "chat:artifacts.pinned": {
+    "description": "Button label shown when an artifact is currently pinned."
+  },
+  "chat:artifacts.pngDisabledSandbox": {
+    "description": "Tooltip and toast explaining why PNG export is disabled for restricted sandbox visuals."
+  },
+  "chat:artifacts.renameLabel": {
+    "description": "Input label inside the artifact rename dialog."
+  },
+  "chat:artifacts.renameTitle": {
+    "description": "Dialog title when renaming an artifact."
+  },
+  "chat:artifacts.renderError": {
+    "description": "Error message shown inside an artifact card or stage if rendering fails."
+  },
+  "chat:artifacts.retry": {
+    "description": "Retry button label after an artifact load failure."
+  },
+  "chat:artifacts.searchPlaceholder": {
+    "description": "Placeholder and accessible label for the artifact search input."
+  },
+  "chat:artifacts.selectHint": {
+    "description": "Empty stage helper hint describing export options."
+  },
+  "chat:artifacts.selectPrompt": {
+    "description": "Empty stage heading when no artifact is selected."
+  },
+  "chat:artifacts.sourceBrief": {
+    "description": "Source badge label for an artifact created from a paper briefing."
+  },
+  "chat:artifacts.sourceChat": {
+    "description": "Source badge label for an artifact created in a document chat."
+  },
+  "chat:artifacts.sourceCompare": {
+    "description": "Source badge label for an artifact created in a comparison chat."
+  },
+  "chat:artifacts.sourceGraph": {
+    "description": "Source badge label for an artifact created in a Research Graph chat."
+  },
+  "chat:artifacts.sourceManual": {
+    "description": "Source badge label for a manually saved artifact."
+  },
+  "chat:artifacts.sourcePaper2Code": {
+    "description": "Source badge label for an artifact created in Paper2Code."
+  },
+  "chat:artifacts.sourceWhiteboard": {
+    "description": "Source badge label for an artifact created in a Whiteboard chat."
+  },
+  "chat:artifacts.tabArtifacts": {
+    "description": "Segmented tab label for the archived interactive visuals vault in the AI Chats workspace."
+  },
+  "chat:artifacts.tabChats": {
+    "description": "Segmented tab label for the conversations view in the AI Chats workspace."
+  },
+  "chat:artifacts.untitled": {
+    "description": "Fallback title when an artifact has no title."
+  },
+  "dashboard:notesArtifactOpenInChats": {
+    "description": "Action link on a Notes artifact card that opens the artifact in AI Chats → Artifacts."
+  },
+  "dashboard:notesArtifactsEmpty": {
+    "description": "Empty state shown inside the Notes Artifacts subtab when a document has no archived visuals."
+  },
+  "dashboard:notesArtifactsTab": {
+    "description": "Subtab label for per-paper archived interactive visuals on the Notes page."
   }
 }

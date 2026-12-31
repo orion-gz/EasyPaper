@@ -162,6 +162,7 @@ let aiPanelAdapters = null
 const confirmConversationDelete = (message, options) => showCustomConfirm(message, { title: t('chat:panel.deleteTitle'), confirmText: t('chat:panel.delete'), cancelText: t('chat:panel.cancel'), ...options })
 // `#chat?id=<doc>`: the AI Chats page opens that paper's latest conversation on its next render.
 let pendingChatDoc = null
+let pendingChatArtifact = null
 // The host owns shell policy; storage events also cover settings in reader frames.
 function workspaceLayoutDesc(value) {
   if (value === 'classic') return { key: 'settings:customTheme.layoutClassicDesc', text: t('settings:customTheme.layoutClassicDesc') }
@@ -2399,6 +2400,7 @@ function showLogin() {
   tabWorkspace?.hide()
   aiPanel?.reset()
   aiChatsPageModule?.resetAiChatsPage()
+  notesPageModule?.resetNotesPage()
   invalidateLibraryGetCache() // the next account must not see this one's papers
   state.username = null
   notifyWorkspace('auth-expired')
@@ -5004,6 +5006,7 @@ async function checkAuthentication() {
         focusChanged: tab => aiPanel?.focusTab(tab),
         panelShortcut: event => aiPanel?.handleShortcut(event) || false,
         openChat: id => { pendingChatDoc = id || null },
+        openArtifact: id => { pendingChatArtifact = id || null },
         openCompare: ids => openCompareChat(ids),
       })
       if (!$('minimal-shell-actions')) {
@@ -8831,12 +8834,25 @@ async function renderWorkspacePage(pageId, { pushState = true, preserve = false,
     aiChatsPageModule = await import('./pages/aiChatsPage.js')
     if (!isCurrent()) return
     const preselectDoc = pendingChatDoc
+    const preselectArtifact = pendingChatArtifact
     pendingChatDoc = null
-    await aiChatsPageModule.renderAiChatsPage(workspaceModeController.getMode(), { adapters: aiPanelAdapters, toast: showToast, confirm: confirmConversationDelete, prompt: showCustomTextDialog, preselectDoc })
+    pendingChatArtifact = null
+    await aiChatsPageModule.renderAiChatsPage(workspaceModeController.getMode(), {
+      adapters: aiPanelAdapters,
+      toast: showToast,
+      confirm: confirmConversationDelete,
+      prompt: showCustomTextDialog,
+      preselectDoc,
+      preselectArtifact,
+    })
   } else if (pageId === 'notes') {
     notesPageModule = await import('./pages/notesPage.js')
     if (!isCurrent()) return
-    await notesPageModule.renderNotesPage(workspaceModeController.getMode(), { confirm: showCustomConfirm })
+    await notesPageModule.renderNotesPage(workspaceModeController.getMode(), {
+      confirm: showCustomConfirm,
+      prompt: showCustomTextDialog,
+      toast: showToast,
+    })
   } else if (pageId === 'graph') {
     await renderLibraryGraphTab()
   } else if (pageId === 'whiteboard') {
@@ -22058,6 +22074,7 @@ async function handleRouting() {
       let subviewParam = null
       let paper2codeDocParam = null
       let whiteboardSeedParam = null
+      let artifactParam = null
       if (queryIdx !== -1) {
         const queryStr = rawPage.slice(queryIdx + 1)
         rawPage = rawPage.slice(0, queryIdx)
@@ -22065,6 +22082,7 @@ async function handleRouting() {
         subviewParam = params.get('subview') || params.get('view')
         if (rawPage === 'paper2code') paper2codeDocParam = params.get('doc')
         if (rawPage === 'whiteboard') whiteboardSeedParam = params.get('seed')
+        if (rawPage === 'chats') artifactParam = params.get('artifact')
       }
       if (rawPage === 'heatmap') {
         rawPage = 'graph'
@@ -22079,6 +22097,13 @@ async function handleRouting() {
       if (whiteboardSeedParam) {
         sessionStorage.setItem('easypaper_whiteboard_seed', whiteboardSeedParam)
       }
+      if (rawPage === 'chats' && artifactParam) {
+        if (!viewerScreen.classList.contains('active') && libraryScreen.classList.contains('active') && state.currentWorkspacePage === 'chats' && aiChatsPageModule?.openArtifactInChats) {
+          const opened = await aiChatsPageModule.openArtifactInChats(artifactParam)
+          if (opened) return
+        }
+        pendingChatArtifact = artifactParam
+      }
       const pageId = rawPage
       if (pageId === 'library' && history.state?.screen === 'library' && history.state?.page === 'library') {
         activeLibraryFolderId = history.state.libraryFolderId || null
@@ -22090,7 +22115,7 @@ async function handleRouting() {
       console.log("[Router] Routing to workspace page:", pageId, "Viewer active:", viewerScreen.classList.contains('active'), "Library active:", libraryScreen.classList.contains('active'))
       if (viewerScreen.classList.contains('active') || !libraryScreen.classList.contains('active')) {
         await showLibraryScreen(false, WORKSPACE_PAGES.includes(pageId) ? pageId : 'dashboard')
-      } else if (WORKSPACE_PAGES.includes(pageId) && (state.currentWorkspacePage !== pageId || subviewParam || paper2codeDocParam || whiteboardSeedParam)) {
+      } else if (WORKSPACE_PAGES.includes(pageId) && (state.currentWorkspacePage !== pageId || subviewParam || paper2codeDocParam || whiteboardSeedParam || artifactParam)) {
         await showWorkspacePage(pageId, { pushState: false })
       }
     }

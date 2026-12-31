@@ -1018,6 +1018,49 @@ export const updatePaperChatsAPI = (docId, changes) => sendChatList(`/papers/${e
 export const deletePaperChatsAPI = docId => sendChatList(`/papers/${encodeURIComponent(docId)}`, 'DELETE')
 export const setChatPinOrderAPI = ({ conversations = [], papers = [] }) => sendChatList('/pin-order', 'PUT', { conversations, papers })
 
+async function sendArtifactRequest(path, method, body) {
+  const res = await fetch(`${API_BASE}/artifacts${path}`, {
+    method,
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+/** Artifacts vault list: { artifacts, papers }. */
+export async function listArtifactsAPI(params = {}) {
+  const search = new URLSearchParams()
+  if (params.document_mode) search.set('document_mode', params.document_mode)
+  if (params.doc_id) search.set('doc_id', params.doc_id)
+  if (params.source_kind) search.set('source_kind', params.source_kind)
+  if (params.artifact_kind) search.set('artifact_kind', params.artifact_kind)
+  if (params.pinned === true || params.pinned === 1 || params.pinned === '1') search.set('pinned', '1')
+  const q = typeof params.q === 'string' ? params.q.trim() : ''
+  if (q) search.set('q', q)
+  if (params.include_payload === true || params.include_payload === 1 || params.include_payload === '1') {
+    search.set('include_payload', '1')
+  } else if (params.include_payload === false || params.include_payload === 0 || params.include_payload === '0') {
+    search.set('include_payload', '0')
+  }
+  const query = search.toString()
+  const res = await fetch(`${API_BASE}/artifacts${query ? `?${query}` : ''}`, { cache: 'no-store' })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+export async function getArtifactAPI(id) {
+  const res = await fetch(`${API_BASE}/artifacts/${encodeURIComponent(id)}`, { cache: 'no-store' })
+  if (!res.ok) throw await apiError(res)
+  return res.json()
+}
+
+export const createArtifactAPI = body => sendArtifactRequest('', 'POST', body)
+/** changes: { title?, caption?, pinned? } */
+export const updateArtifactAPI = (id, changes) => sendArtifactRequest(`/${encodeURIComponent(id)}`, 'PATCH', changes)
+export const setArtifactPinOrderAPI = artifactIds => sendArtifactRequest('/pin-order', 'PUT', { artifact_ids: artifactIds })
+export const deleteArtifactAPI = id => sendArtifactRequest(`/${encodeURIComponent(id)}`, 'DELETE')
+
 /** 여러 논문 비교 대화 스트림. body: {doc_ids, messages, conversation_id?, new_conversation?} */
 export function streamCompareChatAPI(body, handlers) {
   return streamChat('/chat/compare/stream', body, handlers)

@@ -654,6 +654,9 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
       formatMarkdown: (md) => formatChatHtml(md, { totalPages }),
       onRenderMath: (el) => applyKatexToElement(el),
       allowSandboxVisual: enableSandboxVisual,
+      onOpenArtifact: (id) => {
+        if (id) location.hash = `#chats?artifact=${encodeURIComponent(id)}`
+      },
       sandboxBridgeContext: buildSandboxBridgeContext({
         target,
         adapter,
@@ -1103,6 +1106,11 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
           pending.ui = payload
           finalizeReasoning(pending)
           updatePending(record, target)
+          if (payload.artifactId) {
+            document.dispatchEvent(new CustomEvent('easypaper:artifacts-updated', {
+              detail: { artifactId: payload.artifactId, conversationId },
+            }))
+          }
         } else if (name === 'chapter_summary' && payload?.status === 'queued') toast(t('chat:chapterSummaryPreparing'), 'info')
       },
     })
@@ -1154,25 +1162,25 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     }
     let content = messageText
     let image = null
-    if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, messageText, context)
-    else if (quote?.image) {
-      const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-      adapter.saveQuoteImage?.(target, quoteId, quote.image)
-      content = buildQuotedImagePayload({ page: quote.page, quoteId, question: messageText })
-      image = quote.image.replace(/^data:image\/\w+;base64,/, '')
-      if (Number.isInteger(quote.page) && quote.page > 0) context.page = quote.page
-    } else if (quote?.text) {
-      const { sourcePage, charStart, charEnd } = quote
-      content = buildQuotedTextPayload({ quote: quote.text, question: messageText, pageNum: sourcePage, charStart, charEnd })
-      if (Number.isInteger(sourcePage) && sourcePage > 0) {
-        context.selectedText = quote.text
-        context.page = sourcePage
-      }
-    }
-    state.clearQuote()
-    input.value = ''
-    autosize()
     if (promptOverride == null) {
+      if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, messageText, context)
+      else if (quote?.image) {
+        const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+        adapter.saveQuoteImage?.(target, quoteId, quote.image)
+        content = buildQuotedImagePayload({ page: quote.page, quoteId, question: messageText })
+        image = quote.image.replace(/^data:image\/\w+;base64,/, '')
+        if (Number.isInteger(quote.page) && quote.page > 0) context.page = quote.page
+      } else if (quote?.text) {
+        const { sourcePage, charStart, charEnd } = quote
+        content = buildQuotedTextPayload({ quote: quote.text, question: messageText, pageNum: sourcePage, charStart, charEnd })
+        if (Number.isInteger(sourcePage) && sourcePage > 0) {
+          context.selectedText = quote.text
+          context.page = sourcePage
+        }
+      }
+      state.clearQuote()
+      input.value = ''
+      autosize()
       activeSkills.clear()
       renderChips()
     }
@@ -1431,21 +1439,24 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
         else state.clearExcluded()
         if (opts.quote === null) state.clearQuote()
       }
+      const promptOverride = opts.promptOverride ?? null
       focusMessageId = opts.messageId ?? null
       setOpen(true)
-      if (opts.question != null) { input.value = opts.question; autosize() }
+      if (promptOverride == null && opts.question != null) { input.value = opts.question; autosize() }
       if (!opts.messageId) input.focus({ preventScroll: true })
-      if (opts.send) await send()
+      if (opts.send) await send({ promptOverride, uiAction: opts.uiAction || null })
     },
     /** Start an empty conversation on `target` (default: the shown one) and clear the draft. */
-    newConversation(target) {
+    newConversation(target, { preserveDraft = false } = {}) {
       if (target && keyOf(target) !== keyOf(state.get().target)) state.focus(target)
       activeSkills.clear()
       state.startNew()
       checked.add(state.current())
       state.clearQuote()
-      input.value = ''
-      autosize()
+      if (!preserveDraft) {
+        input.value = ''
+        autosize()
+      }
       setOpen(true)
       input.focus({ preventScroll: true })
     },

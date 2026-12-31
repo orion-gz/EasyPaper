@@ -608,6 +608,45 @@ def init_db():
             PRIMARY KEY (username, doc_id)
         )
         """)
+        # 생성된 인터랙티브 아티팩트(SandboxVisual / A2UI) 독립 보관함.
+        # 대화 삭제나 Brief 다시 그리기로 원본이 바뀌어도 여기 행은 남는다.
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS artifacts (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            title TEXT NOT NULL,
+            caption TEXT NOT NULL DEFAULT '',
+            artifact_kind TEXT NOT NULL,
+            source_kind TEXT NOT NULL,
+            source_conversation_id TEXT,
+            source_message_id INTEGER,
+            document_mode TEXT NOT NULL DEFAULT 'research',
+            payload_json TEXT NOT NULL,
+            payload_hash TEXT NOT NULL DEFAULT '',
+            pin_order INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_artifacts_user_mode_created "
+            "ON artifacts(username, document_mode, created_at DESC)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_artifacts_source_msg "
+            "ON artifacts(username, source_message_id)"
+        )
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS artifact_docs (
+            artifact_id TEXT NOT NULL,
+            doc_id TEXT NOT NULL,
+            PRIMARY KEY (artifact_id, doc_id)
+        )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_artifact_docs_doc "
+            "ON artifact_docs(doc_id, artifact_id)"
+        )
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_concepts_doc ON paper_concepts(doc_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_concepts_concept ON paper_concepts(concept_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_edges_a ON paper_edges(doc_id_a)")
@@ -1025,6 +1064,9 @@ def init_db():
 
         conn.commit()
 
+        from services.artifacts import backfill_existing_artifacts
+        backfill_existing_artifacts(conn)
+
         # reading_time 테이블 동적 스키마 마이그레이션: doc_title 컬럼 추가
         # 논문이 영구 삭제된 후에도 제목을 보존하기 위해 하트비트 시 스냅샷 저장.
         try:
@@ -1399,6 +1441,7 @@ def db_delete_document(doc_id: str) -> bool:
             "DELETE FROM conversations WHERE kind IN ('document', 'paper2code') AND target = ?", (doc_id,)
         )
         cursor.execute("DELETE FROM chat_paper_groups WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM artifact_docs WHERE doc_id = ?", (doc_id,))
         cursor.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
         cursor.execute("DELETE FROM document_folders WHERE doc_id = ?", (doc_id,))
         conn.commit()

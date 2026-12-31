@@ -2721,6 +2721,17 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .aic-row.active {
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
 }
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-mode-switch {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-mode-tab,
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-stage-btn,
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-artifact-search {
+  border-radius: 999px;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .aic-artifact-stage-header {
+  background: var(--bg-surface);
+}
 
 /* 4A-5. Dock Notes: Detached Dual Floating Studio Islands + Pill Tabs */
 body[data-ui-layout="dock"]:not(.minimal-ui) .notes-sidebar,
@@ -2776,6 +2787,14 @@ body[data-ui-layout="dock"]:not(.minimal-ui) .notes-tabs.ui-sliding-host > .note
 body[data-ui-layout="dock"]:not(.minimal-ui) .notes-tab-btn.active .notes-tab-count {
   color: inherit;
   opacity: 0.78;
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-artifact-card {
+  border-radius: 18px;
+  border-color: var(--border);
+  box-shadow: var(--shadow-minimal);
+}
+body[data-ui-layout="dock"]:not(.minimal-ui) .notes-artifact-btn {
+  border-radius: 999px;
 }
 
 /* 4A-6. Dock Graph: Centered Floating Pill Switcher + Elevated 24px Canvas Island + Pill HUDs */
@@ -3582,11 +3601,30 @@ body[data-ui-layout="arc"]:not(.minimal-ui) .notes-paper-row.selected {
   border: 1px solid var(--border-strong);
   border-radius: 7px;
 }
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-mode-switch,
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-mode-tab,
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-stage-btn,
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-artifact-search {
+  border-radius: 7px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .aic-artifact-stage-header {
+  background: var(--arc-panel-tint);
+}
 body[data-ui-layout="arc"]:not(.minimal-ui) .notes-open-viewer-btn {
   border-radius: 6px;
   background: var(--bg-elevated);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-artifact-card {
+  border-radius: 10px;
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-artifact-card-header,
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-artifact-card-caption {
+  background: var(--arc-panel-tint);
+}
+body[data-ui-layout="arc"]:not(.minimal-ui) .notes-artifact-btn {
+  border-radius: 7px;
 }
 
 /* 4B-6. Arc Research Graph: Edge-to-Edge Spatial Workbench + Integrated Header Strip + Soft-Square HUDs */
@@ -4085,7 +4123,30 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .notes-paper-row.selected {
   border-radius: 4px;
   box-shadow: none;
 }
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-mode-switch,
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-mode-tab,
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-stage-btn,
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-artifact-search {
+  border-radius: 4px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-artifact-stage,
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-artifact-stage-header,
+body[data-ui-layout="classic"]:not(.minimal-ui) .aic-artifact-stage-caption {
+  background: transparent;
+}
 body[data-ui-layout="classic"]:not(.minimal-ui) .notes-paper-row {
+  border-radius: 4px;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-artifact-card {
+  border-radius: 4px;
+  border-color: var(--border);
+  box-shadow: none;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-artifact-card-header,
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-artifact-card-caption {
+  background: transparent;
+}
+body[data-ui-layout="classic"]:not(.minimal-ui) .notes-artifact-btn {
   border-radius: 4px;
 }
 

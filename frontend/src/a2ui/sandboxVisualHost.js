@@ -157,7 +157,7 @@ export function extractKatexFontFaceSource(cssText) {
   return null
 }
 
-async function loadOfflineKatexCss() {
+export async function loadOfflineKatexCss() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return ''
   if (cachedOfflineKatexCssPromise) return cachedOfflineKatexCssPromise
   cachedOfflineKatexCssPromise = (async () => {
@@ -225,6 +225,15 @@ export function clampSandboxHeight(rawHeight, maxHeight = 640) {
   const num = Number(rawHeight)
   if (!Number.isFinite(num)) return 280
   return Math.max(140, Math.min(maxHeight, Math.round(num)))
+}
+
+function escapeHtml(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
 
 function escapeStyleClose(css) {
@@ -442,19 +451,34 @@ export function readEasyPaperThemeTokens() {
   }
 }
 
-export function buildSandboxSrcdoc({ html = '', css = '', js = '', extraCss = '', themeTokens = {}, channelToken = '', expanded = false }) {
+export function buildSandboxSrcdoc({
+  html = '',
+  css = '',
+  js = '',
+  extraCss = '',
+  themeTokens = {},
+  channelToken = '',
+  expanded = false,
+  standalone = false,
+  title = '',
+}) {
   const varsCss = serializeThemeVars(themeTokens)
   const safeExtraCss = escapeStyleClose(extraCss)
   const safeCss = escapeStyleClose(css)
   const safeJs = escapeScriptClose(js)
   const tokenJson = JSON.stringify(String(channelToken || ''))
   const isExpanded = Boolean(expanded)
+  const isStandalone = Boolean(standalone)
+  const safeTitle = String(title || '').trim()
+  const titleTag = isStandalone || safeTitle
+    ? `\n<title>${escapeHtml(safeTitle || 'Interactive Visual')}</title>`
+    : ''
 
   return `<!doctype html>
-<html${isExpanded ? ' data-ep-expanded="true"' : ''}>
+<html${isExpanded ? ' data-ep-expanded="true"' : ''}${isStandalone ? ' data-ep-standalone="true"' : ''}>
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />${titleTag}
 <meta http-equiv="Content-Security-Policy" content="${SANDBOX_INNER_CSP}" />
 <style>
 :root {
@@ -498,6 +522,17 @@ body {
 }
 html[data-ep-expanded="true"] #__ep_root__ {
   padding: 18px 22px;
+}
+html[data-ep-standalone="true"] body {
+  background: var(--ep-bg, #15171a);
+  min-height: 100vh;
+}
+html[data-ep-standalone="true"] #__ep_root__ {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px;
+  background: var(--ep-surface, transparent);
+  min-height: 100vh;
 }
 h1, h2, h3, h4, p { margin: 0; }
 h1, h2, h3 {
@@ -1037,11 +1072,192 @@ ${safeCss}
 <script>
 (function () {
   var TOKEN = ${tokenJson};
+  var IS_STANDALONE = ${isStandalone ? 'true' : 'false'};
   var lastReported = 0;
   function post(payload) {
+    if (IS_STANDALONE || !window.parent || window.parent === window) return;
     try {
       window.parent.postMessage(Object.assign({ token: TOKEN }, payload), '*');
     } catch (_) {}
+  }
+  function wrapCdata(cssText) {
+    return '<![CDATA[' + String(cssText || '').replace(/\\]\\]>/g, ']]]]><![CDATA[>') + ']]>';
+  }
+  function resolveCaptureBg() {
+    var bodyBg = '';
+    var htmlBg = '';
+    try { bodyBg = getComputedStyle(document.body).backgroundColor || ''; } catch (_) {}
+    try { htmlBg = getComputedStyle(document.documentElement).backgroundColor || ''; } catch (_) {}
+    function isOpaque(c) {
+      return c && c !== 'transparent'
+        && !/^rgba\\([^,]+,[^,]+,[^,]+,\\s*0(?:\\.0+)?%?\\s*\\)$/i.test(c)
+        && !/\\/\\s*0(?:\\.0+)?%?\\s*\\)$/i.test(c);
+    }
+    if (isOpaque(bodyBg)) return bodyBg;
+    if (isOpaque(htmlBg)) return htmlBg;
+    var scheme = 'dark';
+    try { scheme = getComputedStyle(document.documentElement).getPropertyValue('--ep-color-scheme').trim() || 'dark'; } catch (_) {}
+    var fallback = scheme === 'light' ? '#ffffff' : '#15171a';
+    try {
+      return getComputedStyle(document.documentElement).getPropertyValue('--ep-surface').trim()
+        || getComputedStyle(document.documentElement).getPropertyValue('--ep-bg').trim()
+        || fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+  function capturePng(requestId, rawScale) {
+    function run() {
+      try {
+        var root = document.getElementById('__ep_root__');
+        if (!root) throw new Error('Missing sandbox root');
+        var rect = root.getBoundingClientRect();
+        var w = Math.max(1, Math.ceil(Math.max(rect.width || 0, root.scrollWidth || 0)));
+        var h = Math.max(1, Math.ceil(Math.max(rect.height || 0, root.scrollHeight || 0)));
+        var reqScale = rawScale === '' || rawScale == null ? NaN : Number(rawScale);
+        var scale = isFinite(reqScale) ? Math.max(1, Math.min(3, reqScale)) : 2;
+        var maxEdge = 8192;
+        if (w * scale > maxEdge) scale = Math.max(1, maxEdge / w);
+        if (h * scale > maxEdge) scale = Math.min(scale, Math.max(1, maxEdge / h));
+
+        var clone = root.cloneNode(true);
+        try {
+          var rootPad = getComputedStyle(root).padding;
+          if (rootPad) clone.style.padding = rootPad;
+        } catch (_) {}
+        var liveCanvases = root.querySelectorAll('canvas');
+        var cloneCanvases = clone.querySelectorAll('canvas');
+        for (var cIdx = 0; cIdx < liveCanvases.length && cIdx < cloneCanvases.length; cIdx++) {
+          var liveC = liveCanvases[cIdx];
+          var cloneC = cloneCanvases[cIdx];
+          try {
+            if (liveC.width > 0 && liveC.height > 0) {
+              var cRect = liveC.getBoundingClientRect();
+              var imgEl = document.createElement('img');
+              imgEl.setAttribute('src', liveC.toDataURL('image/png'));
+              imgEl.style.display = 'block';
+              imgEl.style.width = (cRect.width ? cRect.width + 'px' : (cloneC.style.width || '100%'));
+              imgEl.style.height = (cRect.height ? cRect.height + 'px' : (cloneC.style.height || 'auto'));
+              if (cloneC.parentNode) cloneC.parentNode.replaceChild(imgEl, cloneC);
+            }
+          } catch (_) {}
+        }
+
+        var liveInputs = root.querySelectorAll('input');
+        var cloneInputs = clone.querySelectorAll('input');
+        for (var iIdx = 0; iIdx < liveInputs.length && iIdx < cloneInputs.length; iIdx++) {
+          var lIn = liveInputs[iIdx];
+          var cIn = cloneInputs[iIdx];
+          cIn.setAttribute('value', lIn.value || '');
+          if (lIn.type === 'checkbox' || lIn.type === 'radio') {
+            if (lIn.checked) cIn.setAttribute('checked', 'checked');
+            else cIn.removeAttribute('checked');
+          }
+          if (lIn.type === 'range') {
+            var pct = lIn.style.getPropertyValue('--range-pct');
+            if (pct) cIn.style.setProperty('--range-pct', pct);
+          }
+        }
+
+        var liveSelects = root.querySelectorAll('select');
+        var cloneSelects = clone.querySelectorAll('select');
+        for (var sIdx = 0; sIdx < liveSelects.length && sIdx < cloneSelects.length; sIdx++) {
+          var lOpts = liveSelects[sIdx].options;
+          var cOpts = cloneSelects[sIdx].options;
+          for (var oIdx = 0; oIdx < lOpts.length && oIdx < cOpts.length; oIdx++) {
+            if (lOpts[oIdx].selected) cOpts[oIdx].setAttribute('selected', 'selected');
+            else cOpts[oIdx].removeAttribute('selected');
+          }
+        }
+
+        var liveAreas = root.querySelectorAll('textarea');
+        var cloneAreas = clone.querySelectorAll('textarea');
+        for (var tIdx = 0; tIdx < liveAreas.length && tIdx < cloneAreas.length; tIdx++) {
+          cloneAreas[tIdx].textContent = liveAreas[tIdx].value || '';
+        }
+
+        var bg = resolveCaptureBg();
+        var bodyStyle = getComputedStyle(document.body);
+        var wrapper = document.createElement('div');
+        wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+        wrapper.style.boxSizing = 'border-box';
+        wrapper.style.width = w + 'px';
+        wrapper.style.height = h + 'px';
+        wrapper.style.margin = '0';
+        wrapper.style.padding = '0';
+        wrapper.style.background = bg;
+        wrapper.style.color = bodyStyle.color || 'inherit';
+        wrapper.style.fontFamily = bodyStyle.fontFamily || 'system-ui, sans-serif';
+        wrapper.style.fontSize = bodyStyle.fontSize || '13px';
+        wrapper.style.lineHeight = bodyStyle.lineHeight || '1.58';
+        wrapper.style.fontVariantNumeric = 'tabular-nums';
+        if (document.documentElement.getAttribute('data-ep-expanded') === 'true') {
+          wrapper.setAttribute('data-ep-expanded', 'true');
+        }
+        wrapper.appendChild(clone);
+
+        var cssParts = [];
+        var styles = document.querySelectorAll('style');
+        for (var stIdx = 0; stIdx < styles.length; stIdx++) {
+          cssParts.push(styles[stIdx].textContent || '');
+        }
+        var inlineRootVars = [];
+        var docStyle = document.documentElement.style;
+        for (var vIdx = 0; vIdx < docStyle.length; vIdx++) {
+          var prop = docStyle[vIdx];
+          if (/^--ep-[a-z0-9-]+$/i.test(prop)) {
+            inlineRootVars.push(prop + ':' + docStyle.getPropertyValue(prop) + ';');
+          }
+        }
+        if (inlineRootVars.length) {
+          cssParts.push(':root{' + inlineRootVars.join('') + '}');
+        }
+
+        var serialized = new XMLSerializer().serializeToString(wrapper);
+        var svgMarkup =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">' +
+          '<style type="text/css">' + wrapCdata(cssParts.join('\\n')) + '</style>' +
+          '<foreignObject x="0" y="0" width="' + w + '" height="' + h + '">' +
+          serialized +
+          '</foreignObject>' +
+          '</svg>';
+        var svgUri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup);
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var outCanvas = document.createElement('canvas');
+            outCanvas.width = Math.max(1, Math.round(w * scale));
+            outCanvas.height = Math.max(1, Math.round(h * scale));
+            var ctx = outCanvas.getContext('2d');
+            if (!ctx) throw new Error('Canvas 2D unavailable');
+            ctx.scale(scale, scale);
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            post({
+              type: 'ep:png',
+              requestId: requestId,
+              dataUrl: outCanvas.toDataURL('image/png'),
+              width: w,
+              height: h
+            });
+          } catch (err) {
+            post({ type: 'ep:png', requestId: requestId, error: String((err && err.message) || err) });
+          }
+        };
+        img.onerror = function () {
+          post({ type: 'ep:png', requestId: requestId, error: 'Failed to rasterize SVG snapshot' });
+        };
+        img.src = svgUri;
+      } catch (err) {
+        post({ type: 'ep:png', requestId: requestId, error: String((err && err.message) || err) });
+      }
+    }
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+      document.fonts.ready.then(run, run);
+    } else {
+      run();
+    }
   }
   function reportHeight() {
     var root = document.getElementById('__ep_root__');
@@ -1055,6 +1271,7 @@ ${safeCss}
     }
   }
   function jumpPage(pageNum, docId, quote) {
+    if (IS_STANDALONE) return;
     var n = Number(pageNum);
     if (!Number.isInteger(n) || n < 1) return;
     var act = { scope: 'local', name: 'jump_page', page_num: n };
@@ -1239,7 +1456,7 @@ ${safeCss}
     expanded: ${isExpanded ? 'true' : 'false'},
     resize: function () { lastReported = 0; reportHeight(); },
     emitAction: function (action) {
-      if (!action || typeof action !== 'object') return;
+      if (IS_STANDALONE || !action || typeof action !== 'object') return;
       post({ type: 'ep:action', action: action });
     },
     jumpPage: jumpPage,
@@ -1257,12 +1474,16 @@ ${safeCss}
   });
   window.addEventListener('message', function (ev) {
     var d = ev && ev.data;
-    if (!d || d.token !== TOKEN || d.type !== 'ep:theme' || !d.tokens) return;
-    var root = document.documentElement;
-    Object.keys(d.tokens).forEach(function (k) {
-      if (/^--ep-[a-z0-9-]+$/i.test(k)) root.style.setProperty(k, String(d.tokens[k]));
-    });
-    try { window.dispatchEvent(new Event('ep:themechange')); } catch (_) {}
+    if (!d || d.token !== TOKEN) return;
+    if (d.type === 'ep:theme' && d.tokens) {
+      var root = document.documentElement;
+      Object.keys(d.tokens).forEach(function (k) {
+        if (/^--ep-[a-z0-9-]+$/i.test(k)) root.style.setProperty(k, String(d.tokens[k]));
+      });
+      try { window.dispatchEvent(new Event('ep:themechange')); } catch (_) {}
+    } else if (d.type === 'ep:capture-png' && d.requestId) {
+      capturePng(String(d.requestId), d.scale);
+    }
   });
   window.addEventListener('error', function (ev) {
     post({ type: 'ep:error', message: String((ev && ev.message) || 'Visual script error') });
@@ -1313,7 +1534,11 @@ ${safeCss}
   } else {
     attachObserver();
   }
-  window.addEventListener('load', function () { syncAllRanges(document); reportHeight(); post({ type: 'ep:loaded' }); });
+  window.addEventListener('load', function () {
+    syncAllRanges(document);
+    reportHeight();
+    post({ type: 'ep:loaded' });
+  });
 })();
 </script>
 </head>
@@ -1438,7 +1663,30 @@ function mountSandboxFrameController(iframe, component, {
   let rearmExpireTimer = 0
   let lastAgentDispatchAt = 0
   let mountSeq = 0
+  let pngReqSeq = 0
+  let mountHasMath = false
+  let loadedForCurrentMount = false
   let disposed = false
+  const pendingPngs = new Map()
+  const loadedWaiters = new Set()
+
+  const settleLoadedWaiters = (error = null) => {
+    for (const waiter of Array.from(loadedWaiters)) {
+      loadedWaiters.delete(waiter)
+      clearTimeout(waiter.timer)
+      if (error) waiter.reject(error)
+      else waiter.resolve()
+    }
+  }
+
+  const rejectPendingPngs = (reason = 'Sandbox frame reset or disposed') => {
+    settleLoadedWaiters(new Error(reason))
+    for (const [, pending] of pendingPngs) {
+      clearTimeout(pending.timer)
+      pending.reject(new Error(reason))
+    }
+    pendingPngs.clear()
+  }
 
   const cancelPendingMount = () => {
     if (pendingMountRaf && typeof cancelAnimationFrame === 'function') {
@@ -1462,12 +1710,15 @@ function mountSandboxFrameController(iframe, component, {
 
   const mountSrcdoc = () => {
     if (disposed) return
+    rejectPendingPngs('Sandbox frame reloaded')
     cancelPendingMount()
     clearRearmExpireTimer()
     if (iframe.isConnected) hasBeenConnected = true
     const seq = ++mountSeq
     const rawHtml = component.html || ''
     const { html: mathHtml, hasMath } = renderSandboxHtmlMath(rawHtml)
+    mountHasMath = hasMath
+    loadedForCurrentMount = false
 
     const applySrcdoc = (finalHtml, extraCss = '') => {
       if (disposed || seq !== mountSeq) return
@@ -1581,6 +1832,8 @@ function mountSandboxFrameController(iframe, component, {
       return
     }
     if (msg.type === 'ep:loaded') {
+      loadedForCurrentMount = true
+      settleLoadedWaiters()
       if (allowNextLoad) {
         const expectedSeq = mountSeq
         clearRearmExpireTimer()
@@ -1593,6 +1846,16 @@ function mountSandboxFrameController(iframe, component, {
     }
     if (msg.type === 'ep:resize') {
       if (typeof onResize === 'function') onResize(msg.height)
+    } else if (msg.type === 'ep:png' && msg.requestId) {
+      const pending = pendingPngs.get(msg.requestId)
+      if (!pending) return
+      pendingPngs.delete(msg.requestId)
+      clearTimeout(pending.timer)
+      if (typeof msg.dataUrl === 'string' && msg.dataUrl.startsWith('data:image/png;base64,')) {
+        pending.resolve(msg.dataUrl)
+      } else {
+        pending.reject(new Error(msg.error || 'Invalid PNG data URL'))
+      }
     } else if (msg.type === 'ep:action' && msg.action && typeof onAction === 'function') {
       const userActive = Boolean(navigator?.userActivation?.isActive)
       const sanitized = sanitizeSandboxBridgeAction(msg.action, {
@@ -1635,9 +1898,61 @@ function mountSandboxFrameController(iframe, component, {
     })
   }
 
+  const capturePng = ({ scale = 2, timeoutMs = 12000 } = {}) => {
+    if (disposed || !iframe.contentWindow) {
+      return Promise.reject(new Error('Sandbox frame is not available'))
+    }
+    const totalTimeout = Math.max(50, Number(timeoutMs) || 12000)
+    const deadline = Date.now() + totalTimeout
+    const sendCapture = () => {
+      if (disposed || !iframe.contentWindow) {
+        return Promise.reject(new Error('Sandbox frame is not available'))
+      }
+      const requestId = `ep_png_${++pngReqSeq}_${Date.now()}`
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (pendingPngs.delete(requestId)) {
+            reject(new Error('Timed out waiting for PNG capture'))
+          }
+        }, Math.max(50, deadline - Date.now()))
+        pendingPngs.set(requestId, { resolve, reject, timer })
+        try {
+          iframe.contentWindow.postMessage(
+            { token: channelToken, type: 'ep:capture-png', requestId, scale },
+            '*',
+          )
+        } catch (err) {
+          pendingPngs.delete(requestId)
+          clearTimeout(timer)
+          reject(err)
+        }
+      })
+    }
+    if (mountHasMath && !loadedForCurrentMount) {
+      return new Promise((resolve, reject) => {
+        const waitMs = Math.max(50, Math.min(2000, totalTimeout))
+        const waiter = {
+          timer: null,
+          resolve: () => {
+            sendCapture().then(resolve, reject)
+          },
+          reject,
+        }
+        waiter.timer = setTimeout(() => {
+          if (loadedWaiters.delete(waiter)) {
+            sendCapture().then(resolve, reject)
+          }
+        }, waitMs)
+        loadedWaiters.add(waiter)
+      })
+    }
+    return sendCapture()
+  }
+
   const cleanup = () => {
     if (disposed) return
     disposed = true
+    rejectPendingPngs('Sandbox frame disposed')
     cancelPendingMount()
     clearRearmExpireTimer()
     iframe.removeEventListener('load', onLoad)
@@ -1654,12 +1969,28 @@ function mountSandboxFrameController(iframe, component, {
   } else {
     scheduleInitialMount()
   }
-  return { reset: mountSrcdoc, cleanup }
+  return { reset: mountSrcdoc, capturePng, cleanup }
 }
 
 // `maxHeight` lets inline frames (e.g. Brief) grow without vertical clipping, while Expand still opens a full-viewport lightbox.
-export function createSandboxVisualElement(component, { onAction, bridgeContext = {}, maxHeight, t: rawT } = {}) {
-  const t = typeof rawT === 'function' ? rawT : (_k, fallback) => fallback || ''
+export function createSandboxVisualElement(component, {
+  onAction,
+  bridgeContext = {},
+  maxHeight,
+  artifactId = '',
+  surfacePayload = null,
+  onOpenArtifact = null,
+  onExportPng = null,
+  onExportHtml = null,
+  showExportControls = true,
+  t: rawT,
+} = {}) {
+  const t = typeof rawT === 'function' ? rawT : () => ''
+  const resolveLabel = (val, key, fallback) => {
+    const bare = key.includes(':') ? key.split(':').slice(1).join(':') : key
+    return val && val !== key && val !== bare ? val : fallback
+  }
+  const resolvedArtifactId = String(artifactId || surfacePayload?.artifactId || '').trim()
   const wrap = document.createElement('section')
   wrap.className = 'a2ui-sandbox-wrap'
   wrap.dataset.a2uiComponent = component.id
@@ -1683,9 +2014,80 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
     titleGroup.append(badgeEl)
   }
 
+  const buildExportSurface = () => {
+    if (showExportControls && surfacePayload && typeof surfacePayload === 'object' && Array.isArray(surfacePayload.components)) {
+      return surfacePayload
+    }
+    const compId = component.id || 'root'
+    return {
+      version: '1.0',
+      surfaceId: compId,
+      rootId: compId,
+      dataModel: {},
+      components: [{ ...component, id: compId, type: 'SandboxVisual' }],
+    }
+  }
+
+  const appendExportButtons = (targetControls) => {
+    const makeExportBtn = (label, onClick) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'a2ui-sandbox-export-btn'
+      btn.textContent = label
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return
+        btn.disabled = true
+        try {
+          await onClick()
+        } catch (err) {
+          console.error('Artifact export action failed:', err)
+        } finally {
+          btn.disabled = false
+        }
+      })
+      return btn
+    }
+
+    targetControls.append(
+      makeExportBtn(resolveLabel(t('chat:artifacts.exportPng'), 'chat:artifacts.exportPng', 'PNG'), async () => {
+        if (typeof onExportPng === 'function') {
+          await onExportPng({ surface: buildExportSurface(), title: displayTitle, rootEl: wrap })
+        } else {
+          const { exportArtifactPng } = await import('./artifactExport.js')
+          await exportArtifactPng({ surface: buildExportSurface(), title: displayTitle, rootEl: wrap })
+        }
+      }),
+      makeExportBtn(resolveLabel(t('chat:artifacts.exportHtml'), 'chat:artifacts.exportHtml', 'HTML'), async () => {
+        if (typeof onExportHtml === 'function') {
+          await onExportHtml({ surface: buildExportSurface(), title: displayTitle, rootEl: wrap })
+        } else {
+          const { exportArtifactHtml } = await import('./artifactExport.js')
+          await exportArtifactHtml({ surface: buildExportSurface(), title: displayTitle, rootEl: wrap })
+        }
+      }),
+    )
+
+    if (resolvedArtifactId && onOpenArtifact !== false) {
+      targetControls.append(
+        makeExportBtn(resolveLabel(t('chat:artifacts.openInVault'), 'chat:artifacts.openInVault', 'Artifacts'), () => {
+          if (typeof onOpenArtifact === 'function') {
+            return onOpenArtifact(resolvedArtifactId)
+          }
+          if (typeof window !== 'undefined' && window.location) {
+            window.location.hash = `#chats?artifact=${encodeURIComponent(resolvedArtifactId)}`
+          }
+          return undefined
+        }),
+      )
+    }
+  }
+
   const hasInteractiveScript = Boolean(String(component.js || '').trim())
   const controls = document.createElement('div')
   controls.className = 'a2ui-sandbox-controls'
+  if (showExportControls) {
+    appendExportButtons(controls)
+  }
   let resetBtn = null
   if (hasInteractiveScript) {
     resetBtn = document.createElement('button')
@@ -1782,6 +2184,7 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
 
     const modalControls = document.createElement('div')
     modalControls.className = 'a2ui-sandbox-controls'
+    appendExportButtons(modalControls)
 
     let modalResetBtn = null
     if (hasInteractiveScript) {
@@ -1887,6 +2290,7 @@ export function createSandboxVisualElement(component, { onAction, bridgeContext 
     if (!active) return false
     return wrap.contains(active) || Boolean(activeModal?.overlay?.contains(active))
   }
+  wrap._a2uiCapturePng = (opts) => (activeModal?.controller || inlineController).capturePng(opts)
   wrap._a2uiCleanup = cleanup
   return wrap
 }

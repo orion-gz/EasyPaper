@@ -2037,6 +2037,10 @@ export function createWorkspaceTabs(adapter) {
         void adapter.openChat(params.get('id'))
         return api.openPage('chats', { pushState: false })
       }
+      if (path === 'chats' && params.get('artifact')) {
+        void adapter.openArtifact?.(params.get('artifact'))
+        return api.openPage('chats', { pushState: push, route: hash })
+      }
       if (path === 'compare') {
         // A compare chat opens in the AI panel over the library.
         void adapter.openCompare(params.get('ids')?.split(',') || [])
