@@ -1162,23 +1162,23 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     }
     let content = messageText
     let image = null
-    if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, messageText, context)
-    else if (quote?.image) {
-      const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-      adapter.saveQuoteImage?.(target, quoteId, quote.image)
-      content = buildQuotedImagePayload({ page: quote.page, quoteId, question: messageText })
-      image = quote.image.replace(/^data:image\/\w+;base64,/, '')
-      if (Number.isInteger(quote.page) && quote.page > 0) context.page = quote.page
-    } else if (quote?.text) {
-      const { sourcePage, charStart, charEnd } = quote
-      content = buildQuotedTextPayload({ quote: quote.text, question: messageText, pageNum: sourcePage, charStart, charEnd })
-      if (Number.isInteger(sourcePage) && sourcePage > 0) {
-        context.selectedText = quote.text
-        context.page = sourcePage
-      }
-    }
-    state.clearQuote()
     if (promptOverride == null) {
+      if (quote && adapter.applyQuote) content = adapter.applyQuote(target, quote, messageText, context)
+      else if (quote?.image) {
+        const quoteId = `qimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+        adapter.saveQuoteImage?.(target, quoteId, quote.image)
+        content = buildQuotedImagePayload({ page: quote.page, quoteId, question: messageText })
+        image = quote.image.replace(/^data:image\/\w+;base64,/, '')
+        if (Number.isInteger(quote.page) && quote.page > 0) context.page = quote.page
+      } else if (quote?.text) {
+        const { sourcePage, charStart, charEnd } = quote
+        content = buildQuotedTextPayload({ quote: quote.text, question: messageText, pageNum: sourcePage, charStart, charEnd })
+        if (Number.isInteger(sourcePage) && sourcePage > 0) {
+          context.selectedText = quote.text
+          context.page = sourcePage
+        }
+      }
+      state.clearQuote()
       input.value = ''
       autosize()
       activeSkills.clear()

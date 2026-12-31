@@ -556,6 +556,10 @@ function freezeDomControls(liveRoot, cloneRoot) {
       if (lIn.checked) cIn.setAttribute('checked', 'checked')
       else cIn.removeAttribute('checked')
     }
+    if (lIn.type === 'range') {
+      const pct = lIn.style?.getPropertyValue?.('--range-pct')
+      if (pct) cIn.style?.setProperty?.('--range-pct', pct)
+    }
   }
 
   const liveSelects = liveRoot.querySelectorAll('select')
@@ -626,6 +630,8 @@ async function rasterizeHostSurfaceToPng(surfaceEl, { surface, width, scale = 2,
 
   let heightDelta = 0
   for (const wrap of liveSandboxWraps) {
+    const wrapRect = wrap.getBoundingClientRect?.()
+    if (wrapRect && wrapRect.width === 0 && wrap.offsetParent === null) continue
     const compId = wrap.dataset?.a2uiComponent || wrap.getAttribute?.('data-a2ui-component') || ''
     const liveFrame = wrap.querySelector?.('iframe.a2ui-sandbox-frame')
     const frameRect = liveFrame?.getBoundingClientRect?.()

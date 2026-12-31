@@ -346,23 +346,32 @@ test('canExportArtifactPng blocks sandbox_visual when local_only or disableSandb
   assert.equal(canExportArtifactPng({ artifact_kind: 'a2ui', local_only: false }, { disableSandboxChatVisuals: false }), true)
 })
 
-test('aiPanel open({ promptOverride, send: true }) preserves unsent draft and forwards uiAction without slash-skill parsing', () => {
+test('aiPanel open({ promptOverride, send: true }) preserves unsent draft and quote, forwarding uiAction without slash-skill parsing', () => {
   const aiPanelSrc = readFrontend('src/aiPanel/aiPanel.js')
   assert.match(aiPanelSrc, /const promptOverride = opts\.promptOverride \?\? null/)
   assert.match(aiPanelSrc, /if \(promptOverride == null && opts\.question != null\) \{ input\.value = opts\.question; autosize\(\) \}/)
   assert.match(aiPanelSrc, /if \(opts\.send\) await send\(\{ promptOverride, uiAction: opts\.uiAction \|\| null \}\)/)
-  assert.match(aiPanelSrc, /if \(promptOverride == null\) \{\s*input\.value = ''\s*autosize\(\)\s*activeSkills\.clear\(\)\s*renderChips\(\)\s*\}/)
+  assert.match(
+    aiPanelSrc,
+    /if \(promptOverride == null\) \{\s*if \(quote && adapter\.applyQuote\)[\s\S]*?state\.clearQuote\(\)\s*input\.value = ''\s*autosize\(\)\s*activeSkills\.clear\(\)\s*renderChips\(\)\s*\}/,
+  )
   assert.match(aiPanelSrc, /newConversation\(target, \{ preserveDraft = false \} = \{\}\)/)
   assert.match(aiPanelSrc, /if \(!preserveDraft\) \{\s*input\.value = ''\s*autosize\(\)\s*\}/)
 })
 
-test('aiChatsPage guards stale artifact list/search races, preserves draft on agent handoff, and gates sandbox_visual PNG export', () => {
+test('aiChatsPage guards stale artifact list/search races, reconciles selectedArtifactDetail, preserves draft on handoff, and gates PNG export', () => {
   const src = readFrontend('src/pages/aiChatsPage.js')
   assert.match(src, /let artifactListGeneration = 0/)
   assert.match(src, /let artifactSearchGeneration = 0/)
   assert.match(src, /const modeSnapshot = page\.mode/)
   assert.match(src, /listGen !== artifactListGeneration \|\| page\.mode !== modeSnapshot/)
   assert.match(src, /searchGen !== artifactSearchGeneration \|\| page\.mode !== modeSnapshot/)
+  assert.match(src, /function reconcileSelectedArtifactDetail\(/)
+  assert.match(src, /reconcileSelectedArtifactDetail\(\{ preserveMissing: preserveStage \}\)/)
+  assert.match(src, /reconcileSelectedArtifactDetail\(\{ preserveMissing: false \}\)/)
+  assert.match(src, /if \(targetDocId && page\.artifactPapers\[targetDocId\]\)/)
+  assert.match(src, /t\('library:search\.noResults', \{ query: artifactQuery\.trim\(\) \}\)/)
+  assert.match(src, /const titleText = artifact\.title \|\| t\('chat:artifacts\.untitled'\)/)
   assert.match(src, /promptOverride: built\.promptText/)
   assert.match(src, /inlinePanel\.newConversation\(target, \{ preserveDraft: true \}\)/)
   assert.match(src, /canExportPngForArtifact\(artifact\)/)

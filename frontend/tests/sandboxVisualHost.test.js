@@ -806,4 +806,20 @@ test('nested SandboxVisual modal export builds a single-component SandboxVisual 
   }
 })
 
+test('buildSandboxSrcdoc handles null/empty capture scale and CSS Color 4 slash-zero opacity without breaking rgb(0, 0, 0)', () => {
+  const html = buildSandboxSrcdoc({ html: '<p>Opacity</p>', css: '', js: '', channelToken: 'tok_scale' })
+  assert.match(html, /rawScale === '' \|\| rawScale == null \? NaN : Number\(rawScale\)/)
+  const opacityMatch = html.match(/function isOpaque\(c\) \{[\s\S]*?\n    \}/)
+  assert.ok(opacityMatch)
+  const isOpaque = new Function(`return (${opacityMatch[0]})`)()
+  assert.equal(isOpaque('rgb(0, 0, 0)'), true)
+  assert.equal(isOpaque('rgb(255, 255, 255)'), true)
+  assert.equal(isOpaque('rgba(0, 0, 0, 0.5)'), true)
+  assert.equal(isOpaque('rgba(0, 0, 0, 0)'), false)
+  assert.equal(isOpaque('rgb(0 0 0 / 0)'), false)
+  assert.equal(isOpaque('rgb(255 255 255 / 0%)'), false)
+  assert.equal(isOpaque('color(srgb 0 0 0 / 0.0)'), false)
+  assert.equal(isOpaque('color(srgb 1 1 1 / 0.8)'), true)
+})
+
 

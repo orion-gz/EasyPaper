@@ -900,7 +900,7 @@
 
 .notes-artifact-btn.is-active {
   background: var(--control-accent-soft);
-  color: var(--control-accent);
+  color: var(--control-accent-text, var(--control-accent));
   border-color: color-mix(in srgb, var(--control-accent) 40%, var(--border));
 }
 

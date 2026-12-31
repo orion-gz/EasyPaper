@@ -1089,7 +1089,9 @@ ${safeCss}
     try { bodyBg = getComputedStyle(document.body).backgroundColor || ''; } catch (_) {}
     try { htmlBg = getComputedStyle(document.documentElement).backgroundColor || ''; } catch (_) {}
     function isOpaque(c) {
-      return c && c !== 'transparent' && !/^rgba\\([^,]+,[^,]+,[^,]+,\\s*0(?:\\.0+)?\\s*\\)$/i.test(c);
+      return c && c !== 'transparent'
+        && !/^rgba\\([^,]+,[^,]+,[^,]+,\\s*0(?:\\.0+)?%?\\s*\\)$/i.test(c)
+        && !/\\/\\s*0(?:\\.0+)?%?\\s*\\)$/i.test(c);
     }
     if (isOpaque(bodyBg)) return bodyBg;
     if (isOpaque(htmlBg)) return htmlBg;
@@ -1112,7 +1114,7 @@ ${safeCss}
         var rect = root.getBoundingClientRect();
         var w = Math.max(1, Math.ceil(Math.max(rect.width || 0, root.scrollWidth || 0)));
         var h = Math.max(1, Math.ceil(Math.max(rect.height || 0, root.scrollHeight || 0)));
-        var reqScale = Number(rawScale);
+        var reqScale = rawScale === '' || rawScale == null ? NaN : Number(rawScale);
         var scale = isFinite(reqScale) ? Math.max(1, Math.min(3, reqScale)) : 2;
         var maxEdge = 8192;
         if (w * scale > maxEdge) scale = Math.max(1, maxEdge / w);
@@ -1654,10 +1656,23 @@ function mountSandboxFrameController(iframe, component, {
   let lastAgentDispatchAt = 0
   let mountSeq = 0
   let pngReqSeq = 0
+  let mountHasMath = false
+  let loadedForCurrentMount = false
   let disposed = false
   const pendingPngs = new Map()
+  const loadedWaiters = new Set()
+
+  const settleLoadedWaiters = (error = null) => {
+    for (const waiter of Array.from(loadedWaiters)) {
+      loadedWaiters.delete(waiter)
+      clearTimeout(waiter.timer)
+      if (error) waiter.reject(error)
+      else waiter.resolve()
+    }
+  }
 
   const rejectPendingPngs = (reason = 'Sandbox frame reset or disposed') => {
+    settleLoadedWaiters(new Error(reason))
     for (const [, pending] of pendingPngs) {
       clearTimeout(pending.timer)
       pending.reject(new Error(reason))
@@ -1677,6 +1692,8 @@ function mountSandboxFrameController(iframe, component, {
     const seq = ++mountSeq
     const rawHtml = component.html || ''
     const { html: mathHtml, hasMath } = renderSandboxHtmlMath(rawHtml)
+    mountHasMath = hasMath
+    loadedForCurrentMount = false
 
     const applySrcdoc = (finalHtml, extraCss = '') => {
       if (disposed || seq !== mountSeq) return
@@ -1736,6 +1753,9 @@ function mountSandboxFrameController(iframe, component, {
     const msg = event.data
     if (msg.type === 'ep:resize') {
       if (typeof onResize === 'function') onResize(msg.height)
+    } else if (msg.type === 'ep:loaded') {
+      loadedForCurrentMount = true
+      settleLoadedWaiters()
     } else if (msg.type === 'ep:png' && msg.requestId) {
       const pending = pendingPngs.get(msg.requestId)
       if (!pending) return
@@ -1790,25 +1810,51 @@ function mountSandboxFrameController(iframe, component, {
     if (disposed || !iframe.contentWindow) {
       return Promise.reject(new Error('Sandbox frame is not available'))
     }
-    const requestId = `ep_png_${++pngReqSeq}_${Date.now()}`
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (pendingPngs.delete(requestId)) {
-          reject(new Error('Timed out waiting for PNG capture'))
-        }
-      }, Math.max(50, Number(timeoutMs) || 12000))
-      pendingPngs.set(requestId, { resolve, reject, timer })
-      try {
-        iframe.contentWindow.postMessage(
-          { token: channelToken, type: 'ep:capture-png', requestId, scale },
-          '*',
-        )
-      } catch (err) {
-        pendingPngs.delete(requestId)
-        clearTimeout(timer)
-        reject(err)
+    const totalTimeout = Math.max(50, Number(timeoutMs) || 12000)
+    const deadline = Date.now() + totalTimeout
+    const sendCapture = () => {
+      if (disposed || !iframe.contentWindow) {
+        return Promise.reject(new Error('Sandbox frame is not available'))
       }
-    })
+      const requestId = `ep_png_${++pngReqSeq}_${Date.now()}`
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (pendingPngs.delete(requestId)) {
+            reject(new Error('Timed out waiting for PNG capture'))
+          }
+        }, Math.max(50, deadline - Date.now()))
+        pendingPngs.set(requestId, { resolve, reject, timer })
+        try {
+          iframe.contentWindow.postMessage(
+            { token: channelToken, type: 'ep:capture-png', requestId, scale },
+            '*',
+          )
+        } catch (err) {
+          pendingPngs.delete(requestId)
+          clearTimeout(timer)
+          reject(err)
+        }
+      })
+    }
+    if (mountHasMath && !loadedForCurrentMount) {
+      return new Promise((resolve, reject) => {
+        const waitMs = Math.max(50, Math.min(2000, totalTimeout))
+        const waiter = {
+          timer: null,
+          resolve: () => {
+            sendCapture().then(resolve, reject)
+          },
+          reject,
+        }
+        waiter.timer = setTimeout(() => {
+          if (loadedWaiters.delete(waiter)) {
+            sendCapture().then(resolve, reject)
+          }
+        }, waitMs)
+        loadedWaiters.add(waiter)
+      })
+    }
+    return sendCapture()
   }
 
   const cleanup = () => {

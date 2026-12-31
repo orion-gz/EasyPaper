@@ -945,7 +945,8 @@ async function actOnNotesArtifact(root, entry, cardEl, artifact, action) {
       return
     }
     if (action === 'delete') {
-      const msg = t('chat:artifacts.deleteConfirm', { title: artifact.title })
+      const titleText = artifact.title || t('chat:artifacts.untitled')
+      const msg = t('chat:artifacts.deleteConfirm', { title: titleText })
       const ok = await confirmDialog(msg, {
         title: t('chat:chats.menu.delete'),
         confirmText: t('chat:chats.menu.delete'),
@@ -1150,7 +1151,7 @@ function attachListeners(root) {
       const artifact = artifactsCache.get(selectedDocId)?.items?.find(item => item.id === cardEl?.dataset.artifactId)
       if (cardEl && entry && artifact) {
         const action = artifactActionBtn.dataset.artifactAction
-        if (action === 'export-png' || action === 'export-html') {
+        if (action === 'export-png' || action === 'export-html' || action === 'pin') {
           artifactActionBtn.disabled = true
           void actOnNotesArtifact(root, entry, cardEl, artifact, action).finally(() => {
             if (artifactActionBtn.isConnected) artifactActionBtn.disabled = false
@@ -1516,7 +1517,10 @@ export function resetNotesPage() {
   unmountBriefVisual()
   unmountBriefVisual = () => {}
   const root = document.getElementById('page-notes')
-  if (root) cleanupA2uiSurfaces(root)
+  if (root) {
+    cleanupA2uiSurfaces(root)
+    root.innerHTML = ''
+  }
   artifactsCache.clear()
   summaryCache.clear()
   keptDocNotes.clear()

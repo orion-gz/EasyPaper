@@ -224,7 +224,9 @@ function paperGroups(rows) {
 function itemsHtml(items) {
   if (!items.length) {
     const emptyText = workspaceMode === 'artifacts'
-      ? t('chat:artifacts.emptyTitle')
+      ? (artifactQuery.trim()
+        ? t('library:search.noResults', { query: artifactQuery.trim() })
+        : t('chat:artifacts.emptyTitle'))
       : t('chat:panel.listEmpty')
     return `<div class="aic-state"><p>${escapeHtml(emptyText)}</p></div>`
   }
@@ -564,19 +566,24 @@ function renderArtifactStage(artifact) {
         onLocalAction: (action) => {
           if (!action || typeof action !== 'object') return
           if (action.name === 'jump_page' && action.page_num) {
-            const targetDocId = action.doc_id || liveDocIds[0] || artifact.doc_ids?.[0]
-            if (targetDocId) {
+            const targetDocId = action.doc_id || liveDocIds[0]
+            if (targetDocId && page.artifactPapers[targetDocId]) {
               location.hash = `#viewer?id=${encodeURIComponent(targetDocId)}&page=${encodeURIComponent(action.page_num)}`
             }
             return
           }
           if (action.name === 'open_document' && action.doc_id) {
-            const pg = action.page_num ? `&page=${encodeURIComponent(action.page_num)}` : ''
-            location.hash = `#viewer?id=${encodeURIComponent(action.doc_id)}${pg}`
+            if (page.artifactPapers[action.doc_id]) {
+              const pg = action.page_num ? `&page=${encodeURIComponent(action.page_num)}` : ''
+              location.hash = `#viewer?id=${encodeURIComponent(action.doc_id)}${pg}`
+            }
             return
           }
           if (action.name === 'compare_docs' && Array.isArray(action.doc_ids) && action.doc_ids.length >= 2) {
-            location.hash = `#compare?ids=${action.doc_ids.map(encodeURIComponent).join(',')}`
+            const validDocIds = action.doc_ids.filter(id => Boolean(page.artifactPapers[id]))
+            if (validDocIds.length >= 2) {
+              location.hash = `#compare?ids=${validDocIds.map(encodeURIComponent).join(',')}`
+            }
             return
           }
           if (action.name === 'copy_text' && action.text) {
@@ -703,6 +710,51 @@ async function reload() {
   if (workspaceMode === 'chats') renderList()
 }
 
+function reconcileSelectedArtifactDetail({ preserveMissing = false } = {}) {
+  if (!selectedArtifactId) return { status: 'none', changed: false }
+  const fresh = page.artifacts.find(item => item.id === selectedArtifactId)
+  if (fresh) {
+    if (selectedArtifactDetail?.id === selectedArtifactId) {
+      const changed = (
+        selectedArtifactDetail.title !== fresh.title
+        || selectedArtifactDetail.caption !== fresh.caption
+        || selectedArtifactDetail.pin_order !== fresh.pin_order
+        || selectedArtifactDetail.updated_at !== fresh.updated_at
+        || selectedArtifactDetail.source_conversation_exists !== fresh.source_conversation_exists
+        || selectedArtifactDetail.local_only !== fresh.local_only
+        || selectedArtifactDetail.source_conversation_id !== fresh.source_conversation_id
+        || selectedArtifactDetail.source_message_id !== fresh.source_message_id
+        || selectedArtifactDetail.document_mode !== fresh.document_mode
+        || JSON.stringify(selectedArtifactDetail.doc_ids || []) !== JSON.stringify(fresh.doc_ids || [])
+      )
+      selectedArtifactDetail = {
+        ...selectedArtifactDetail,
+        title: fresh.title,
+        caption: fresh.caption,
+        pin_order: fresh.pin_order,
+        updated_at: fresh.updated_at,
+        source_conversation_exists: fresh.source_conversation_exists,
+        local_only: fresh.local_only,
+        source_conversation_id: fresh.source_conversation_id,
+        source_message_id: fresh.source_message_id,
+        document_mode: fresh.document_mode,
+        doc_ids: fresh.doc_ids,
+      }
+      return { status: 'matched', changed }
+    }
+    return { status: 'unloaded', changed: false }
+  }
+  const isCrossModeDeepLink = selectedArtifactDetail?.id === selectedArtifactId
+    && selectedArtifactDetail.document_mode
+    && selectedArtifactDetail.document_mode !== page.mode
+  if (isCrossModeDeepLink || preserveMissing) {
+    return { status: 'preserved', changed: false }
+  }
+  selectedArtifactId = null
+  selectedArtifactDetail = null
+  return { status: 'cleared', changed: true }
+}
+
 async function reloadArtifacts({ includeQuery = false, preserveStage = true } = {}) {
   const modeSnapshot = page.mode
   const listGen = ++artifactListGeneration
@@ -743,18 +795,16 @@ async function reloadArtifacts({ includeQuery = false, preserveStage = true } = 
   }
 
   if (listGen !== artifactListGeneration || page.mode !== modeSnapshot) return
-  if (selectedArtifactId && !page.artifacts.some(item => item.id === selectedArtifactId)) {
-    const isCrossModeDeepLink = selectedArtifactDetail?.id === selectedArtifactId
-      && selectedArtifactDetail.document_mode
-      && selectedArtifactDetail.document_mode !== page.mode
-    if (!isCrossModeDeepLink && !preserveStage) {
-      selectedArtifactId = null
-      selectedArtifactDetail = null
-      if (workspaceMode === 'artifacts') renderStageEmpty()
+  const reconciled = reconcileSelectedArtifactDetail({ preserveMissing: preserveStage })
+  renderModeTabs()
+  if (workspaceMode === 'artifacts') {
+    renderList()
+    if (reconciled.status === 'cleared') {
+      renderStageEmpty()
+    } else if (reconciled.status === 'matched' && reconciled.changed && selectedArtifactDetail) {
+      renderArtifactStage(selectedArtifactDetail)
     }
   }
-  renderModeTabs()
-  if (workspaceMode === 'artifacts') renderList()
 }
 
 function scheduleArtifactSearch() {
@@ -929,7 +979,8 @@ async function actOnArtifact(artifact, action, { useStageRoot = false } = {}) {
       return
     }
     if (action === 'delete') {
-      const msg = t('chat:artifacts.deleteConfirm', { title: artifact.title })
+      const titleText = artifact.title || t('chat:artifacts.untitled')
+      const msg = t('chat:artifacts.deleteConfirm', { title: titleText })
       if (!await confirm(msg)) return
       await deleteArtifactAPI(artifact.id)
       if (selectedArtifactId === artifact.id) {
@@ -1356,6 +1407,9 @@ export async function renderAiChatsPage(
       page.artifactSearchRows = null
       artifactListLoaded = true
       artifactListError = false
+      if (!preselectArtifact) {
+        reconcileSelectedArtifactDetail({ preserveMissing: false })
+      }
     } else {
       artifactListError = true
       console.error('Failed to load artifacts list:', artifactsResult.reason)

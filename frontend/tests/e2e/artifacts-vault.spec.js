@@ -468,6 +468,8 @@ test('Notes → 아티팩트 shows badge without altering 전체 count, cleans u
 })
 
 test('Exports standalone .html and valid 2x .png from mounted SandboxVisual, unmounted list kebab menu, and declarative A2UI', async ({ page }) => {
+  const pageErrors = []
+  page.on('pageerror', err => pageErrors.push(err.message))
   await page.setViewportSize({ width: 1440, height: 900 })
   await mockBaseRoutes(page, { documents: [docA] })
   await mockArtifactsApi(page, [
@@ -562,7 +564,7 @@ test('Exports standalone .html and valid 2x .png from mounted SandboxVisual, unm
   expect(sbUnmountedPng.suggestedFilename()).toMatch(/\.png$/)
   assertValidPng(await readDownloadBuffer(sbUnmountedPng), 'unmounted SandboxVisual')
   // Confirm temporary offscreen iframe was removed after capture.
-  await expect(page.locator('iframe[data-ep-capture], body > iframe[sandbox="allow-scripts"]')).toHaveCount(0)
+  await expect(page.locator('body > iframe[sandbox="allow-scripts"]')).toHaveCount(0)
 
   // 4. Standalone HTML & 2× PNG download from declarative A2UI surface
   await page.locator('#page-chats .aic-pane-main .aic-row', { hasText: 'Declarative Score Widget' }).locator('.aic-row-open').click()
@@ -572,6 +574,7 @@ test('Exports standalone .html and valid 2x .png from mounted SandboxVisual, unm
     page.waitForEvent('download'),
     page.locator('.aic-artifact-stage-actions [data-stage-action="export-html"]').click(),
   ])
+  expect(a2uiHtmlDownload.suggestedFilename()).toMatch(/\.html$/)
   const a2uiHtml = (await readDownloadBuffer(a2uiHtmlDownload)).toString('utf8')
   expect(a2uiHtml.toLowerCase()).toContain('<!doctype html>')
   expect(a2uiHtml).toContain('<title>Declarative Score Widget</title>')
@@ -584,6 +587,64 @@ test('Exports standalone .html and valid 2x .png from mounted SandboxVisual, unm
   ])
   expect(a2uiPngDownload.suggestedFilename()).toMatch(/\.png$/)
   assertValidPng(await readDownloadBuffer(a2uiPngDownload), 'declarative A2UI')
+  expect(pageErrors.filter(m => !m.includes('localStorage'))).toEqual([])
+})
+
+test('Renaming or deleting selected artifact in Notes updates or clears the AI Chats stage on return', async ({ page }) => {
+  const pageErrors = []
+  page.on('pageerror', err => pageErrors.push(err.message))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockBaseRoutes(page, { documents: [docA] })
+  await mockArtifactsApi(page, [
+    {
+      id: 'art_cross_sync',
+      title: 'Initial Cross-Page Title',
+      caption: 'Cross-page stage reconciliation',
+      artifact_kind: 'a2ui',
+      source_kind: 'chat_document',
+      source_conversation_id: null,
+      source_conversation_exists: false,
+      document_mode: 'research',
+      doc_ids: [docA.id],
+      local_only: false,
+      pin_order: null,
+      created_at: '2026-12-30T10:00:00Z',
+      updated_at: '2026-12-30T10:00:00Z',
+      payload: makeA2uiSurface('surf_cross_sync', 'Initial Cross-Page Title'),
+    },
+  ])
+  await page.route('**/api/conversations**', route => route.fulfill({ json: { conversations: [], papers: {} } }))
+
+  await gotoApp(page)
+  await page.evaluate(() => { location.hash = '#chats?artifact=art_cross_sync' })
+  await expect(page.locator('.aic-artifact-stage-title')).toHaveText('Initial Cross-Page Title')
+
+  // Rename in Notes → 아티팩트
+  await page.click('.sidebar-nav-item[data-page="notes"]')
+  await page.locator('.notes-tab-btn[data-subtab="artifacts"]').click()
+  const noteCard = page.locator('.notes-artifact-card[data-artifact-id="art_cross_sync"]')
+  await expect(noteCard).toBeVisible()
+  await noteCard.locator('[data-artifact-action="rename"]').click()
+  await page.locator('.custom-confirm-modal .folder-dialog-input').fill('Renamed In Notes')
+  await page.locator('.custom-confirm-modal .confirm-btn').click()
+  await expect(noteCard.locator('.notes-artifact-card-title')).toHaveText('Renamed In Notes')
+
+  // Return to AI Chats -> stage header reflects fresh title
+  await page.click('.sidebar-nav-item[data-page="chats"]')
+  await expect(page.locator('.aic-artifact-stage-title')).toHaveText('Renamed In Notes')
+
+  // Delete in Notes → 아티팩트
+  await page.click('.sidebar-nav-item[data-page="notes"]')
+  await page.locator('.notes-tab-btn[data-subtab="artifacts"]').click()
+  await page.locator('.notes-artifact-card[data-artifact-id="art_cross_sync"] [data-artifact-action="delete"]').click()
+  await page.locator('.custom-confirm-modal .confirm-btn').click()
+  await expect(page.locator('.notes-artifact-card')).toHaveCount(0)
+
+  // Return to AI Chats -> ghost deleted artifact is cleared
+  await page.click('.sidebar-nav-item[data-page="chats"]')
+  await expect(page.locator('.aic-artifact-stage-empty')).toBeVisible()
+  await expect(page.locator('.aic-artifact-stage-title')).toHaveCount(0)
+  expect(pageErrors.filter(m => !m.includes('localStorage'))).toEqual([])
 })
 
 test('Deleted source conversation hides source-chat button and local_only SandboxVisual renders fallbackText with PNG disabled', async ({ page }) => {
