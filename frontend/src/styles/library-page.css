@@ -857,7 +857,7 @@ body:not(.light-theme) .lib-card-thumb img {
 .minimal-card-open:is(:focus, :focus-visible) {
   outline: none !important;
 }
-.library-folder-card:is(:focus, :focus-visible) {
+.library-folder-card:is(:focus, :focus-visible):not(.folder-card-selected) {
   background: var(--bg-hover);
   border-color: color-mix(in srgb, var(--folder-color, var(--text-primary)) 34%, var(--border-strong));
 }
@@ -911,7 +911,7 @@ body:not(.light-theme) .lib-card-thumb img {
   border-color:var(--border-strong);
   background:var(--bg-card-hover);
 }
-.library-grid.list-view .library-folder-card:focus {
+.library-grid.list-view .library-folder-card:focus:not(.folder-card-selected) {
   border-color: color-mix(in srgb, var(--folder-color, var(--text-primary)) 28%, var(--border-strong));
   background: var(--bg-card-hover);
 }

@@ -111,3 +111,10 @@ export function resolveDragSelection(baseIds, items, selectionRect, toggle = fal
   }
   return selected
 }
+
+export function resolveLibraryDragSelection(baseSelection, items, selectionRect, toggle = false) {
+  return {
+    docIds: resolveDragSelection(baseSelection?.docIds || [], items?.docs || [], selectionRect, toggle),
+    folderIds: resolveDragSelection(baseSelection?.folderIds || [], items?.folders || [], selectionRect, toggle),
+  }
+}

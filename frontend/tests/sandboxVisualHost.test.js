@@ -822,4 +822,216 @@ test('buildSandboxSrcdoc handles null/empty capture scale and CSS Color 4 slash-
   assert.equal(isOpaque('color(srgb 1 1 1 / 0.8)'), true)
 })
 
+test('SandboxVisual inline iframe uses loading="eager" and defers initial srcdoc mount until connected', () => {
+  const { doc, win } = createMiniDom()
+  const rafQueue = new Map()
+  let nextRafId = 1
+  const fakeRaf = (cb) => {
+    const id = nextRafId++
+    rafQueue.set(id, cb)
+    return id
+  }
+  const fakeCancelRaf = (id) => { rafQueue.delete(id) }
+  const flushRaf = () => {
+    const batch = [...rafQueue.entries()]
+    rafQueue.clear()
+    for (const [, cb] of batch) cb(16)
+  }
 
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCancelRaf = globalThis.cancelAnimationFrame
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = undefined
+  globalThis.requestAnimationFrame = fakeRaf
+  globalThis.cancelAnimationFrame = fakeCancelRaf
+
+  try {
+    const wrap = createSandboxVisualElement(
+      { id: 'v_eager', type: 'SandboxVisual', title: 'EEGNet', height: 420, html: '<div id="ok">Ready</div>', css: '', js: '' },
+      { bridgeContext: { allowedDocIds: new Set(['d1']), defaultDocId: 'd1' } },
+    )
+    const iframe = wrap.querySelector('iframe.a2ui-sandbox-frame')
+    assert.equal(iframe.getAttribute('loading'), 'eager', 'Inline srcdoc iframe must use loading="eager"')
+    assert.equal(iframe.srcdoc, '', 'Initial srcdoc assignment must wait until iframe is connected to DOM')
+
+    // Flushing rAF while still detached must not mount prematurely
+    flushRaf()
+    assert.equal(iframe.srcdoc, '')
+
+    // Once connected, the next animation frame mounts srcdoc cleanly
+    doc.body.appendChild(wrap)
+    flushRaf()
+    assert.match(iframe.srcdoc, /<div id="ok">Ready<\/div>/)
+    wrap._a2uiCleanup()
+
+    // Disposing a never-connected visual cancels its pending rAF and never populates srcdoc
+    const orphaned = createSandboxVisualElement(
+      { id: 'v_orphan', type: 'SandboxVisual', title: 'Orphan', height: 220, html: '<div>Gone</div>', css: '', js: '' },
+      { bridgeContext: { allowedDocIds: new Set(['d1']), defaultDocId: 'd1' } },
+    )
+    const orphanFrame = orphaned.querySelector('iframe.a2ui-sandbox-frame')
+    orphaned._a2uiCleanup()
+    doc.body.appendChild(orphaned)
+    flushRaf()
+    assert.equal(orphanFrame.srcdoc, '')
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCancelRaf
+  }
+})
+
+test('SandboxVisual survives unrelated window messages and theme mutations before initial DOM connection, then cleans up after detach', () => {
+  const { doc, win } = createMiniDom()
+  const rafQueue = []
+  const fakeRaf = (cb) => { rafQueue.push(cb); return rafQueue.length }
+  const fakeCancelRaf = () => {}
+  const observerCallbacks = []
+  class FakeMutationObserver {
+    constructor(cb) { observerCallbacks.push(cb) }
+    observe() {}
+    disconnect() { this.disconnected = true }
+  }
+
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCancelRaf = globalThis.cancelAnimationFrame
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = FakeMutationObserver
+  globalThis.requestAnimationFrame = fakeRaf
+  globalThis.cancelAnimationFrame = fakeCancelRaf
+
+  try {
+    const wrap = createSandboxVisualElement(
+      { id: 'v_preconn', type: 'SandboxVisual', title: 'Preconnect', height: 320, html: '<div>Live</div>', css: '', js: 'void 0' },
+      { bridgeContext: { allowedDocIds: new Set(['d1']), defaultDocId: 'd1' } },
+    )
+    const iframe = wrap.querySelector('iframe.a2ui-sandbox-frame')
+
+    // Unrelated message + theme mutation while wrap is still detached must NOT dispose controller
+    win.dispatchEvent({ type: 'message', origin: 'https://other.example', source: {}, data: { type: 'unrelated' } })
+    observerCallbacks.forEach(cb => cb([]))
+
+    // Connect wrap and mount via rAF
+    doc.body.appendChild(wrap)
+    while (rafQueue.length) rafQueue.shift()(16)
+    assert.match(iframe.srcdoc, /<div>Live<\/div>/)
+
+    // Controller must still be alive and respond to valid ep:resize messages
+    const tokenMatch = iframe.srcdoc.match(/var TOKEN = "([^"]+)"/)
+    assert.ok(tokenMatch)
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: iframe.contentWindow,
+      data: { token: tokenMatch[1], type: 'ep:resize', height: 480 },
+    })
+    assert.equal(iframe.style.height, '480px')
+
+    // After being connected once, removing from DOM and receiving an event cleans up listeners
+    wrap.remove()
+    win.dispatchEvent({ type: 'message', origin: 'null', source: {}, data: {} })
+    assert.equal(win._listenerCount('message'), 0)
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCancelRaf
+  }
+})
+
+test('SandboxVisual ignores pre-mount about:blank loads during async KaTeX mount, tolerates a stale pre-ready load, and still blocks self-navigation', async () => {
+  const { doc, win } = createMiniDom()
+  win.katex = katex
+  win.location = { origin: 'http://localhost', href: 'http://localhost/' }
+  doc.styleSheets = []
+
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const prevMut = globalThis.MutationObserver
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCancelRaf = globalThis.cancelAnimationFrame
+  globalThis.document = doc
+  globalThis.window = win
+  globalThis.MutationObserver = undefined
+  globalThis.requestAnimationFrame = undefined
+  globalThis.cancelAnimationFrame = undefined
+
+  try {
+    const wrap = createSandboxVisualElement(
+      {
+        id: 'v_math_race',
+        type: 'SandboxVisual',
+        title: 'Math Visual',
+        height: 360,
+        html: '<div class="ep-card">$$\\sigma(x) = \\frac{1}{1 + e^{-x}}$$</div>',
+        css: '',
+        js: 'void 0',
+      },
+      { bridgeContext: { allowedDocIds: new Set(['d1']), defaultDocId: 'd1' } },
+    )
+    const iframe = wrap.querySelector('iframe.a2ui-sandbox-frame')
+    const errorBanner = wrap.querySelector('.a2ui-sandbox-error')
+
+    // Connect iframe BEFORE async loadOfflineKatexCss().then(applySrcdoc) resolves
+    doc.body.appendChild(wrap)
+
+    // 1. Browser fires initial about:blank load before srcdoc is ever assigned -> must NOT trigger kill-switch
+    iframe.dispatchEvent({ type: 'load' })
+    assert.equal(errorBanner.classList.contains('hidden'), true, 'Pre-mount about:blank load must not show error banner')
+
+    // Wait for loadOfflineKatexCss().then(applySrcdoc) microtask(s)
+    await new Promise((r) => setTimeout(r, 10))
+    assert.match(iframe.srcdoc, /ep-math-display/, 'Async math srcdoc must populate cleanly')
+    assert.equal(errorBanner.classList.contains('hidden'), true)
+
+    // 2. Simulate WebKit stale about:blank load arriving AFTER applySrcdoc but BEFORE ep:ready
+    const tokenMatch = iframe.srcdoc.match(/var TOKEN = "([^"]+)"/)
+    assert.ok(tokenMatch, 'Expected channel token in srcdoc')
+    iframe.dispatchEvent({ type: 'load' })
+    assert.equal(errorBanner.classList.contains('hidden'), true)
+    assert.match(iframe.srcdoc, /ep-math-display/)
+
+    // Now our real srcdoc runs its bridge and posts ep:ready, then finishes loading
+    win.dispatchEvent({
+      type: 'message',
+      origin: 'null',
+      source: iframe.contentWindow,
+      data: { token: tokenMatch[1], type: 'ep:ready' },
+    })
+    iframe.dispatchEvent({ type: 'load' })
+    assert.equal(errorBanner.classList.contains('hidden'), true, 'Real srcdoc load after stale about:blank load must succeed')
+    assert.match(iframe.srcdoc, /ep-math-display/)
+
+    // 3. Genuine unexpected self-navigation AFTER real load must STILL fire the kill-switch
+    iframe.dispatchEvent({ type: 'load' })
+    assert.equal(iframe.srcdoc, '', 'Unexpected post-load navigation must wipe iframe.srcdoc')
+    assert.equal(errorBanner.classList.contains('hidden'), false, 'Kill-switch must display error banner on genuine self-navigation')
+
+    // Kill-switch's own empty-srcdoc load must not loop or break Reset
+    iframe.dispatchEvent({ type: 'load' })
+    const resetBtn = wrap.querySelectorAll('.a2ui-sandbox-btn')[0]
+    resetBtn.click()
+    await new Promise((r) => setTimeout(r, 10))
+    assert.match(iframe.srcdoc, /ep-math-display/, 'Reset must recover cleanly after kill-switch')
+    assert.equal(errorBanner.classList.contains('hidden'), true)
+
+    wrap._a2uiCleanup()
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+    globalThis.MutationObserver = prevMut
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCancelRaf
+  }
+})

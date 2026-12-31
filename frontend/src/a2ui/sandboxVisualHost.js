@@ -1512,6 +1512,7 @@ ${safeCss}
   }
   document.addEventListener('input', onRangeEvent, true);
   document.addEventListener('change', onRangeEvent, true);
+  post({ type: 'ep:ready' });
   function attachObserver() {
     var root = document.getElementById('__ep_root__');
     syncAllRanges(document);
@@ -1652,7 +1653,14 @@ function mountSandboxFrameController(iframe, component, {
   t,
 }) {
   let channelToken = generateChannelToken()
+  let hasMountedSrcdoc = false
   let allowNextLoad = false
+  let expectingKillResetLoad = false
+  let sawReadyForMount = false
+  let consumedPreReadyLoad = false
+  let hasBeenConnected = Boolean(iframe.isConnected)
+  let pendingMountRaf = 0
+  let rearmExpireTimer = 0
   let lastAgentDispatchAt = 0
   let mountSeq = 0
   let pngReqSeq = 0
@@ -1680,6 +1688,20 @@ function mountSandboxFrameController(iframe, component, {
     pendingPngs.clear()
   }
 
+  const cancelPendingMount = () => {
+    if (pendingMountRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(pendingMountRaf)
+    }
+    pendingMountRaf = 0
+  }
+
+  const clearRearmExpireTimer = () => {
+    if (rearmExpireTimer) {
+      clearTimeout(rearmExpireTimer)
+      rearmExpireTimer = 0
+    }
+  }
+
   const showError = (msg) => {
     if (!errorBanner) return
     errorBanner.textContent = msg || component.fallbackText || t('chat:a2ui.sandboxError') || 'Visual failed to render.'
@@ -1689,6 +1711,9 @@ function mountSandboxFrameController(iframe, component, {
   const mountSrcdoc = () => {
     if (disposed) return
     rejectPendingPngs('Sandbox frame reloaded')
+    cancelPendingMount()
+    clearRearmExpireTimer()
+    if (iframe.isConnected) hasBeenConnected = true
     const seq = ++mountSeq
     const rawHtml = component.html || ''
     const { html: mathHtml, hasMath } = renderSandboxHtmlMath(rawHtml)
@@ -1697,8 +1722,14 @@ function mountSandboxFrameController(iframe, component, {
 
     const applySrcdoc = (finalHtml, extraCss = '') => {
       if (disposed || seq !== mountSeq) return
+      clearRearmExpireTimer()
+      if (iframe.isConnected) hasBeenConnected = true
       channelToken = generateChannelToken()
+      hasMountedSrcdoc = true
       allowNextLoad = true
+      expectingKillResetLoad = false
+      sawReadyForMount = false
+      consumedPreReadyLoad = false
       if (errorBanner) {
         errorBanner.classList.add('hidden')
         errorBanner.textContent = ''
@@ -1731,31 +1762,90 @@ function mountSandboxFrameController(iframe, component, {
     })
   }
 
+  // Defer initial srcdoc assignment until the iframe is connected to the live DOM so WebKit/Chromium
+  // never discard or stall an off-DOM srcdoc initialization.
+  const scheduleInitialMount = (remainingFrames = 120) => {
+    if (disposed || pendingMountRaf) return
+    if (iframe.isConnected) {
+      hasBeenConnected = true
+      mountSrcdoc()
+      return
+    }
+    if (remainingFrames <= 0) return
+    pendingMountRaf = requestAnimationFrame(() => {
+      pendingMountRaf = 0
+      if (disposed) return
+      if (iframe.isConnected) {
+        hasBeenConnected = true
+        mountSrcdoc()
+        return
+      }
+      scheduleInitialMount(remainingFrames - 1)
+    })
+  }
+
   // Kill-switch against unexpected iframe self-navigation (any load not initiated by mountSrcdoc)
   const onLoad = () => {
+    if (disposed || !hasMountedSrcdoc) return
+    if (expectingKillResetLoad) {
+      expectingKillResetLoad = false
+      return
+    }
     if (allowNextLoad) {
       allowNextLoad = false
+      clearRearmExpireTimer()
+      if (!sawReadyForMount) {
+        consumedPreReadyLoad = true
+      }
       return
     }
     channelToken = generateChannelToken()
-    allowNextLoad = true
+    expectingKillResetLoad = true
+    allowNextLoad = false
+    sawReadyForMount = false
+    consumedPreReadyLoad = false
+    clearRearmExpireTimer()
     iframe.srcdoc = ''
     showError()
   }
   iframe.addEventListener('load', onLoad)
 
   const onMessage = (event) => {
-    if (disposed || !iframe.isConnected) {
-      cleanup()
+    if (disposed) return
+    if (!iframe.isConnected) {
+      if (hasBeenConnected) cleanup()
       return
     }
+    hasBeenConnected = true
     if (!isValidSandboxMessage(event, iframe.contentWindow, channelToken)) return
     const msg = event.data
-    if (msg.type === 'ep:resize') {
-      if (typeof onResize === 'function') onResize(msg.height)
-    } else if (msg.type === 'ep:loaded') {
+    if (msg.type === 'ep:ready') {
+      if (!sawReadyForMount) {
+        sawReadyForMount = true
+        if (consumedPreReadyLoad) {
+          // A stale pre-srcdoc about:blank load fired after applySrcdoc but before our srcdoc ran;
+          // re-arm one load allowance for the real srcdoc load completing next.
+          consumedPreReadyLoad = false
+          allowNextLoad = true
+        }
+      }
+      return
+    }
+    if (msg.type === 'ep:loaded') {
       loadedForCurrentMount = true
       settleLoadedWaiters()
+      if (allowNextLoad) {
+        const expectedSeq = mountSeq
+        clearRearmExpireTimer()
+        rearmExpireTimer = setTimeout(() => {
+          rearmExpireTimer = 0
+          if (!disposed && expectedSeq === mountSeq) allowNextLoad = false
+        }, 50)
+      }
+      return
+    }
+    if (msg.type === 'ep:resize') {
+      if (typeof onResize === 'function') onResize(msg.height)
     } else if (msg.type === 'ep:png' && msg.requestId) {
       const pending = pendingPngs.get(msg.requestId)
       if (!pending) return
@@ -1787,10 +1877,12 @@ function mountSandboxFrameController(iframe, component, {
   let themeObserver = null
   if (typeof MutationObserver !== 'undefined' && document.body) {
     themeObserver = new MutationObserver(() => {
-      if (disposed || !iframe.isConnected) {
-        cleanup()
+      if (disposed) return
+      if (!iframe.isConnected) {
+        if (hasBeenConnected) cleanup()
         return
       }
+      hasBeenConnected = true
       try {
         const themeTokens = readEasyPaperThemeTokens()
         iframe.style.colorScheme = themeTokens['--ep-color-scheme'] || 'dark'
@@ -1861,6 +1953,8 @@ function mountSandboxFrameController(iframe, component, {
     if (disposed) return
     disposed = true
     rejectPendingPngs('Sandbox frame disposed')
+    cancelPendingMount()
+    clearRearmExpireTimer()
     iframe.removeEventListener('load', onLoad)
     window.removeEventListener('message', onMessage)
     if (themeObserver) {
@@ -1870,7 +1964,11 @@ function mountSandboxFrameController(iframe, component, {
   }
 
   window.addEventListener('message', onMessage)
-  mountSrcdoc()
+  if (iframe.isConnected || typeof requestAnimationFrame !== 'function') {
+    mountSrcdoc()
+  } else {
+    scheduleInitialMount()
+  }
   return { reset: mountSrcdoc, capturePng, cleanup }
 }
 
@@ -2016,7 +2114,7 @@ export function createSandboxVisualElement(component, {
   iframe.className = 'a2ui-sandbox-frame'
   iframe.setAttribute('sandbox', 'allow-scripts')
   iframe.setAttribute('referrerpolicy', 'no-referrer')
-  iframe.setAttribute('loading', 'lazy')
+  iframe.setAttribute('loading', 'eager')
   iframe.setAttribute('title', displayTitle)
 
   let baseHeight = clampSandboxHeight(component.height, maxHeight)

@@ -117,7 +117,7 @@ import {
   clipRectToBounds,
   createSelectionRect,
   measureFixedCoordinateFrame,
-  resolveDragSelection,
+  resolveLibraryDragSelection,
   toMarqueeStyleRect,
 } from './library-selection.js'
 import { globalAnalyticsTracker } from './readingAnalytics.js'
@@ -8970,14 +8970,27 @@ function updateLibraryCategoryFilterVisibility(
 // ── 여러 논문 비교 채팅: 라이브러리 선택 모드 ──────────────
 // ── 라이브러리 논문 선택 모드 & 하단 플로팅 알약 툴바 ──
 const selectedDocIds = new Set()
+const selectedFolderIds = new Set()
 
 function getVisibleDocIds() {
   if (!libraryGrid) return []
   return [...new Set(Array.from(libraryGrid.querySelectorAll('.doc-card[data-id], .doc-list-row[data-id]'), el => el.dataset.id))]
 }
 
+function getVisibleFolderIds() {
+  if (!libraryGrid) return []
+  return [...new Set(Array.from(libraryGrid.querySelectorAll('.library-folder-card[data-folder-id]'), el => el.dataset.folderId))]
+}
+
+function hasLibrarySelection() {
+  return selectedDocIds.size > 0 || selectedFolderIds.size > 0
+}
+
 function selectAllVisibleDocs() {
-  replaceDocSelection(new Set([...selectedDocIds, ...getVisibleDocIds()]))
+  replaceLibrarySelection(
+    new Set([...selectedDocIds, ...getVisibleDocIds()]),
+    new Set([...selectedFolderIds, ...getVisibleFolderIds()]),
+  )
 }
 
 function toggleDocSelection(docId) {
@@ -8988,6 +9001,17 @@ function toggleDocSelection(docId) {
     selectedDocIds.add(docId)
   }
   updateDocCardSelectionVisuals(docId)
+  updateSelectToolbarUI()
+}
+
+function toggleFolderSelection(folderId) {
+  if (isMinimalUi()) return
+  if (selectedFolderIds.has(folderId)) {
+    selectedFolderIds.delete(folderId)
+  } else {
+    selectedFolderIds.add(folderId)
+  }
+  updateFolderCardSelectionVisuals(folderId)
   updateSelectToolbarUI()
 }
 
@@ -9007,10 +9031,25 @@ function updateDocCardSelectionVisuals(docId) {
   })
 }
 
+function updateFolderCardSelectionVisuals(folderId) {
+  const isSelected = selectedFolderIds.has(folderId)
+  const els = document.querySelectorAll(`.library-folder-card[data-folder-id="${CSS.escape(folderId)}"]`)
+  els.forEach(el => {
+    el.classList.toggle('folder-card-selected', isSelected)
+    if (isSelected) el.setAttribute('aria-selected', 'true')
+    else el.removeAttribute('aria-selected')
+  })
+}
+
 function clearDocSelection() {
   selectedDocIds.clear()
+  selectedFolderIds.clear()
   libraryGrid?.classList.remove('selection-mode')
   document.querySelectorAll('.doc-card-selected').forEach(el => el.classList.remove('doc-card-selected'))
+  document.querySelectorAll('.folder-card-selected').forEach(el => {
+    el.classList.remove('folder-card-selected')
+    el.removeAttribute('aria-selected')
+  })
   document.querySelectorAll('.doc-card-check-btn.checked').forEach(el => {
     el.classList.remove('checked')
     el.setAttribute('aria-pressed', 'false')
@@ -9020,13 +9059,23 @@ function clearDocSelection() {
   updateSelectToolbarUI()
 }
 
-function replaceDocSelection(nextIds) {
+function replaceLibrarySelection(nextDocIds, nextFolderIds = selectedFolderIds) {
   if (isMinimalUi()) { clearDocSelection(); return }
-  const affectedIds = new Set([...selectedDocIds, ...nextIds])
+  const affectedDocIds = new Set([...selectedDocIds, ...nextDocIds])
   selectedDocIds.clear()
-  nextIds.forEach(id => selectedDocIds.add(id))
-  affectedIds.forEach(id => updateDocCardSelectionVisuals(id))
+  nextDocIds.forEach(id => selectedDocIds.add(id))
+  affectedDocIds.forEach(id => updateDocCardSelectionVisuals(id))
+
+  const affectedFolderIds = new Set([...selectedFolderIds, ...nextFolderIds])
+  selectedFolderIds.clear()
+  nextFolderIds.forEach(id => selectedFolderIds.add(id))
+  affectedFolderIds.forEach(id => updateFolderCardSelectionVisuals(id))
+
   updateSelectToolbarUI()
+}
+
+function replaceDocSelection(nextIds) {
+  replaceLibrarySelection(nextIds, selectedFolderIds)
 }
 
 function pageAiContext(kind) {
@@ -9037,13 +9086,13 @@ function pageAiContext(kind) {
 }
 
 function updateSelectToolbarUI() {
-  const count = selectedDocIds.size
   const toolbar = $('lib-select-toolbar')
-  if (toolbar) renderSelectToolbar(toolbar, count)
+  if (toolbar) renderSelectToolbar(toolbar, selectedDocIds.size, selectedFolderIds.size)
   document.dispatchEvent(new CustomEvent('easypaper:ai-context-changed'))
 }
 
-function renderSelectToolbar(toolbar, count) {
+function renderSelectToolbar(toolbar, docCount, folderCount = 0) {
+  const count = docCount + folderCount
   const exportMenu = $('lib-select-export-menu')
   const exportBtnEl = $('lib-select-export-citations-btn')
   if (count > 0 && state.currentLibraryTab !== 'trash') {
@@ -9051,15 +9100,30 @@ function renderSelectToolbar(toolbar, count) {
     const countEl = $('lib-select-count')
     if (countEl) countEl.textContent = t('library:selection.count', { count })
 
-    const compareBtn = $('lib-select-compare-btn')
-    if (compareBtn) compareBtn.disabled = (count < 2 || count > 5)
-
+    const hasDocs = docCount > 0
     const isGeneral = workspaceModeController.getMode() === 'general'
-    $('lib-select-cite-btn')?.classList.toggle('hidden', isGeneral)
-    $('lib-select-export-wrap')?.classList.toggle('hidden', isGeneral)
+    $('lib-select-read-btn')?.classList.toggle('hidden', !hasDocs)
+    $('lib-select-fav-btn')?.classList.toggle('hidden', !hasDocs)
+    $('lib-select-cache-btn')?.classList.toggle('hidden', !hasDocs)
+    const compareBtn = $('lib-select-compare-btn')
+    if (compareBtn) {
+      compareBtn.classList.toggle('hidden', !hasDocs)
+      compareBtn.disabled = (docCount < 2 || docCount > 5)
+    }
 
-    const visibleIds = getVisibleDocIds()
-    const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedDocIds.has(id))
+    $('lib-select-cite-btn')?.classList.toggle('hidden', !hasDocs || isGeneral)
+    $('lib-select-export-wrap')?.classList.toggle('hidden', !hasDocs || isGeneral)
+    if (!hasDocs) {
+      exportMenu?.classList.add('hidden')
+      exportBtnEl?.setAttribute('aria-expanded', 'false')
+    }
+
+    const visibleDocIds = getVisibleDocIds()
+    const visibleFolderIds = getVisibleFolderIds()
+    const totalVisible = visibleDocIds.length + visibleFolderIds.length
+    const allSelected = totalVisible > 0
+      && visibleDocIds.every(id => selectedDocIds.has(id))
+      && visibleFolderIds.every(id => selectedFolderIds.has(id))
     const selectAllBtn = $('lib-select-all-btn')
     if (selectAllBtn) selectAllBtn.textContent = allSelected ? '선택 해제' : '전체 선택'
   } else {
@@ -9085,14 +9149,16 @@ async function runLibraryBatch(ids, action) {
 
 function initSelectToolbarEvents() {
   $('lib-select-all-btn')?.addEventListener('click', () => {
-    const visibleIds = getVisibleDocIds()
-    const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedDocIds.has(id))
+    const visibleDocIds = getVisibleDocIds()
+    const visibleFolderIds = getVisibleFolderIds()
+    const totalVisible = visibleDocIds.length + visibleFolderIds.length
+    const allSelected = totalVisible > 0
+      && visibleDocIds.every(id => selectedDocIds.has(id))
+      && visibleFolderIds.every(id => selectedFolderIds.has(id))
     if (allSelected) {
       clearDocSelection()
     } else {
-      visibleIds.forEach(id => selectedDocIds.add(id))
-      visibleIds.forEach(id => updateDocCardSelectionVisuals(id))
-      updateSelectToolbarUI()
+      selectAllVisibleDocs()
     }
   })
 
@@ -9194,23 +9260,100 @@ function initSelectToolbarEvents() {
   })
 
   $('lib-select-delete-btn')?.addEventListener('click', async () => {
-    if (selectedDocIds.size === 0) return
-    const ids = Array.from(selectedDocIds)
-    const count = ids.length
-    const ok = await showCustomConfirm(`선택한 ${count}개 ${documentUiCopy('논문을', workspaceModeController.getMode())} 삭제할까요? (휴지통으로 이동합니다)`, { title: documentUiCopy('논문 삭제', workspaceModeController.getMode()), confirmText: '삭제', danger: true })
-    if (!ok) return
-    try {
-      const trashed = []
-      const succeeded = await runLibraryBatch(ids, async id => {
-        await deleteLibraryDoc(id)
-        trashed.push(id)
-      })
-      if (trashed.length) pushLibraryUndo({ kind: 'trash', ids: trashed })
-      if (succeeded) showToast(`${count}개 ${documentUiCopy('논문이', workspaceModeController.getMode())} 휴지통으로 이동되었습니다.`, 'success')
-      await renderLibrary()
-    } catch {
-      showToast('삭제 실패', 'error')
+    if (!hasLibrarySelection()) return
+    const docIds = Array.from(selectedDocIds)
+    const folderIds = Array.from(selectedFolderIds)
+
+    if (folderIds.length === 0) {
+      const count = docIds.length
+      const ok = await showCustomConfirm(`선택한 ${count}개 ${documentUiCopy('논문을', workspaceModeController.getMode())} 삭제할까요? (휴지통으로 이동합니다)`, { title: documentUiCopy('논문 삭제', workspaceModeController.getMode()), confirmText: '삭제', danger: true })
+      if (!ok) return
+      try {
+        const trashed = []
+        const succeeded = await runLibraryBatch(docIds, async id => {
+          await deleteLibraryDoc(id)
+          trashed.push(id)
+        })
+        if (trashed.length) pushLibraryUndo({ kind: 'trash', ids: trashed })
+        if (succeeded) showToast(`${count}개 ${documentUiCopy('논문이', workspaceModeController.getMode())} 휴지통으로 이동되었습니다.`, 'success')
+        await renderLibrary()
+      } catch {
+        showToast('삭제 실패', 'error')
+      }
+      return
     }
+
+    const folderById = new Map(libraryFolders.map(folder => [folder.id, folder]))
+    const selectedFolderSet = new Set(folderIds)
+    const topFolders = folderIds
+      .map(id => folderById.get(id))
+      .filter(Boolean)
+      .filter(folder => !folderPath(folder.parent_id).some(ancestor => selectedFolderSet.has(ancestor.id)))
+
+    if (docIds.length === 0 && topFolders.length === 1) {
+      try {
+        await requestDeleteFolder(topFolders[0])
+      } catch (err) {
+        showToast(err.message || '삭제 실패', 'error')
+      }
+      return
+    }
+
+    const allFolderTreeIds = new Set()
+    topFolders.forEach(folder => folderDescendants(folder.id).forEach(id => allFolderTreeIds.add(id)))
+    const childFolderCount = Math.max(0, allFolderTreeIds.size - topFolders.length)
+    const papersInTree = currentLibraryDocs.filter(doc => allFolderTreeIds.has(doc.folder_id))
+    const mode = workspaceModeController.getMode()
+    const baseConfirm = docIds.length === 0
+      ? t('library:folder.bulkDeleteConfirm', { count: topFolders.length })
+      : (mode === 'general'
+        ? t('library:folder.bulkDeleteMixedConfirmDocument', { folderCount: topFolders.length, docCount: docIds.length })
+        : t('library:folder.bulkDeleteMixedConfirmPaper', { folderCount: topFolders.length, docCount: docIds.length }))
+    const childNotice = childFolderCount > 0
+      ? `\n${t('library:folder.bulkDeleteSubfolders', { count: childFolderCount })}`
+      : ''
+    const ok = await showCustomConfirm(`${baseConfirm}${childNotice}`, { title: '폴더 삭제', confirmText: '삭제', danger: true })
+    if (!ok) return
+
+    let deletePapers = false
+    if (papersInTree.length > 0) {
+      const choice = await showFolderContentsDeleteDialog(papersInTree.length)
+      if (choice === null) return
+      deletePapers = choice
+    }
+
+    const docFolderById = new Map(currentLibraryDocs.map(doc => [doc.id, doc.folder_id]))
+    const docsToDelete = deletePapers
+      ? docIds.filter(id => !allFolderTreeIds.has(docFolderById.get(id)))
+      : docIds
+
+    const tasks = [
+      ...docsToDelete.map(id => ({ kind: 'doc', id, promise: deleteLibraryDoc(id) })),
+      ...topFolders.map(folder => ({ kind: 'folder', id: folder.id, promise: deleteLibraryFolder(folder.id, deletePapers, mode) })),
+    ]
+    const results = await Promise.allSettled(tasks.map(task => task.promise))
+    const failedDocIds = []
+    const failedFolderIds = []
+    results.forEach((result, index) => {
+      if (result.status === 'rejected') {
+        const task = tasks[index]
+        if (task.kind === 'doc') failedDocIds.push(task.id)
+        else failedFolderIds.push(task.id)
+      }
+    })
+    const deletedAnyFolder = topFolders.length > failedFolderIds.length
+    if (deletedAnyFolder) libraryUndoStack.length = 0
+    replaceLibrarySelection(new Set(failedDocIds), new Set(failedFolderIds))
+    const failedTotal = failedDocIds.length + failedFolderIds.length
+    if (failedTotal > 0) {
+      showToast(t('library:batch.failure', { success: tasks.length - failedTotal, failed: failedTotal }),
+        failedTotal === tasks.length ? 'error' : 'warning')
+    } else if (docIds.length === 0) {
+      showToast(t('library:folder.bulkDeleteDeleted', { count: topFolders.length }), 'success')
+    } else {
+      showToast(t('library:folder.bulkDeleteMixedDeleted', { count: topFolders.length + docIds.length }), 'success')
+    }
+    await renderLibrary()
   })
 
   $('lib-select-close-btn')?.addEventListener('click', () => {
@@ -9249,7 +9392,7 @@ function initLibraryDragSelection() {
 
   const finishDragSelection = (event, cancelled = false) => {
     if (!dragState || event.pointerId !== dragState.pointerId) return
-    if (cancelled) replaceDocSelection(dragState.baseIds)
+    if (cancelled) replaceLibrarySelection(dragState.baseSelection.docIds, dragState.baseSelection.folderIds)
     if (dragSurface.hasPointerCapture?.(event.pointerId)) {
       dragSurface.releasePointerCapture(event.pointerId)
     }
@@ -9271,13 +9414,16 @@ function initLibraryDragSelection() {
     ) return
 
     const toggle = event.ctrlKey || event.metaKey
-    const baseIds = new Set(selectedDocIds)
-    if (!toggle) replaceDocSelection(new Set())
+    const baseSelection = {
+      docIds: new Set(selectedDocIds),
+      folderIds: new Set(selectedFolderIds),
+    }
+    if (!toggle) replaceLibrarySelection(new Set(), new Set())
     dragState = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      baseIds,
+      baseSelection,
       toggle,
       active: false,
     }
@@ -9318,24 +9464,37 @@ function initLibraryDragSelection() {
       gridRect.width > 0 &&
       gridRect.height > 0 &&
       getComputedStyle(libraryGrid).overflowY !== 'visible'
-    const seenIds = new Set()
-    const items = []
+    const seenDocIds = new Set()
+    const docItems = []
     for (const element of libraryGrid.querySelectorAll('.doc-card[data-id], .doc-list-row[data-id]')) {
       const id = element.dataset.id
-      if (!id || seenIds.has(id)) continue
-      seenIds.add(id)
+      if (!id || seenDocIds.has(id)) continue
+      seenDocIds.add(id)
       const rect = clipToGrid
         ? clipRectToBounds(element.getBoundingClientRect(), gridRect)
         : element.getBoundingClientRect()
       if (!rect) continue
-      items.push({ id, rect })
+      docItems.push({ id, rect })
     }
-    replaceDocSelection(resolveDragSelection(
-      dragState.baseIds,
-      items,
+    const seenFolderIds = new Set()
+    const folderItems = []
+    for (const element of libraryGrid.querySelectorAll('.library-folder-card[data-folder-id]')) {
+      const id = element.dataset.folderId
+      if (!id || seenFolderIds.has(id)) continue
+      seenFolderIds.add(id)
+      const rect = clipToGrid
+        ? clipRectToBounds(element.getBoundingClientRect(), gridRect)
+        : element.getBoundingClientRect()
+      if (!rect) continue
+      folderItems.push({ id, rect })
+    }
+    const nextSelection = resolveLibraryDragSelection(
+      dragState.baseSelection,
+      { docs: docItems, folders: folderItems },
       selectionRect,
       dragState.toggle,
-    ))
+    )
+    replaceLibrarySelection(nextSelection.docIds, nextSelection.folderIds)
     event.preventDefault()
   })
 
@@ -9346,7 +9505,7 @@ function initLibraryDragSelection() {
     if (dragSurface.hasPointerCapture?.(dragState.pointerId)) {
       dragSurface.releasePointerCapture(dragState.pointerId)
     }
-    replaceDocSelection(dragState.baseIds)
+    replaceLibrarySelection(dragState.baseSelection.docIds, dragState.baseSelection.folderIds)
     dragState = null
     removeMarquee()
   })
@@ -9430,8 +9589,13 @@ document.addEventListener('keydown', async e => {
     if (moveLibraryFocus(e.key)) e.preventDefault()
     return
   }
-  const folder = libraryFolders.find(candidate => candidate.id === item?.dataset.folderId) || null
-  const targetDocId = item ? item.dataset.id : selectedDocIds.size === 1 ? [...selectedDocIds][0] : null
+  const targetFolderId = item
+    ? item.dataset.folderId
+    : (selectedDocIds.size === 0 && selectedFolderIds.size === 1 ? [...selectedFolderIds][0] : null)
+  const folder = libraryFolders.find(candidate => candidate.id === targetFolderId) || null
+  const targetDocId = item
+    ? item.dataset.id
+    : (selectedFolderIds.size === 0 && selectedDocIds.size === 1 ? [...selectedDocIds][0] : null)
   const doc = currentLibraryDocs.find(candidate => candidate.id === targetDocId) || null
   if (action === 'clear') {
     clearDocSelection()
@@ -9467,14 +9631,24 @@ document.addEventListener('keydown', async e => {
       if (doc && !isMinimalUi()) showDocPreview(doc)
     } else if (action === 'delete') {
       const index = libraryItems().indexOf(item)
-      if (selectedDocIds.size) $('lib-select-delete-btn')?.click()
+      if (hasLibrarySelection()) $('lib-select-delete-btn')?.click()
       else if (folder) await requestDeleteFolder(folder)
       else if (doc && inTrash) item.querySelector('.doc-permanent-delete-btn')?.click()
       else if (doc) await deleteDocFromContextMenu(doc)
       // The next item takes the place of the deleted one.
       if (index >= 0 && document.activeElement === document.body) focusLibraryItem(libraryItemKey(libraryItems()[index] || libraryItems().at(-1)))
     } else if (action === 'cut') {
-      if (selectedDocIds.size || doc) {
+      if (selectedDocIds.size && selectedFolderIds.size) {
+        const docIds = [...selectedDocIds]
+        const folderIds = [...selectedFolderIds]
+        libraryClipboard = { kind: 'mixed', mode: 'cut', docIds, folderIds }
+        showToast(t('library:selection.cutMixed', { count: docIds.length + folderIds.length }), 'info')
+      } else if (selectedFolderIds.size) {
+        const ids = [...selectedFolderIds]
+        libraryClipboard = { kind: 'folders', mode: 'cut', ids }
+        const singleFolder = ids.length === 1 ? libraryFolders.find(candidate => candidate.id === ids[0]) : null
+        showToast(singleFolder ? `“${singleFolder.name}” 폴더를 잘라냈습니다.` : t('library:selection.cutFolders', { count: ids.length }), 'info')
+      } else if (selectedDocIds.size || doc) {
         const ids = selectedDocIds.size ? [...selectedDocIds] : [doc.id]
         libraryClipboard = { kind: 'documents', mode: 'cut', ids }
         showToast(`${ids.length}개 ${documentUiCopy('논문을', workspaceModeController.getMode())} 잘라냈습니다.`, 'info')
@@ -9497,6 +9671,27 @@ async function pasteLibraryClipboard() {
       if (!folder) throw new Error('잘라낸 폴더를 찾을 수 없습니다.')
       if (folder.id === activeLibraryFolderId || folderDescendants(folder.id).has(activeLibraryFolderId)) throw new Error('폴더를 자기 자신 또는 하위 폴더에 붙여넣을 수 없습니다.')
       await moveFolderWithUndo(folder, activeLibraryFolderId)
+    } else if (libraryClipboard.kind === 'folders' && libraryClipboard.ids?.length) {
+      const folders = libraryClipboard.ids
+        .map(id => libraryFolders.find(candidate => candidate.id === id))
+        .filter(Boolean)
+      if (!folders.length) throw new Error('잘라낸 폴더를 찾을 수 없습니다.')
+      for (const folder of folders) {
+        if (folder.id === activeLibraryFolderId || folderDescendants(folder.id).has(activeLibraryFolderId)) {
+          throw new Error('폴더를 자기 자신 또는 하위 폴더에 붙여넣을 수 없습니다.')
+        }
+      }
+      await moveFoldersWithUndo(folders, activeLibraryFolderId)
+    } else if (libraryClipboard.kind === 'mixed') {
+      const folders = (libraryClipboard.folderIds || [])
+        .map(id => libraryFolders.find(candidate => candidate.id === id))
+        .filter(Boolean)
+      for (const folder of folders) {
+        if (folder.id === activeLibraryFolderId || folderDescendants(folder.id).has(activeLibraryFolderId)) {
+          throw new Error('폴더를 자기 자신 또는 하위 폴더에 붙여넣을 수 없습니다.')
+        }
+      }
+      await moveMixedWithUndo(libraryClipboard.docIds || [], folders, activeLibraryFolderId)
     } else if (libraryClipboard.ids?.length) {
       await moveDocumentsWithUndo(libraryClipboard.ids, activeLibraryFolderId)
     }
@@ -9644,6 +9839,25 @@ async function moveDocumentsWithUndo(docIds, folderId) {
 async function moveFolderWithUndo(folder, parentId) {
   await updateLibraryFolder(folder.id, { parent_id: parentId, move: true })
   if ((folder.parent_id || null) !== parentId) pushLibraryUndo({ kind: 'folderMove', id: folder.id, parentId: folder.parent_id || null })
+  clearDocSelection()
+}
+async function moveFoldersWithUndo(folders, parentId) {
+  const entries = folders.map(folder => ({ id: folder.id, parentId: folder.parent_id || null }))
+  await Promise.all(folders.map(folder => updateLibraryFolder(folder.id, { parent_id: parentId, move: true })))
+  if (entries.some(entry => entry.parentId !== parentId)) pushLibraryUndo({ kind: 'folderMoves', entries })
+  clearDocSelection()
+}
+async function moveMixedWithUndo(docIds, folders, parentId) {
+  const docEntries = docIds.map(id => ({ id, folderId: currentLibraryDocs.find(doc => doc.id === id)?.folder_id || null }))
+  const folderEntries = folders.map(folder => ({ id: folder.id, parentId: folder.parent_id || null }))
+  const ops = []
+  if (docIds.length) ops.push(moveLibraryDocuments(docIds, parentId))
+  folders.forEach(folder => ops.push(updateLibraryFolder(folder.id, { parent_id: parentId, move: true })))
+  await Promise.all(ops)
+  if (docEntries.some(entry => entry.folderId !== parentId) || folderEntries.some(entry => entry.parentId !== parentId)) {
+    pushLibraryUndo({ kind: 'mixedMove', docEntries, folderEntries })
+  }
+  clearDocSelection()
 }
 async function updateFolderWithUndo(folder, payload) {
   await updateLibraryFolder(folder.id, payload)
@@ -9663,6 +9877,14 @@ async function undoLastLibraryAction() {
     } else if (action.kind === 'trash') {
       for (const id of action.ids) await restoreLibraryDoc(id)
     } else if (action.kind === 'folderMove') await updateLibraryFolder(action.id, { parent_id: action.parentId, move: true })
+    else if (action.kind === 'folderMoves') {
+      for (const entry of action.entries) await updateLibraryFolder(entry.id, { parent_id: entry.parentId, move: true })
+    } else if (action.kind === 'mixedMove') {
+      const groups = new Map()
+      action.docEntries.forEach(entry => { const key = entry.folderId || ''; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(entry.id) })
+      for (const [folderId, ids] of groups) await moveLibraryDocuments(ids, folderId || null)
+      for (const entry of action.folderEntries) await updateLibraryFolder(entry.id, { parent_id: entry.parentId, move: true })
+    }
     else if (action.kind === 'folderUpdate') await updateLibraryFolder(action.id, action.payload)
     showToast('마지막 작업을 되돌렸습니다.', 'success')
     await renderLibrary()
@@ -9703,10 +9925,26 @@ function setFolderDropTarget(el, folderId) {
       const item = JSON.parse(raw)
       if (item.kind === 'document') await moveDocumentsWithUndo(item.ids, folderId)
       if (item.kind === 'folder') {
-        if (item.id === folderId || folderDescendants(item.id).has(folderId)) throw new Error('폴더를 자기 자신 또는 하위 폴더로 옮길 수 없습니다.')
-        const folder = libraryFolders.find(candidate => candidate.id === item.id)
-        if (!folder) throw new Error('폴더를 찾을 수 없습니다.')
-        await moveFolderWithUndo(folder, folderId)
+        const folderIds = Array.isArray(item.ids) && item.ids.length ? item.ids : [item.id]
+        const foldersToMove = []
+        for (const id of folderIds) {
+          if (id === folderId || folderDescendants(id).has(folderId)) throw new Error('폴더를 자기 자신 또는 하위 폴더로 옮길 수 없습니다.')
+          const folder = libraryFolders.find(candidate => candidate.id === id)
+          if (!folder) throw new Error('폴더를 찾을 수 없습니다.')
+          foldersToMove.push(folder)
+        }
+        if (foldersToMove.length === 1) await moveFolderWithUndo(foldersToMove[0], folderId)
+        else await moveFoldersWithUndo(foldersToMove, folderId)
+      }
+      if (item.kind === 'mixed') {
+        const foldersToMove = []
+        for (const id of (item.folderIds || [])) {
+          if (id === folderId || folderDescendants(id).has(folderId)) throw new Error('폴더를 자기 자신 또는 하위 폴더로 옮길 수 없습니다.')
+          const folder = libraryFolders.find(candidate => candidate.id === id)
+          if (!folder) throw new Error('폴더를 찾을 수 없습니다.')
+          foldersToMove.push(folder)
+        }
+        await moveMixedWithUndo(item.docIds || [], foldersToMove, folderId)
       }
       showToast('이동했습니다.', 'success'); await renderLibrary()
     } catch (err) { showToast(err.message || '이동 실패', 'error') }
@@ -9913,6 +10151,8 @@ async function requestDeleteFolder(folder) {
     deletePapers = choice
   }
   await deleteLibraryFolder(folder.id, deletePapers, workspaceModeController.getMode())
+  folderIds.forEach(id => selectedFolderIds.delete(id))
+  updateSelectToolbarUI()
   // A deleted folder cannot come back, and undo must not skip over it to an older action.
   libraryUndoStack.length = 0
   await renderLibrary()
@@ -9964,6 +10204,10 @@ function createFolderCard(folder) {
     : { rename: 'F2', info: 'Alt+Enter', remove: 'Delete' })
   card.dataset.folderId = folder.id
   card.style.setProperty('--folder-color', folder.color)
+  if (selectedFolderIds.has(folder.id)) {
+    card.classList.add('folder-card-selected')
+    card.setAttribute('aria-selected', 'true')
+  }
   const isListView = !isMinimalUi() && libraryViewMode === 'list'
   const paperCount = currentLibraryDocs.filter(doc => (doc.folder_id || null) === folder.id).length
   const childFolderCount = libraryFolders.filter(candidate => (candidate.parent_id || null) === folder.id).length
@@ -9993,10 +10237,30 @@ function createFolderCard(folder) {
     : `<div class="folder-card-icon">${icon('folder', 26, 'fill="currentColor" stroke="none"')}</div><div class="folder-card-body"><div class="folder-card-name" data-i18n-skip>${escapeHtml(folder.name)}</div><div class="folder-card-meta">${gridFolderMeta}</div></div>${menuHtml}`
   card.addEventListener('click', e => {
     if (e.target.closest('.folder-card-menu, .folder-card-rename-btn, .folder-card-open-btn') || card.querySelector('.folder-name-input')) return
+    if (isSelectionClick(e)) { card.focus(); toggleFolderSelection(folder.id); return }
     if (e.ctrlKey || e.metaKey) { card.focus(); return } // selects it for the keyboard without opening it
     navigateLibraryFolder(folder.id)
   })
-  card.addEventListener('dragstart', e => { e.dataTransfer.setData('application/x-easypaper-item', JSON.stringify({ kind: 'folder', id: folder.id })); e.dataTransfer.effectAllowed = 'move' })
+  card.addEventListener('dragstart', e => {
+    const useSelection = selectedFolderIds.has(folder.id)
+    const folderIds = useSelection ? Array.from(selectedFolderIds) : [folder.id]
+    const docIds = useSelection ? Array.from(selectedDocIds) : []
+    const payload = docIds.length > 0
+      ? { kind: 'mixed', docIds, folderIds }
+      : (folderIds.length > 1 ? { kind: 'folder', id: folder.id, ids: folderIds } : { kind: 'folder', id: folder.id })
+    e.dataTransfer.setData('application/x-easypaper-item', JSON.stringify(payload))
+    e.dataTransfer.effectAllowed = 'move'
+    card.classList.add('doc-dragging')
+    const totalCount = docIds.length + folderIds.length
+    if (totalCount > 1) {
+      const preview = createLibraryDragPreview(totalCount, { docCount: docIds.length, folderCount: folderIds.length })
+      e.dataTransfer.setDragImage(preview, 24, 24)
+    }
+  })
+  card.addEventListener('dragend', () => {
+    card.classList.remove('doc-dragging')
+    removeLibraryDragPreview()
+  })
   setFolderDropTarget(card, folder.id)
   const menu = card.querySelector('.folder-card-actions')
   menu.dataset.folderId = folder.id
@@ -10109,6 +10373,7 @@ function showLibraryContextMenu(event, { doc = null, folder = null } = {}) {
     menu.innerHTML = [
       libraryContextMenuItem('open-folder', '폴더 열기', 'folder'),
       '<div class="library-context-menu-separator" role="separator"></div>',
+      libraryContextMenuItem('select-folder', selectedFolderIds.has(folder.id) ? '선택 해제' : '선택', 'checkCircle'),
       libraryContextMenuItem('rename-folder', '이름 변경', 'edit3'),
       libraryContextMenuItem('color-folder', '폴더 색상', 'edit3'),
       libraryContextMenuItem('info-folder', '상세 정보', 'info'),
@@ -10127,7 +10392,7 @@ function showLibraryContextMenu(event, { doc = null, folder = null } = {}) {
 
   if (isMinimalUi()) {
     menu.querySelectorAll('[data-action]').forEach(item => {
-      if (['details', 'select', 'select-all', 'read', 'favorite', 'clear-cache'].includes(item.dataset.action)) item.remove()
+      if (['details', 'select', 'select-folder', 'select-all', 'read', 'favorite', 'clear-cache'].includes(item.dataset.action)) item.remove()
     })
   }
   document.body.appendChild(menu)
@@ -10163,6 +10428,7 @@ function showLibraryContextMenu(event, { doc = null, folder = null } = {}) {
           await renderLibrary()
         }
       } else if (action === 'open-folder') navigateLibraryFolder(folder.id)
+      else if (action === 'select-folder') toggleFolderSelection(folder.id)
       else if (action === 'rename-folder') startFolderRename(folder)
       else if (action === 'info-folder') showFolderInfoDialog(folder)
       else if (action === 'color-folder') {
@@ -10363,6 +10629,15 @@ async function renderLibrary({ useSnapshot = false } = {}) {
   async function drawLibrary({ documents: allDocs, folders }, refreshed) {
     if (tab !== 'trash') {
       libraryFolders = folders
+      const validFolderIds = new Set(libraryFolders.map(f => f.id))
+      let selectionPruned = false
+      for (const id of Array.from(selectedFolderIds)) {
+        if (!validFolderIds.has(id)) {
+          selectedFolderIds.delete(id)
+          selectionPruned = true
+        }
+      }
+      if (selectionPruned) updateSelectToolbarUI()
       if (activeLibraryFolderId && !libraryFolders.some(f => f.id === activeLibraryFolderId)) {
         activeLibraryFolderId = null
         if (history.state?.screen === 'library' && history.state?.page === 'library') {
@@ -11496,16 +11771,24 @@ function removeLibraryDragPreview() {
   activeLibraryDragPreview = null
 }
 
-function createLibraryDragPreview(count) {
+function createLibraryDragPreview(count, { docCount = count, folderCount = 0 } = {}) {
   removeLibraryDragPreview()
   const preview = document.createElement('div')
   preview.className = 'library-multi-drag-preview'
   preview.setAttribute('aria-hidden', 'true')
   const stackDepth = Math.min(count - 1, 3)
+  const previewIcon = folderCount > 0 && docCount === 0 ? 'folder' : 'fileText'
+  const label = folderCount > 0 && docCount > 0
+    ? t('library:selection.count', { count })
+    : (folderCount > 0
+      ? t('library:drag.folderCount', { count: folderCount })
+      : (workspaceModeController.getMode() === 'general'
+        ? t('library:drag.documentCount', { count: docCount })
+        : t('library:drag.paperCount', { count: docCount })))
   preview.innerHTML = `${Array.from({ length: stackDepth }, (_, index) => `<span class="library-drag-stack-sheet" style="--stack-index:${index + 1}"></span>`).join('')}
     <div class="library-drag-stack-card">
-      <span class="library-drag-stack-icon">${icon('fileText', 22)}</span>
-      <span class="library-drag-stack-copy"><strong>${escapeHtml(workspaceModeController.getMode() === 'general' ? t('library:drag.documentCount', { count }) : t('library:drag.paperCount', { count }))}</strong><small>선택 항목 이동</small></span>
+      <span class="library-drag-stack-icon">${icon(previewIcon, 22)}</span>
+      <span class="library-drag-stack-copy"><strong>${escapeHtml(label)}</strong><small>선택 항목 이동</small></span>
       <span class="library-drag-stack-count">${count}</span>
     </div>`
   document.body.appendChild(preview)
@@ -11517,12 +11800,18 @@ function wireDocDragEvents(container, doc) {
   if (state.currentLibraryTab === 'trash') return
   container.draggable = true
   container.addEventListener('dragstart', e => {
-    const ids = selectedDocIds.has(doc.id) ? Array.from(selectedDocIds) : [doc.id]
-    e.dataTransfer.setData('application/x-easypaper-item', JSON.stringify({ kind: 'document', ids }))
+    const useSelection = selectedDocIds.has(doc.id)
+    const ids = useSelection ? Array.from(selectedDocIds) : [doc.id]
+    const folderIds = useSelection ? Array.from(selectedFolderIds) : []
+    const payload = folderIds.length > 0
+      ? { kind: 'mixed', docIds: ids, folderIds }
+      : { kind: 'document', ids }
+    e.dataTransfer.setData('application/x-easypaper-item', JSON.stringify(payload))
     e.dataTransfer.effectAllowed = 'move'
     container.classList.add('doc-dragging')
-    if (ids.length > 1) {
-      const preview = createLibraryDragPreview(ids.length)
+    const totalCount = ids.length + folderIds.length
+    if (totalCount > 1) {
+      const preview = createLibraryDragPreview(totalCount, { docCount: ids.length, folderCount: folderIds.length })
       e.dataTransfer.setDragImage(preview, 24, 24)
     }
   })
@@ -11573,7 +11862,7 @@ function wireDocItemEvents(container, doc, displayTitle) {
   if (infoBtn) {
     infoBtn.addEventListener('click', (e) => {
       e.stopPropagation()
-      if (selectedDocIds.size > 0) {
+      if (hasLibrarySelection()) {
         toggleDocSelection(doc.id)
         return
       }
@@ -11757,7 +12046,7 @@ function wireDocItemEvents(container, doc, displayTitle) {
   container.addEventListener('click', (e) => {
     if (e.target.closest('input, .doc-card-kebab-wrapper, .doc-edit-btn, .doc-info-btn, .doc-restore-btn, .doc-permanent-delete-btn, .doc-card-fav-btn, .doc-card-expand-btn')) return
 
-    if (selectedDocIds.size > 0 || isSelectionClick(e)) {
+    if (hasLibrarySelection() || isSelectionClick(e)) {
       toggleDocSelection(doc.id)
       return
     }
