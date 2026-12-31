@@ -1077,3 +1077,111 @@ test('SandboxVisual Expand button opens a true viewport lightbox modal wider tha
   await expect(overlay).toHaveCount(0)
 })
 
+test('SandboxVisual with KaTeX math and canvas renders immediately after live SSE stream without spurious kill-switch wipes', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window === window.top) {
+      window.__sandboxSrcdocWrites = []
+      const desc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'srcdoc')
+      Object.defineProperty(HTMLIFrameElement.prototype, 'srcdoc', {
+        get() { return desc.get.call(this) },
+        set(val) {
+          if (this.classList?.contains('a2ui-sandbox-frame')) {
+            window.__sandboxSrcdocWrites.push({
+              len: String(val || '').length,
+              connected: this.isConnected,
+              loading: this.getAttribute('loading'),
+              expanded: this.classList.contains('a2ui-sandbox-frame--expanded'),
+            })
+          }
+          return desc.set.call(this, val)
+        },
+      })
+    }
+  })
+
+  const mathCanvasSurface = {
+    version: '1.0',
+    surfaceId: 'live_eeg_stream_1',
+    catalogId: 'https://easypaper.app/catalogs/reader-primitives/v1/catalog.json',
+    rootId: 'root',
+    dataModel: {},
+    components: [{
+      id: 'root',
+      type: 'SandboxVisual',
+      title: 'EEGNet 핵심 요약 대시보드',
+      caption: '패러다임·모델 변형·구조 토글을 바꿔가며 탐색하세요.',
+      height: 520,
+      html: [
+        '<div class="ep-stack">',
+        '  <div class="ep-card">$$\\text{Params} = F_1 K + F_1 D C$$</div>',
+        '  <div class="ep-stage"><canvas id="eeg-cv" style="width:100%;height:180px"></canvas></div>',
+        '  <div id="eeg-ready" class="ep-badge ep-badge--success">EEGNet Ready</div>',
+        '</div>',
+      ].join('\n'),
+      css: '',
+      js: [
+        'const cv = window.easypaper.viz.setupCanvas(document.getElementById("eeg-cv"));',
+        'cv.startLoop((ctx, { width, height, theme }) => {',
+        '  ctx.clearRect(0, 0, width, height);',
+        '  ctx.fillStyle = theme.accent;',
+        '  ctx.fillRect(12, 12, width - 24, height - 24);',
+        '});',
+      ].join('\n'),
+    }],
+  }
+
+  await mockBaseRoutes(page, { documents: [docA] })
+  await page.route('**/api/library/*/pdf', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: SAMPLE_PDF_A,
+  }))
+  await page.route('**/api/conversations**', route => new URL(route.request().url()).pathname.endsWith('/messages')
+    ? route.fulfill({ json: { messages: [] } })
+    : route.fulfill({ json: { conversations: [] } }))
+  await page.route('**/api/chat/stream', route => route.fulfill({
+    status: 200,
+    contentType: 'text/event-stream',
+    body: sse([
+      ['conversation', { id: 'conv_live_eeg', kind: 'document', target: docA.id, title: 'EEGNet' }],
+      ['context', { mode: 'standalone', a2ui_enabled: true, sandbox_visual_allowed: true }],
+      ['answer', { delta: '아래에 논문의 핵심 흐름을 정리한 인터랙티브 시각화가 표시됩니다.' }],
+      ['a2ui_status', { state: 'building' }],
+      ['a2ui', mathCanvasSurface],
+      ['verification', { unverified_count: 4, items: [] }],
+      ['done', { answer_message_id: 99 }],
+    ]),
+  }))
+
+  await gotoApp(page)
+  await page.evaluate(id => { location.hash = `#viewer?id=${id}` }, docA.id)
+  await expect(page.locator('.workspace-document-frame:not([hidden])').contentFrame().locator('#document-find')).toBeVisible({ timeout: 20000 })
+  await page.locator('#ai-panel-toggle').click()
+  await expect(page.locator('#ai-panel-input')).toBeVisible()
+  await page.fill('#ai-panel-input', 'EEGNet 핵심 요약 대시보드 그려줘')
+  await page.click('#ai-panel-send')
+
+  const wrap = page.locator('#ai-panel-messages .a2ui-sandbox-wrap').last()
+  const iframeEl = wrap.locator('iframe.a2ui-sandbox-frame')
+  await expect(iframeEl).toBeVisible()
+  await expect(iframeEl).toHaveAttribute('loading', 'eager')
+
+  const frame = page.frameLocator('#ai-panel-messages iframe.a2ui-sandbox-frame').last()
+  await expect(frame.locator('#eeg-ready')).toHaveText('EEGNet Ready')
+  await expect(frame.locator('.katex-display .katex')).toBeVisible()
+  await expect(wrap.locator('.a2ui-sandbox-error')).toHaveClass(/hidden/)
+
+  const paintedPixels = await frame.locator('#eeg-cv').evaluate((el) => {
+    const d = el.getContext('2d').getImageData(0, 0, el.width, el.height).data
+    let n = 0
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++
+    return n
+  })
+  expect(paintedPixels).toBeGreaterThan(1000)
+
+  const writes = await page.evaluate(() => window.__sandboxSrcdocWrites)
+  expect(writes.length).toBeGreaterThan(0)
+  expect(writes.filter(w => w.len === 0), 'No spurious kill-switch srcdoc="" wipes allowed').toEqual([])
+  expect(writes.filter(w => !w.connected), 'No detached srcdoc assignments allowed').toEqual([])
+  expect(writes.every(w => w.loading === 'eager')).toBe(true)
+})
+
+
