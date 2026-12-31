@@ -30,7 +30,7 @@ def _not_found() -> HTTPException:
 class ArtifactCreate(BaseModel):
     title: Optional[str] = Field(default=None, max_length=160)
     caption: Optional[str] = Field(default=None, max_length=400)
-    source_kind: str = Field(default="manual", max_length=64)
+    source_kind: Literal["manual"] = "manual"
     source_conversation_id: Optional[str] = Field(default=None, max_length=128)
     source_message_id: Optional[int] = None
     doc_ids: List[str] = Field(default_factory=list, max_length=100)
@@ -50,7 +50,7 @@ class ArtifactPinOrder(BaseModel):
 
 @router.get("/artifacts")
 def list_artifacts_endpoint(
-    document_mode: Optional[str] = None,
+    document_mode: Optional[Literal["research", "general"]] = None,
     doc_id: Optional[str] = None,
     source_kind: Optional[str] = None,
     artifact_kind: Optional[str] = None,
@@ -111,9 +111,9 @@ def create_artifact_endpoint(data: ArtifactCreate, current_user: str = Depends(g
             payload=data.payload,
             title=data.title,
             caption=data.caption,
-            source_kind=data.source_kind,
-            source_conversation_id=data.source_conversation_id,
-            source_message_id=data.source_message_id,
+            source_kind="manual",
+            source_conversation_id=None,
+            source_message_id=None,
             doc_ids=cleaned_doc_ids,
             document_mode=data.document_mode,
         )

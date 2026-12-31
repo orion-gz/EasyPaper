@@ -450,3 +450,86 @@ async def test_brief_visual_archives_artifact_and_redraw_preserves_history(test_
     listed = test_client.get("/api/artifacts", params={"doc_id": "artapi-doc-brief"}).json()["artifacts"]
     assert {item["id"] for item in listed} == {first_id, second_id}
     assert all(item["source_kind"] == "brief" for item in listed)
+
+
+def test_create_artifact_rejects_spoofed_source_kind_and_ignores_unverified_source_refs(test_client, isolated_dirs):
+    from services.artifacts import archive_chat_artifact
+    from services.conversations import create_conversation
+
+    _seed_doc(isolated_dirs, "artapi-doc-spoof", username="alice", title="Alice Paper")
+    conv = create_conversation("alice", "document", "artapi-doc-spoof", "Alice Chat")
+    msg_id = isolated_dirs["db"].db_save_chat_message(
+        "artapi-doc-spoof", "assistant", "Original chat message", conversation_id=conv["id"]
+    )
+
+    with _as_user("alice"):
+        spoofed_kind = test_client.post(
+            "/api/artifacts",
+            json={"source_kind": "brief", "payload": _a2ui_surface()},
+        )
+        assert spoofed_kind.status_code == 422
+
+        bad_mode = test_client.get("/api/artifacts", params={"document_mode": "typo"})
+        assert bad_mode.status_code == 422
+
+        manual = test_client.post(
+            "/api/artifacts",
+            json={
+                "source_kind": "manual",
+                "source_conversation_id": "foreign-conv",
+                "source_message_id": msg_id,
+                "doc_ids": ["artapi-doc-spoof"],
+                "payload": _a2ui_surface(title="Manual Note"),
+            },
+        )
+        assert manual.status_code == 201, manual.text
+        m_art = manual.json()["artifact"]
+        assert m_art["source_kind"] == "manual"
+        assert m_art["source_conversation_id"] is None
+        assert m_art["source_message_id"] is None
+
+    chat_art = archive_chat_artifact(
+        "alice",
+        _a2ui_surface(title="Chat Visual"),
+        source_kind="chat_document",
+        conversation_id=conv["id"],
+        message_id=msg_id,
+        doc_ids=["artapi-doc-spoof"],
+        document_mode="research",
+    )
+    assert chat_art["id"] != m_art["id"]
+    assert chat_art["source_kind"] == "chat_document"
+    assert chat_art["source_message_id"] == msg_id
+
+    with _as_user("alice"):
+        listed = {item["id"]: item for item in test_client.get("/api/artifacts").json()["artifacts"]}
+        assert set(listed) == {m_art["id"], chat_art["id"]}
+        assert listed[m_art["id"]]["title"] == "Manual Note"
+
+
+def test_whiteboard_chat_stream_does_not_mislabel_as_chat_graph(test_client, isolated_dirs, monkeypatch):
+    _seed_doc(isolated_dirs, "artapi-doc-wb", username="testuser", title="WB Paper")
+    board = isolated_dirs["db"].db_create_whiteboard(
+        "wb-test-1",
+        "testuser",
+        "Research Board",
+        json.dumps({"x": 0, "y": 0, "zoom": 1}),
+        json.dumps({"nodes": [{"id": "n1", "type": "paper", "docId": "artapi-doc-wb"}], "edges": []}),
+    )
+    _fake_inline_a2ui_stream(monkeypatch)
+
+    wb_res = test_client.post(
+        "/api/chat/graph/stream",
+        json={
+            "kind": "whiteboard",
+            "board_id": board["id"],
+            "primary_doc_id": "artapi-doc-wb",
+            "enable_ui": True,
+            "messages": [{"role": "user", "content": "Summarize this board."}],
+        },
+    )
+    assert wb_res.status_code == 200, wb_res.text
+    # Whiteboard currently exits early with _sse_answer and enabled_skills=[]; verify nothing is mislabeled as chat_graph.
+    listed = test_client.get("/api/artifacts").json()["artifacts"]
+    assert all(item["source_kind"] != "chat_graph" for item in listed)
+    assert listed == []

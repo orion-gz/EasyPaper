@@ -450,3 +450,32 @@ def test_backfill_existing_artifacts_runs_once_and_never_resurrects_deleted(arti
     artifacts_db.init_db()
     assert artifacts_db.db_get_meta("artifacts_backfilled_v1") == "1"
     assert len(artifacts.list_artifacts("alice")["artifacts"]) == 2
+
+
+def test_clean_doc_ids_skips_none_and_pin_order_packs_omitted_items(artifacts_db):
+    from services import artifacts
+
+    assert artifacts._clean_doc_ids(["doc-a", None, "  ", "doc-a", "doc-b"]) == ["doc-a", "doc-b"]
+
+    created = []
+    for idx in range(3):
+        art = artifacts.create_artifact(
+            "alice",
+            payload=_a2ui_surface(title=f"Pin {idx}"),
+            document_mode="research",
+        )
+        artifacts.update_artifact(art["id"], "alice", pinned=True)
+        created.append(art["id"])
+
+    with artifacts_db.get_db() as conn:
+        conn.execute(
+            "UPDATE artifacts SET updated_at = '2026-01-01T00:00:00+00:00' WHERE username = 'alice'"
+        )
+        conn.commit()
+
+    # Pass only one pinned item; the two omitted pinned items must get clean trailing slots (no negatives).
+    artifacts.set_artifact_pin_order("alice", [created[0]])
+    pinned = artifacts.list_artifacts("alice", pinned_only=True)["artifacts"]
+    assert pinned[0]["id"] == created[0]
+    assert [item["pin_order"] for item in pinned] == [0, 1, 2]
+    assert all(item["updated_at"] > "2026-01-01T00:00:00+00:00" for item in pinned)

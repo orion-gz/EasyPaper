@@ -203,11 +203,26 @@ def _artifact_dedup_key(row, doc_ids):
     return (row.get('source_kind') or '', tuple(sorted(doc_ids)), payload_hash)
 
 
-def _normalize_artifact_for_compare(row, identity_docs):
-    """Strip refs to deleted documents and canonicalize JSON so doc-deletion cleanup is not treated as an edit."""
+def _clear_dead_source_refs(row, live_conversations=None, live_chats=None):
+    conv_id = row.get('source_conversation_id')
+    msg_id = row.get('source_message_id')
+    clear_conv = live_conversations is not None and bool(conv_id) and conv_id not in live_conversations
+    clear_msg = live_chats is not None and msg_id is not None and msg_id not in live_chats
+    if not clear_conv and not clear_msg:
+        return row
+    updated = dict(row)
+    if clear_conv:
+        updated['source_conversation_id'] = None
+    if clear_msg:
+        updated['source_message_id'] = None
+    return updated
+
+
+def _normalize_artifact_for_compare(row, identity_docs, live_conversations=None, live_chats=None):
+    """Strip refs to deleted docs/conversations/messages and canonicalize JSON so cleanup is not treated as an edit."""
     if row is None:
         return None
-    normalized = dict(row)
+    normalized = _clear_dead_source_refs(dict(row), live_conversations, live_chats)
     payload_json = normalized.get('payload_json')
     if isinstance(payload_json, str) and payload_json:
         cleaned = transfer._remap_artifact_payload(payload_json, identity_docs)
@@ -221,20 +236,23 @@ def _normalize_artifact_for_compare(row, identity_docs):
     return normalized
 
 
-def _strip_deleted_doc_refs(row, identity_docs):
-    payload_json = row.get('payload_json')
+def _strip_deleted_doc_refs(row, identity_docs, live_conversations=None, live_chats=None):
+    cleaned_row = _clear_dead_source_refs(row, live_conversations, live_chats)
+    payload_json = cleaned_row.get('payload_json')
     if not isinstance(payload_json, str) or not payload_json:
-        return row
+        return cleaned_row
     cleaned = transfer._remap_artifact_payload(payload_json, identity_docs)
     if cleaned == payload_json:
-        return row
-    return {**row, 'payload_json': cleaned}
+        return cleaned_row
+    return {**cleaned_row, 'payload_json': cleaned}
 
 
-def merge_artifacts(base, local, remote, docs):
+def merge_artifacts(base, local, remote, docs, conversations=None, chat_ids=None):
     """Three-way artifact merge: LWW on updated_at, edit-wins-over-delete, backfill dedup."""
     docs = set(docs)
     identity_docs = {doc_id: doc_id for doc_id in docs}
+    live_conversations = set(conversations) if conversations is not None else None
+    live_chats = set(chat_ids) if chat_ids is not None else None
     old_items, old_links = _index_artifacts(base, docs)
     mine_items, mine_links = _index_artifacts(local, docs)
     theirs_items, theirs_links = _index_artifacts(remote, docs)
@@ -261,7 +279,7 @@ def merge_artifacts(base, local, remote, docs):
             paired_local.add(local_id)
             paired_remote.add(remote_id)
             winner = _pick_lww_artifact(mine_items[local_id], theirs_items[remote_id])
-            merged_items.append(_strip_deleted_doc_refs(winner, identity_docs))
+            merged_items.append(_strip_deleted_doc_refs(winner, identity_docs, live_conversations, live_chats))
             winner_links = mine_links[local_id] if winner['id'] == local_id else theirs_links[remote_id]
             for did in winner_links:
                 merged_links.add((winner['id'], did))
@@ -272,9 +290,9 @@ def merge_artifacts(base, local, remote, docs):
         before = old_items.get(aid)
         left = mine_items.get(aid)
         right = theirs_items.get(aid)
-        norm_before = _normalize_artifact_for_compare(before, identity_docs)
-        norm_left = _normalize_artifact_for_compare(left, identity_docs)
-        norm_right = _normalize_artifact_for_compare(right, identity_docs)
+        norm_before = _normalize_artifact_for_compare(before, identity_docs, live_conversations, live_chats)
+        norm_left = _normalize_artifact_for_compare(left, identity_docs, live_conversations, live_chats)
+        norm_right = _normalize_artifact_for_compare(right, identity_docs, live_conversations, live_chats)
         if left is not None and right is not None:
             if norm_left == norm_right or norm_right == norm_before:
                 winner = left
@@ -287,17 +305,17 @@ def merge_artifacts(base, local, remote, docs):
                      | (theirs_links[aid] - old_links.get(aid, set()))) & docs
         elif left is not None:
             if before is not None and norm_left == norm_before:
-                continue  # Untouched locally (ignoring deleted-doc ref cleanup), deleted remotely.
+                continue  # Untouched locally (ignoring deleted-doc/source ref cleanup), deleted remotely.
             winner = left  # Newly added locally or edit-wins-over-delete.
             links = mine_links[aid] & docs
         elif right is not None:
             if before is not None and norm_right == norm_before:
-                continue  # Deleted locally, untouched remotely (ignoring deleted-doc ref cleanup).
+                continue  # Deleted locally, untouched remotely (ignoring deleted-doc/source ref cleanup).
             winner = right  # Newly added remotely or edit-wins-over-delete.
             links = theirs_links[aid] & docs
         else:
             continue
-        merged_items.append(_strip_deleted_doc_refs(winner, identity_docs))
+        merged_items.append(_strip_deleted_doc_refs(winner, identity_docs, live_conversations, live_chats))
         for did in links:
             merged_links.add((winner['id'], did))
 
@@ -314,6 +332,7 @@ def valid_artifacts(artifacts):
         items, links = artifacts['items'], artifacts['doc_links']
         if not isinstance(items, list) or not isinstance(links, list):
             return False
+        seen_ids = set()
         for row in items:
             if not isinstance(row, dict):
                 return False
@@ -321,6 +340,7 @@ def valid_artifacts(artifacts):
             msg = row['source_message_id']
             if not (
                 isinstance(row['id'], str) and transfer.SAFE_ID.fullmatch(row['id'])
+                and row['id'] not in seen_ids
                 and isinstance(row['title'], str)
                 and isinstance(row['caption'], str)
                 and isinstance(row['artifact_kind'], str)
@@ -335,6 +355,7 @@ def valid_artifacts(artifacts):
                 and isinstance(row['updated_at'], str)
             ):
                 return False
+            seen_ids.add(row['id'])
         for row in links:
             if not isinstance(row, dict):
                 return False
@@ -722,13 +743,10 @@ def merge_snapshots(base, local, remote):
         result.pop('chat_lists', None)
     if 'artifacts' in local and 'artifacts' in remote:
         chat_ids = {r['id'] for r in result['tables']['chats']}
-        merged_artifacts = merge_artifacts(base.get('artifacts'), local['artifacts'], remote['artifacts'], docs)
-        for item in merged_artifacts['items']:
-            if item.get('source_conversation_id') and item['source_conversation_id'] not in conversations:
-                item['source_conversation_id'] = None
-            if item.get('source_message_id') is not None and item['source_message_id'] not in chat_ids:
-                item['source_message_id'] = None
-        result['artifacts'] = merged_artifacts
+        result['artifacts'] = merge_artifacts(
+            base.get('artifacts'), local['artifacts'], remote['artifacts'], docs,
+            conversations=conversations, chat_ids=chat_ids,
+        )
     else:
         result.pop('artifacts', None)
     for table in transfer.DOC_TABLES:

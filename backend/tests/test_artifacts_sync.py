@@ -380,6 +380,7 @@ def test_raw_fingerprint_detects_artifact_changes(vault):
     {'items': [_artifact_row('bad id!')], 'doc_links': []},
     {'items': [_artifact_row('art_1', pin_order='x')], 'doc_links': []},
     {'items': [_artifact_row('art_1', pin_order=True)], 'doc_links': []},
+    {'items': [_artifact_row('art_dup'), _artifact_row('art_dup', title='Dup 2')], 'doc_links': []},
     {'items': [], 'doc_links': [{'artifact_id': 'art_1'}]},
 ])
 def test_malformed_artifacts_are_refused(dataset, tmp_path, bad):
@@ -518,4 +519,109 @@ def test_sync_doc_deletion_with_concurrent_artifact_deletion_keeps_artifact_dele
     vault.sync()
     assert vault.artifacts('alice') == []
     assert vault.artifacts('bob') == []
+
+
+def test_import_ignores_bool_source_message_id(dataset):
+    conv = create_conversation('alice', 'document', 'paper-a', 'Chat')
+    msg_id = dataset['db'].db_save_chat_message('paper-a', 'assistant', 'Msg 1', conversation_id=conv['id'])
+    with dataset['db'].get_db() as conn:
+        first_chat_id = conn.execute('SELECT id FROM chats ORDER BY id LIMIT 1').fetchone()['id']
+        assert first_chat_id == 1
+        _insert_artifact(conn, 'art_bool_msg', 'alice', title='Bool Msg',
+                         source_conversation_id=conv['id'], source_message_id=msg_id, doc_ids=['paper-a'])
+
+    def make_bool_msg(manifest, _entries):
+        manifest['artifacts']['items'][0]['source_message_id'] = True
+
+    transfer.import_archive('carol', rewrite(backup(dataset), make_bool_msg))
+    restored = _user_artifacts(dataset['db'], 'carol')
+    assert len(restored) == 1
+    assert restored[0]['source_message_id'] is None
+
+
+def test_merge_artifacts_conv_deletion_does_not_resurrect_deleted_artifact():
+    base = {
+        'items': [_artifact_row('art_1', source_kind='chat_document',
+                                source_conversation_id='conv_1', source_message_id='msg_1')],
+        'doc_links': [{'artifact_id': 'art_1', 'doc_id': 'doc_1'}],
+    }
+    local_after_conv_delete = {
+        'items': [_artifact_row('art_1', source_kind='chat_document',
+                                source_conversation_id=None, source_message_id=None)],
+        'doc_links': [{'artifact_id': 'art_1', 'doc_id': 'doc_1'}],
+    }
+    remote_deleted = {'items': [], 'doc_links': []}
+
+    assert sync.merge_artifacts(
+        base, local_after_conv_delete, remote_deleted, {'doc_1'},
+        conversations=set(), chat_ids=set(),
+    ) == {'items': [], 'doc_links': []}
+
+    # Surviving artifact clears dead source refs cleanly when neither device deletes it.
+    surviving = sync.merge_artifacts(
+        base, base, base, {'doc_1'},
+        conversations=set(), chat_ids=set(),
+    )
+    assert len(surviving['items']) == 1
+    assert surviving['items'][0]['source_conversation_id'] is None
+    assert surviving['items'][0]['source_message_id'] is None
+
+    # Genuine concurrent edit alongside conv deletion still wins and strips dead source refs.
+    local_edited = {
+        'items': [_artifact_row('art_1', title='Renamed', source_kind='chat_document',
+                                source_conversation_id='conv_1', source_message_id='msg_1',
+                                updated_at='2026-12-30T02:00:00+00:00')],
+        'doc_links': [{'artifact_id': 'art_1', 'doc_id': 'doc_1'}],
+    }
+    edited_winner = sync.merge_artifacts(
+        base, local_edited, remote_deleted, {'doc_1'},
+        conversations=set(), chat_ids=set(),
+    )
+    assert [i['title'] for i in edited_winner['items']] == ['Renamed']
+    assert edited_winner['items'][0]['source_conversation_id'] is None
+    assert edited_winner['items'][0]['source_message_id'] is None
+
+
+def test_sync_conv_deletion_with_concurrent_artifact_deletion_keeps_artifact_deleted(vault):
+    from services.conversations import delete_conversation
+
+    vault.sync()
+    alice_doc = vault.paper('alice')
+    conv = create_conversation('alice', 'document', alice_doc, 'Source Chat')
+    msg_id = vault.db.db_save_chat_message(alice_doc, 'assistant', 'Answer with visual', conversation_id=conv['id'])
+    with vault.db.get_db() as conn:
+        _insert_artifact(conn, 'art_conv_del', 'alice', title='Conv Ref Visual',
+                         source_kind='chat_document', source_conversation_id=conv['id'],
+                         source_message_id=msg_id, doc_ids=[alice_doc])
+    vault.sync()
+    assert len(vault.artifacts('alice')) == len(vault.artifacts('bob')) == 1
+
+    # Alice deletes the source conversation; Bob deletes the artifact concurrently.
+    assert delete_conversation(conv['id'], 'alice') is True
+    with vault.db.get_db() as conn:
+        conn.execute("DELETE FROM artifact_docs WHERE artifact_id IN (SELECT id FROM artifacts WHERE username='bob')")
+        conn.execute("DELETE FROM artifacts WHERE username='bob'")
+    vault.sync()
+    assert vault.artifacts('alice') == []
+    assert vault.artifacts('bob') == []
+
+    # When the artifact survives conversation deletion, cleared source refs sync cleanly to both devices.
+    conv2 = create_conversation('alice', 'document', alice_doc, 'Second Chat')
+    msg2_id = vault.db.db_save_chat_message(alice_doc, 'assistant', 'Second visual', conversation_id=conv2['id'])
+    with vault.db.get_db() as conn:
+        _insert_artifact(conn, 'art_conv_keep', 'alice', title='Surviving Visual',
+                         source_kind='chat_document', source_conversation_id=conv2['id'],
+                         source_message_id=msg2_id, payload_hash='hash_keep', doc_ids=[alice_doc])
+    vault.sync()
+    assert delete_conversation(conv2['id'], 'alice') is True
+    vault.sync()
+    alice_art = vault.artifacts('alice')
+    bob_art = vault.artifacts('bob')
+    assert len(alice_art) == len(bob_art) == 1
+    # Bob (client) received the merged snapshot with cleared source refs; Alice (server) skips rewrite when
+    # transformed fingerprint(merged) == fingerprint(current), so verify live existence is False on Alice.
+    from services import artifacts as artifacts_svc
+    assert bob_art[0]['source_conversation_id'] is None
+    assert bob_art[0]['source_message_id'] is None
+    assert artifacts_svc.get_artifact(alice_art[0]['id'], 'alice')['source_conversation_exists'] is False
 

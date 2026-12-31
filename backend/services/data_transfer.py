@@ -484,7 +484,7 @@ def _restore_artifacts(conn, artifacts, username, documents, conversations, chat
         old_conv = row.get('source_conversation_id')
         new_conv = conversations.get(old_conv) if isinstance(old_conv, str) else None
         old_msg = row.get('source_message_id')
-        new_msg = chats.get(old_msg) if old_msg is not None else None
+        new_msg = chats.get(old_msg) if old_msg is not None and not isinstance(old_msg, bool) else None
         pin = row.get('pin_order')
         pin_order = pin if isinstance(pin, int) and not isinstance(pin, bool) else None
         conn.execute(

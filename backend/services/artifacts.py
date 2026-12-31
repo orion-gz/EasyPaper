@@ -35,7 +35,7 @@ def _clean_text(value: Any, max_len: int) -> str:
 def _clean_doc_ids(doc_ids: Optional[Iterable[str]]) -> List[str]:
     if not doc_ids:
         return []
-    return sorted({str(doc_id).strip() for doc_id in doc_ids if str(doc_id).strip()})
+    return sorted({str(doc_id).strip() for doc_id in doc_ids if doc_id is not None and str(doc_id).strip()})
 
 
 def _normalize_mode(document_mode: Optional[str]) -> str:
@@ -297,7 +297,7 @@ def archive_chat_artifact(
         existing = None
         if message_id is not None:
             existing = conn.execute(
-                "SELECT id FROM artifacts WHERE username = ? AND source_message_id = ? LIMIT 1",
+                "SELECT id FROM artifacts WHERE username = ? AND source_message_id = ? AND source_kind != 'manual' LIMIT 1",
                 (username, int(message_id)),
             ).fetchone()
 
@@ -582,13 +582,31 @@ def set_artifact_pin_order(username: str, artifact_ids: list[str]) -> None:
     """Reorder currently pinned artifacts belonging to `username`."""
     now = _now_iso()
     with get_db() as conn:
-        conn.executemany(
-            """UPDATE artifacts
-               SET pin_order = ?, updated_at = ?
-               WHERE id = ? AND username = ? AND pin_order IS NOT NULL""",
-            [(index, now, artifact_id, username) for index, artifact_id in enumerate(artifact_ids)],
-        )
-        conn.commit()
+        pinned_rows = conn.execute(
+            """SELECT id FROM artifacts
+               WHERE username = ? AND pin_order IS NOT NULL
+               ORDER BY pin_order ASC, updated_at DESC, rowid DESC""",
+            (username,),
+        ).fetchall()
+        pinned_ids = {row["id"] for row in pinned_rows}
+        ordered: List[str] = []
+        seen: set[str] = set()
+        for artifact_id in artifact_ids:
+            if artifact_id in pinned_ids and artifact_id not in seen:
+                ordered.append(artifact_id)
+                seen.add(artifact_id)
+        for row in pinned_rows:
+            if row["id"] not in seen:
+                ordered.append(row["id"])
+                seen.add(row["id"])
+        if ordered:
+            conn.executemany(
+                """UPDATE artifacts
+                   SET pin_order = ?, updated_at = ?
+                   WHERE id = ? AND username = ? AND pin_order IS NOT NULL""",
+                [(index, now, artifact_id, username) for index, artifact_id in enumerate(ordered)],
+            )
+            conn.commit()
 
 
 def delete_artifact(artifact_id: str, username: str) -> bool:
