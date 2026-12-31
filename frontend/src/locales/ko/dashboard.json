@@ -129,5 +129,8 @@
   "notesDocumentNotesRequired": "제목 또는 노트 내용을 입력해 주세요.",
   "notesDocumentNotesSaveFailed": "문서 노트를 저장하지 못했습니다.",
   "notesSectionRef": "{{number}}절",
-  "partialLoadFailed": "일부 기록을 불러오지 못했습니다. 표시된 수치가 실제보다 적을 수 있습니다."
+  "partialLoadFailed": "일부 기록을 불러오지 못했습니다. 표시된 수치가 실제보다 적을 수 있습니다.",
+  "notesArtifactsTab": "아티팩트",
+  "notesArtifactsEmpty": "이 문서에 저장된 아티팩트가 없습니다.",
+  "notesArtifactOpenInChats": "아티팩트에서 열기"
 }

@@ -129,5 +129,8 @@
   "notesDocumentNotesRequired": "Enter a title or note content.",
   "notesDocumentNotesSaveFailed": "Could not save document notes.",
   "notesSectionRef": "Section {{number}}",
-  "partialLoadFailed": "Some records could not be loaded, so the numbers shown may be too low."
+  "partialLoadFailed": "Some records could not be loaded, so the numbers shown may be too low.",
+  "notesArtifactsTab": "Artifacts",
+  "notesArtifactsEmpty": "No artifacts saved for this document yet.",
+  "notesArtifactOpenInChats": "Open in Artifacts"
 }
