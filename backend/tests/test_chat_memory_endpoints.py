@@ -339,20 +339,35 @@ def test_a_failed_answer_notes_nothing(ask_chat, monkeypatch, kind):
     assert "error" in dict(events) and "noted" not in dict(events) and list_notes("testuser") == []
 
 
-def test_a_stopped_answer_notes_nothing(test_client, paper, stored, monkeypatch):
-    from routers.chat import ChatRequest, chat_stream
-    _model(monkeypatch, lambda ev: _recall("LoRA", "loss")(ev) + "\n<<<NOTE: Studies RL>>>", lambda _ev: NOTE + "\nand more")
+@pytest.mark.parametrize("stopped", [True, False], ids=["stopped", "page left"])
+def test_only_a_stopped_answer_notes_nothing(test_client, paper, stored, monkeypatch, stopped):
+    """An answer goes on without the page that asked for it, so leaving the page loses neither it nor its note."""
+    from routers import chat
+    from services import background_jobs
+    _model(monkeypatch, lambda ev: _recall("LoRA", "loss")(ev) + "\n<<<NOTE: Studies RL>>>", lambda _ev: NOTE)
+    model = chat.stream_chat
 
-    async def ask_and_stop():
-        stream = (await chat_stream(ChatRequest(
+    async def slowly(*args, **kwargs):
+        async for token in model(*args, **kwargs):
+            yield token
+            await asyncio.sleep(0.01)
+    monkeypatch.setattr("routers.chat.stream_chat", slowly)
+
+    async def ask_and_leave():
+        response = await chat.chat_stream(chat.ChatRequest(
             session_id="grounded-doc", messages=[{"role": "user", "content": "손실 함수는?"}], use_memory=True,
-            new_conversation=True), "testuser")).body_iterator
-        async for frame in stream:
+            new_conversation=True), "testuser")
+        async for frame in response.body_iterator:
             if frame.startswith("event: answer"):
                 break
-        await stream.aclose()
-        return frame
-    assert asyncio.run(ask_and_stop()).startswith("event: answer") and list_notes("testuser") == []
+        await response.body_iterator.aclose()
+        job = background_jobs.get_job(response.headers["X-Background-Job-Id"], "testuser")
+        if stopped:
+            await background_jobs.cancel_job(job.id, "testuser")
+        await asyncio.wait_for(job.done_event.wait(), 10)
+        return job.status
+    assert asyncio.run(ask_and_leave()) == ("cancelled" if stopped else "succeeded")
+    assert [note["text"] for note in list_notes("testuser")] == ([] if stopped else ["Prefers intuition first"])
 
 
 @pytest.mark.parametrize("end", ["{sq}\n{note}", "{note}\n{sq}"], ids=["after", "before"])
