@@ -140,12 +140,14 @@ export function resolveTheme(id, state, draft) {
     'selection-text': (selection || legacy) ? fg : (contrast(a, '#ffffff') >= contrast(a, '#000000') ? '#ffffff' : '#000000'), link: a,
     ...o,
   })
+  const inherited = {}
   for (const region of regions) {
-    tokens[`${region}-bg`] = tokens[region === 'viewer' ? 'bg-base' : region === 'card' ? 'bg-elevated' : 'bg-panel']
-    tokens[`${region}-text`] = fg
-    tokens[`${region}-border`] = tokens.border
-    tokens[`${region}-selected`] = tokens['control-accent-soft']
+    inherited[`${region}-bg`] = tokens[region === 'viewer' ? 'bg-base' : region === 'card' ? 'bg-elevated' : 'bg-panel']
+    inherited[`${region}-text`] = fg
+    inherited[`${region}-border`] = tokens.border
+    inherited[`${region}-selected`] = tokens['control-accent-soft']
   }
+  Object.assign(tokens, inherited)
   if (legacy) {
     Object.assign(tokens, light ? {
       'sidebar-bg': o['bg-base'] || '#f1f1ee',
@@ -169,6 +171,10 @@ export function resolveTheme(id, state, draft) {
       'chat-selected': o['bg-elevated'] || '#1d2025',
     })
   }
+  // Region colors that the user picked. The layouts paint some regions in their own way, but not over these (themes.css).
+  // An imported theme lists every region color, so the ones that a theme gets by itself do not count.
+  const unpicked = [inherited, tokens, custom ? resolveTheme(preset.id).tokens : tokens]
+  const picked = Object.keys(inherited).filter(key => o[key] && unpicked.every(colors => colors[key] !== o[key]))
   Object.assign(tokens, o)
   const baseSolid = tokens['bg-base'].slice(0, 7)
   const panelSolid = compositeHex(tokens['bg-panel'], baseSolid)
@@ -187,7 +193,7 @@ export function resolveTheme(id, state, draft) {
     'bg-trans-label': rgba(fg, 0.02), 'bg-page-pair': tokens['viewer-bg'], 'bg-page-pair-hover': tokens['bg-hover'],
     'bg-dropzone': tokens['bg-surface'], 'bg-page-block': tokens['translation-bg'],
   })
-  return { id, name: custom?.name || preset.name, scheme: preset.scheme, tokens }
+  return { id, name: custom?.name || preset.name, scheme: preset.scheme, tokens, picked }
 }
 export const THEME_TOKEN_NAMES = Object.keys(resolveTheme('easypaper-dark').tokens)
 export function applyTheme(target, theme) {
@@ -196,6 +202,7 @@ export function applyTheme(target, theme) {
   target.style.colorScheme = theme.scheme
   target.classList.toggle('light-theme', theme.scheme === 'light')
   target.dataset.themeId = theme.id
+  target.dataset.themePicked = (theme.picked || []).join(' ')
   if (target === target.ownerDocument.body) {
     const root = target.ownerDocument.documentElement
     for (const name of THEME_TOKEN_NAMES) root.style.removeProperty(`--${name}`)

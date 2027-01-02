@@ -48,6 +48,20 @@ body[data-theme-id] .viewer-scroll-container ::selection { background: var(--vie
 body[data-theme-id] .viewer-scroll-container .textLayer ::selection { color: transparent; }
 body[data-theme-id] .viewer-scroll-container .textLayer.pdf-box-selection ::selection { background: transparent; }
 
+/* The layouts paint these regions in their own way, but not over a color that the user picked for the region. */
+body[data-theme-picked~="sidebar-bg"] .outline-sidebar { background: var(--sidebar-bg) !important; }
+body[data-theme-picked~="sidebar-border"] .outline-sidebar { border-color: var(--sidebar-border) !important; }
+body[data-theme-picked~="sidebar-selected"] :is(.ui-sliding-sidebar, .ui-sliding-arc-doc) { background: var(--sidebar-selected) !important; }
+body[data-theme-picked~="topbar-bg"] :is(.topbar, .workspace-topnav) { background: var(--topbar-bg) !important; }
+body[data-theme-picked~="topbar-selected"] .workspace-tab.active { background: var(--topbar-selected) !important; }
+body[data-theme-picked~="topbar-selected"] .workspace-tab.active :is([role="tab"], svg, .workspace-tab-close) { color: var(--topbar-text) !important; }
+body[data-theme-picked~="card-bg"] :is(.doc-card, .doc-list-row, .notes-annotation-card) { background: var(--card-bg) !important; }
+body[data-theme-picked~="viewer-bg"] #viewer-screen { background: var(--viewer-bg) !important; }
+body[data-theme-picked~="translation-border"] .trans-page-block { border-color: var(--translation-border) !important; }
+body[data-theme-picked~="chat-bg"] .chat-sidebar { background: var(--chat-bg) !important; }
+body[data-theme-picked~="chat-border"] .chat-sidebar { border-color: var(--chat-border) !important; }
+body[data-ui-layout][data-theme-picked~="chat-selected"]:not(.minimal-ui) .ai-panel .chat-message.user .message-bubble { background: var(--chat-selected) !important; color: var(--chat-text) !important; }
+
 body[data-theme-id] .sidebar-nav-item { color: var(--sidebar-text); }
 body[data-theme-id] .doc-card :is(h3, .doc-title) { color: var(--card-text); }
 body[data-theme-id] .trans-page-block .trans-text { color: var(--translation-text); }
