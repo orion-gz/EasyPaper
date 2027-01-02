@@ -163,7 +163,7 @@ for (const platform of ['windows', 'macos']) for (const uiLayout of ['dock', 'ar
     await page.route('**/api/library/desktop-doc/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_A }))
     await page.route('**/api/conversations**', route => route.fulfill({ json: { conversations: [], papers: {} } }))
     await gotoApp(page, { navigateToLibrary: false })
-    await expect(page.locator('#page-dashboard.active')).toBeVisible()
+    await page.locator('#page-dashboard.active').waitFor()
     await expect(page.locator('body')).toHaveClass(/desktop-window/)
 
     const bar = page.locator('.desktop-window-titlebar, #tab-workspace .workspace-topnav').filter({ visible: true })
@@ -188,16 +188,20 @@ for (const platform of ['windows', 'macos']) for (const uiLayout of ['dock', 'ar
         }
         const box = await bar.boundingBox()
         for (const top of await panels.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top))) expect(top).toBeGreaterThanOrEqual(box.y + box.height - 1)
-        // The free part of the bar moves the window.
-        const free = await bar.evaluate(node => {
+        // The free part of the bar moves the window. Pressed where it is found, because the bar still moves after a document opened.
+        await expect.poll(() => bar.evaluate(async node => {
           const { left, right, top, height } = node.getBoundingClientRect(), y = top + height / 2
           const isFree = x => !document.elementFromPoint(x, y).closest('button, .workspace-tab, .dock-nav-cluster, .dock-mode-pill')
+          window.windowCommands = []
           // 24px wide, so that it is more than the gap between two buttons.
-          for (let x = left + 90; x < right - 150; x += 4) if (isFree(x - 12) && isFree(x) && isFree(x + 12)) return { x, y }
-        })
-        await page.evaluate(() => { window.windowCommands = [] })
-        await page.mouse.click(free.x, free.y)
-        expect(await commands(page)).toEqual(['plugin:window|start_dragging'])
+          for (let x = left + 90; x < right - 150; x += 4) {
+            if (!isFree(x - 12) || !isFree(x) || !isFree(x + 12)) continue
+            document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+            break
+          }
+          await new Promise(resolve => setTimeout(resolve))
+          return window.windowCommands
+        })).toEqual(['plugin:window|start_dragging'])
       }
     }
     await expectUsableBar()
