@@ -407,6 +407,8 @@ test('viewer kebab/export menu, citation hover card, and Related Work sidebar co
   const marker = reader.locator('.citation-marker-box').first()
   await expect(marker).toBeVisible()
   await marker.focus()
+  // Focusing scrolls the marker into view, and a scroll closes the card, so let it happen first
+  await evaluateReader(page, () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   await marker.press('Space')
   const tooltip = reader.locator('.citation-tooltip')
   await expect(tooltip).toBeVisible()
