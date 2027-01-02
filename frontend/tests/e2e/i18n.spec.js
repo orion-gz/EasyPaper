@@ -166,6 +166,10 @@ test('viewer language pickers share the model picker grid and persist custom sel
     activeReader(page).locator('#document-target-lang').locator('..').locator('.provider-picker-btn'),
     activeReader(page).locator('#viewer-trans-provider .provider-picker-btn'),
   ]
+  // The menu grows while it opens, so measure it at rest
+  const menu = activeReader(page).locator('#toolbar-kebab-menu')
+  await expect(menu).toBeVisible()
+  await menu.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)))
   const boxes = await Promise.all(buttons.map(button => button.boundingBox()))
   expect(boxes.every(Boolean)).toBe(true)
   expect(Math.max(...boxes.map(box => box.width)) - Math.min(...boxes.map(box => box.width))).toBeLessThan(1)

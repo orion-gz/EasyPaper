@@ -76,16 +76,18 @@ for (const uiScale of [0.8, 1, 1.25]) {
     await page.locator('#rg-inspector-toggle-btn').click()
     await expect(page.locator('#library-graph-row')).toHaveClass(/rg-inspector-collapsed/)
 
-    // Drag the pinned node from visual center to off-center (72%, 68%)
-    const tx = canvasBox.x + canvasBox.width * 0.72
-    const ty = canvasBox.y + canvasBox.height * 0.68
-    await page.mouse.move(cx, cy)
+    // Drag the pinned node from visual center to off-center (72%, 68%).
+    // The clicks above can scroll the page, so measure the canvas again.
+    const dragBox = await canvas.boundingBox()
+    const tx = dragBox.x + dragBox.width * 0.72
+    const ty = dragBox.y + dragBox.height * 0.68
+    await page.mouse.move(dragBox.x + dragBox.width * 0.5, dragBox.y + dragBox.height * 0.5)
     await page.mouse.down()
     await page.mouse.move(tx, ty, { steps: 10 })
     await page.mouse.up()
 
     // Move away so hover clears, then move directly to the exact drop position (tx, ty)
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.15, canvasBox.y + canvasBox.height * 0.85)
+    await page.mouse.move(dragBox.x + dragBox.width * 0.15, dragBox.y + dragBox.height * 0.85)
     await expect(hoverPreview).toBeHidden()
 
     await page.mouse.move(tx, ty)
