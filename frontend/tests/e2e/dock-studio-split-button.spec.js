@@ -22,13 +22,8 @@ test.describe('Dock Studio hybrid split button', () => {
     const studioBtn = page.locator('#dock-nav-cluster [data-dock-studio]')
     const studioMenu = page.locator('#dock-studio-menu')
 
-    // 1. Fresh state (no recent Studio page): clicking Studio opens the floating menu, with either button
+    // 1. Fresh state (no recent Studio page): clicking Studio opens the floating menu
     await expect(studioBtn).toHaveAttribute('data-recent-studio', '')
-    await studioBtn.click({ button: 'right' })
-    await expect(studioMenu).toBeVisible()
-    await expect(page.locator('.workspace-tab-context-menu')).toBeHidden()
-    await page.keyboard.press('Escape')
-    await expect(studioMenu).toBeHidden()
     await studioBtn.click()
     await expect(studioMenu).toBeVisible()
     await expect(studioMenu).toHaveClass(/is-open/)
@@ -89,7 +84,7 @@ test.describe('Dock Studio hybrid split button', () => {
     await expect(studioBtn.locator('.dock-studio-label-text')).toHaveText('Paper2Code')
   })
 
-  test('in morphed circular-icon mode with document tabs, jumps directly on click, opens menu on re-click, opens the tab menu on right-click, and supports ArrowDown', async ({ page }) => {
+  test('in morphed circular-icon mode with document tabs, jumps directly on click, opens menu on re-click, and supports right-click and ArrowDown', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await mockBaseRoutes(page, { uiLayout: 'dock', documents: DOCS })
     await page.route('**/api/library/doc-split-1/pdf', route =>
@@ -129,14 +124,13 @@ test.describe('Dock Studio hybrid split button', () => {
     await page.locator('.workspace-tab-controls').getByRole('tab', { name: /Split Studio Paper/ }).click()
     await expect(studioBtn).not.toHaveClass(/active/)
 
-    // 4. Right-click on the circular icon of a recent Studio page opens the tab menu of that page (split view), and only that
-    const tabMenu = page.locator('.workspace-tab-context-menu')
+    // 4. Right-click circular Studio icon opens floating menu directly without leaving the document
     await studioBtn.click({ button: 'right' })
-    await expect(tabMenu).toBeVisible()
-    await expect(studioMenu).toBeHidden()
+    await expect(studioMenu).toBeVisible()
+    await expect(studioMenu).toHaveClass(/is-open/)
     await expect(studioBtn).not.toHaveClass(/active/)
     await page.keyboard.press('Escape')
-    await expect(tabMenu).toBeHidden()
+    await expect(studioMenu).toBeHidden()
 
     // 5. Keyboard ArrowDown on focused Studio button opens floating menu directly
     await studioBtn.focus()

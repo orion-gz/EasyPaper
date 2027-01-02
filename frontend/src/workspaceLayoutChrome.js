@@ -573,7 +573,8 @@ export function installWorkspaceLayoutChrome({
   })
   dockNavCluster.addEventListener('dragend', () => endExternalDrag?.())
   dockNavCluster.addEventListener('contextmenu', event => {
-    const btn = event.target.closest('.dock-nav-item')
+    // Studio opens its own menu, whose entries carry this one.
+    const btn = event.target.closest('.dock-nav-item:not([data-dock-studio])')
     const page = dockButtonPage(btn)
     if (!btn || !page) return
     event.preventDefault()
@@ -655,8 +656,7 @@ export function installWorkspaceLayoutChrome({
 
   dockNavCluster.addEventListener('contextmenu', event => {
     const studioBtn = event.target.closest('[data-dock-studio]')
-    // With a recent Studio page the listener above has opened the tab menu of that page.
-    if (!studioBtn || event.defaultPrevented) return
+    if (!studioBtn) return
     event.preventDefault()
     event.stopPropagation()
     toggleStudioMenu(studioBtn)
