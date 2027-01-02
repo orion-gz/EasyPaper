@@ -655,7 +655,8 @@ export function installWorkspaceLayoutChrome({
 
   dockNavCluster.addEventListener('contextmenu', event => {
     const studioBtn = event.target.closest('[data-dock-studio]')
-    if (!studioBtn) return
+    // With a recent Studio page the listener above has opened the tab menu of that page.
+    if (!studioBtn || event.defaultPrevented) return
     event.preventDefault()
     event.stopPropagation()
     toggleStudioMenu(studioBtn)
