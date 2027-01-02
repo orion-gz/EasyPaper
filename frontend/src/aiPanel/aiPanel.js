@@ -248,7 +248,6 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     inline: Boolean(inline),
     onOpenStateChange(isOpen) {
       if (!inline) {
-        if (isOpen) placeBelowTopbar()
         document.body.classList.toggle('ai-panel-open', isOpen)
       }
       toggleButton.setAttribute('aria-expanded', String(isOpen))
@@ -318,10 +317,6 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
   function applyWidth() {
     document.body.style.setProperty('--ai-panel-width', `${width}px`)
   }
-  function placeBelowTopbar() {
-    const topbar = document.querySelector('#tab-workspace .workspace-topnav')
-    root.style.top = `${topbar ? Math.round(topbar.getBoundingClientRect().bottom) : 0}px`
-  }
   const resizer = $('.ai-panel-resizer')
   resizer?.addEventListener('pointerdown', event => {
     event.preventDefault()
@@ -347,7 +342,6 @@ export function installAiPanel({ tabs, adapters, toast = () => {}, confirm = asy
     applyWidth()
     try { localStorage.setItem(WIDTH_KEY, String(width)) } catch { /* convenience */ }
   })
-  window.addEventListener('resize', () => { if (visibility.isOpen()) placeBelowTopbar() })
 
   // ── Header and list ──
   const currentRow = () => listRows.find(row => row.id === state.get().conversationId)

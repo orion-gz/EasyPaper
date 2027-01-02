@@ -84,6 +84,7 @@ test('Windows controls stay available on login and return to tabs after login', 
 for (const scale of [0.8, 1.25]) test(`macOS reserves native controls at UI scale ${scale} and follows fullscreen`, async ({ page }) => {
   await mockDesktop(page, 'macos', scale)
   await mockBaseRoutes(page)
+  await page.route('**/api/conversations**', route => route.fulfill({ json: { conversations: [], papers: {} } }))
   await gotoApp(page)
   await expect(page.locator('body')).toHaveClass(/desktop-macos/)
   await expect(page.locator('.desktop-window-controls button')).toHaveCount(0)
@@ -91,6 +92,9 @@ for (const scale of [0.8, 1.25]) test(`macOS reserves native controls at UI scal
   const tabs = await page.locator('.workspace-tab-controls').boundingBox()
   expect(nav.height).toBeCloseTo(48, 0)
   expect(tabs.x).toBeGreaterThanOrEqual(87)
+  // The AI panel starts where the bar ends, at every UI scale.
+  await page.locator('#ai-panel-toggle').click()
+  await expect.poll(async () => (await page.locator('#ai-panel').boundingBox()).y).toBeCloseTo(48, 0)
   await page.evaluate(() => { window.nativeWindowState.fullscreen = true; window.emitWindowResize() })
   await expect(page.locator('body')).toHaveClass(/desktop-fullscreen/)
   // Back/forward buttons now sit at the left end of the top bar, so the tabs start right after them.
@@ -149,6 +153,76 @@ test('desktop reader has one window control group and keeps tab drag separate', 
   await expect(page.locator('iframe[data-document-id=desktop-doc]')).toHaveCount(0)
   expect(await commands(page)).toEqual([])
 })
+
+// Every layout draws its own top bar. 800x600 is the size the app window opens with.
+for (const platform of ['windows', 'macos']) for (const uiLayout of ['dock', 'arc', 'classic']) {
+  test(`the ${uiLayout} layout leaves room for the native window controls on ${platform}`, async ({ page }) => {
+    await mockDesktop(page, platform)
+    await page.setViewportSize({ width: 800, height: 600 })
+    await mockBaseRoutes(page, { uiLayout, documents: [{ id: 'desktop-doc', filename: 'Desktop.pdf', total_pages: 1, metadata: { title: 'A paper title that is longer than its tab', primer_shown: true }, translated_pages: [] }] })
+    await page.route('**/api/library/desktop-doc/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_A }))
+    await page.route('**/api/conversations**', route => route.fulfill({ json: { conversations: [], papers: {} } }))
+    await gotoApp(page, { navigateToLibrary: false })
+    await page.locator('#page-dashboard.active').waitFor()
+    await expect(page.locator('body')).toHaveClass(/desktop-window/)
+
+    const bar = page.locator('.desktop-window-titlebar, #tab-workspace .workspace-topnav').filter({ visible: true })
+    const buttons = page.locator('.desktop-window-titlebar button, #tab-workspace .workspace-topnav button, #ai-panel button')
+    const panels = page.locator('#workspace-tab-panel, #ai-panel').filter({ visible: true })
+    const expectUsableBar = async () => {
+      for (const width of [1280, 800]) {
+        await page.setViewportSize({ width, height: 600 })
+        await expect(bar).toHaveCount(1)
+        // No button lies under another element, where a click cannot reach it.
+        await expect.poll(() => buttons.filter({ visible: true }).evaluateAll(nodes => nodes.filter(node => {
+          const { left, top, width, height } = node.getBoundingClientRect()
+          const hit = document.elementFromPoint(left + width / 2, top + height / 2)
+          return getComputedStyle(node).pointerEvents !== 'none' && !node.contains(hit)
+        }).map(node => node.id || node.className)), `buttons under something else at ${width}px`).toEqual([])
+        // macOS paints its three buttons over the left end of the bar, Windows gets ours in the corner.
+        if (platform === 'macos') {
+          await expect.poll(() => bar.locator('button').filter({ visible: true }).evaluateAll((nodes, end) => Math.min(...nodes.map(node => node.getBoundingClientRect().left), end), width)).toBeGreaterThanOrEqual(80)
+        } else {
+          const controls = await bar.locator('.desktop-window-controls').boundingBox()
+          expect(controls.x + controls.width).toBeCloseTo(width, 0)
+        }
+        const box = await bar.boundingBox()
+        for (const top of await panels.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top))) expect(top).toBeGreaterThanOrEqual(box.y + box.height - 1)
+        // The free part of the bar moves the window. Pressed where it is found, because the bar still moves after a document opened.
+        await expect.poll(() => bar.evaluate(async node => {
+          const { left, right, top, height } = node.getBoundingClientRect(), y = top + height / 2
+          const isFree = x => !document.elementFromPoint(x, y).closest('button, .workspace-tab, .dock-nav-cluster, .dock-mode-pill')
+          window.windowCommands = []
+          // 24px wide, so that it is more than the gap between two buttons.
+          for (let x = left + 90; x < right - 150; x += 4) {
+            if (!isFree(x - 12) || !isFree(x) || !isFree(x + 12)) continue
+            document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+            break
+          }
+          await new Promise(resolve => setTimeout(resolve))
+          return window.windowCommands
+        })).toEqual(['plugin:window|start_dragging'])
+      }
+    }
+    await expectUsableBar()
+    if (uiLayout === 'dock') {
+      // With enough room the navigation stays in the middle of the window.
+      await page.setViewportSize({ width: 1280, height: 600 })
+      await expect.poll(() => page.locator('.dock-nav-cluster').evaluate(node => { const { left, right } = node.getBoundingClientRect(); return (left + right) / 2 })).toBeCloseTo(640, 0)
+    }
+    await page.evaluate(() => { location.hash = '#viewer?id=desktop-doc' })
+    await expect(page.locator('iframe[data-document-id=desktop-doc]')).toBeVisible()
+    await expectUsableBar()
+    await page.locator('#ai-panel-toggle, #arc-ai-toggle-btn').filter({ visible: true }).click()
+    await expect(page.locator('#ai-panel')).toBeVisible()
+    await expectUsableBar()
+    if (platform === 'windows') {
+      await page.evaluate(() => { window.windowCommands = [] })
+      for (const action of ['minimize', 'close']) await bar.locator(`[data-window-action=${action}]`).click()
+      expect(await commands(page)).toEqual(['plugin:window|minimize', 'plugin:window|close'])
+    }
+  })
+}
 
 for (const platform of ['windows', 'macos']) {
   test(`minimal workspace fills the desktop content area on ${platform}`, async ({ page }) => {

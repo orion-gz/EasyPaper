@@ -43,7 +43,7 @@
 .desktop-connection-dialog button:not(:where(.provider-picker *)) { cursor: pointer; min-height: 40px; padding: 10px 14px; border: 1px solid var(--border-control, var(--border, #454552)); border-radius: var(--radius-md); background: var(--bg-elevated, #242430); color: var(--text-primary, #eeeef4); font: inherit; }
 .desktop-connection-dialog button:not(:where(.provider-picker *)):hover:not(:disabled) { filter: brightness(1.08); }
 .desktop-connection-dialog button:disabled, .desktop-connection-dialog input:disabled, .desktop-connection-dialog select:disabled { opacity: .5; cursor: not-allowed; }
-.desktop-connection-dialog :focus-visible, .desktop-connection-badge:focus-visible { outline: 2px solid var(--focus-ring, var(--connection-accent)); outline-offset: 3px; }
+.desktop-connection-dialog :focus-visible { outline: 2px solid var(--focus-ring, var(--connection-accent)); outline-offset: 3px; }
 .desktop-connection-dialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border, #454552); }
 .desktop-connection-dialog [data-apply], .desktop-connection-dialog [data-confirm-sync] { background: var(--connection-accent); border-color: var(--connection-accent); color: var(--on-accent, #ffffff); font-weight: 600; }
 .desktop-connection-dialog [data-status] { margin: 12px 0 0; padding: 12px; border: 1px solid var(--border-control, var(--border, #454552)); border-radius: var(--radius-md); background: var(--bg-elevated, #242430); }
@@ -75,7 +75,10 @@
 .desktop-copy-option button { width: 100%; }
 .desktop-connection-dialog progress { display: block; width: 100%; height: 4px; margin-top: 20px; accent-color: var(--connection-accent); }
 .desktop-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.desktop-connection-badge { position: fixed; bottom: 10px; right: 16px; z-index: calc(var(--z-modal) + 100); font: 12px var(--font-body, system-ui, sans-serif); box-shadow: var(--shadow-sm); }
+/* A status tab in the corner of the window, lower than the buttons that pages keep there (AI panel, graph, whiteboard). */
+.desktop-connection-badge { position: fixed; right: 0; bottom: 0; z-index: calc(var(--z-modal) + 100); height: 18px; padding: 0 12px; border: solid var(--border-strong); border-width: 1px 0 0 1px; border-radius: 6px 0 0; background: var(--bg-elevated); color: var(--text-secondary); font: 11px/1 var(--font-body, system-ui, sans-serif); cursor: pointer; }
+.desktop-connection-badge:hover { background: var(--bg-hover); color: var(--text-primary); }
+.desktop-connection-badge:focus-visible { outline: 2px solid var(--focus-ring, var(--control-accent)); outline-offset: -2px; }
 .desktop-connection-section { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
 .desktop-connection-section p { margin-top: 8px; font-size: 13px; color: var(--text-subtle-readable, var(--text-secondary)); }
 @media (max-width: 480px) {

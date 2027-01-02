@@ -92,21 +92,24 @@ async function createDesktopWindow(platform, i18nReady) {
   return { fallback, controls, bindDrag, platform }
 }
 
-export function attachDesktopWindow(shell, topnav, tabControls, tablist) {
+export function attachDesktopWindow(topnav, tabControls, tablist) {
   desktopWindowReady.then(chrome => {
     if (!chrome) return
     const spacer = document.createElement('div')
     spacer.className = 'desktop-workspace-drag'
     tabControls.append(spacer)
     chrome.bindDrag(topnav, target => [topnav, tabControls, tablist, spacer].includes(target)
+      || target.classList?.contains('dock-morph-track')
       || target.classList?.contains('workspace-tab-groups')
       || target.classList?.contains('workspace-tab-group')
       || target.classList?.contains('workspace-tab-strip'))
+    // The login screen and the Arc layout have no tab bar, so the separate title bar takes its place there.
     function syncVisibility() {
-      chrome.fallback.hidden = !shell.hidden
-      if (chrome.platform === 'windows') (shell.hidden ? chrome.fallback : topnav).append(chrome.controls)
+      const hasTabBar = topnav.getClientRects().length > 0
+      chrome.fallback.hidden = hasTabBar
+      if (chrome.platform === 'windows') (hasTabBar ? topnav : chrome.fallback).append(chrome.controls)
     }
-    new MutationObserver(syncVisibility).observe(shell, { attributes: true, attributeFilter: ['hidden'] })
+    new ResizeObserver(syncVisibility).observe(topnav)
     syncVisibility()
   })
 }
