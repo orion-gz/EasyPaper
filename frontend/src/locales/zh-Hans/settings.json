@@ -309,7 +309,7 @@
   "minimalRename": "重命名",
   "minimalDelete": "删除",
   "dataTransfer.title": "导出 / 导入用户数据",
-  "dataTransfer.description": "将文档（含回收站）、原文文件、译文、对话、笔记、文件夹、阅读记录和设置打包备份为一个 ZIP 文件。导入时会新增副本，不会覆盖现有文档。",
+  "dataTransfer.description": "将文档（含回收站）、原文文件、译文、对话、笔记、文件夹、阅读记录、AI 关于我的记忆和设置打包备份为一个 ZIP 文件。导入时会新增副本，不会覆盖现有文档。",
   "dataTransfer.scope": "包含当前浏览器的设置与本地数据，不包含密码、登录会话及 API 密钥。ZIP 文件大小上限：4 GiB。",
   "dataTransfer.systemSettings": "同时恢复共享 AI 模型、解析器与翻译提示词设置（会影响所有用户）",
   "dataTransfer.export": "导出 ZIP",

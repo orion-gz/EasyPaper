@@ -309,7 +309,7 @@
   "minimalRename": "이름 변경",
   "minimalDelete": "삭제",
   "dataTransfer.title": "사용자 데이터 내보내기 / 가져오기",
-  "dataTransfer.description": "문서(휴지통 포함), 원본 파일, 번역, 질문·대화, 메모, 폴더, 읽기 기록과 설정을 하나의 ZIP으로 백업합니다. 가져오기는 기존 문서를 유지하고 새 복사본을 추가합니다.",
+  "dataTransfer.description": "문서(휴지통 포함), 원본 파일, 번역, 질문·대화, 메모, 폴더, 읽기 기록, AI가 나에 대해 기억한 것과 설정을 하나의 ZIP으로 백업합니다. 가져오기는 기존 문서를 유지하고 새 복사본을 추가합니다.",
   "dataTransfer.scope": "이 브라우저의 설정과 로컬 데이터를 포함합니다. 비밀번호, 로그인 세션과 API 키는 제외됩니다. ZIP 최대 크기: 4 GiB.",
   "dataTransfer.systemSettings": "공유 AI 모델·파서·번역 프롬프트 설정도 복원 (모든 사용자에게 적용)",
   "dataTransfer.export": "ZIP 내보내기",

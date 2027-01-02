@@ -1,7 +1,7 @@
 """Notes about the reader: what is kept, whose they are, and what happens to them when other things go."""
 import pytest
 
-from services import conversations
+from services import conversations, library_sync
 from services import db as database
 from services.memory_notes import add_note, change_note, clean_note, drop_note, list_notes
 from tests.test_lab_mode import environment  # noqa: F401  (fixture)
@@ -14,7 +14,8 @@ def texts(username="testuser"):
 
 @pytest.mark.parametrize("text, note", [
     ("  two\n lines\u2028here ", "two lines here"), ("a <<<NOTE: b>>> c", "a NOTE: b c"), ("<<\n<a", "<< <a"),
-    ("x" * 300, "x" * 200), ("x" * 199 + " y", "x" * 199), ("<<<<<<>>>", "")])
+    ("x" * 300, "x" * 200), ("x" * 199 + " y", "x" * 199), ("<<<<<<>>>", ""),
+    ("Studies\0RL", "Studies RL")])  # no command line can hold a NUL: every chat over a CLI would fail
 def test_a_note_is_one_line_without_the_brackets_of_a_marker(text, note):
     assert clean_note(text) == note == clean_note(note)
 
@@ -74,14 +75,22 @@ def test_notes_follow_a_new_username(isolated_dirs):
     assert texts("newname") == ["Studies RL"] and texts("admin") == []
 
 
-def test_notes_go_with_a_deleted_member(environment):  # noqa: F811
+def test_notes_go_with_a_deleted_member(environment, tmp_path):  # noqa: F811
     client, master = environment
     member = client.post("/api/lab/users", json={"username": "alice"}).json()["id"]
     add_note("alice", "Studies RL")
     add_note(master, "Runs the lab")
+    answers = []
+    for user in ("alice", master):  # Both have synced a desktop app. The server keeps the common state and its answer.
+        request = library_sync.export_snapshot(user, tmp_path / "library.zip")
+        request["sync"]["request_id"] = "first"
+        library_sync.write_snapshot(request, [tmp_path / "library.zip"], tmp_path / "request.zip")
+        answers.append(library_sync.exchange(user, tmp_path / "request.zip", tmp_path / "answers"))
     assert client.delete(f"/api/lab/users/{member}").status_code == 200
     with database.get_db() as conn:  # not kept under the name that takes the documents
-        assert [row["text"] for row in conn.execute("SELECT text FROM memory_notes")] == ["Runs the lab"]
+        kept = "\n".join(conn.iterdump())
+    assert "Studies RL" not in kept and kept.count("Runs the lab") == 2  # the note and the common state
+    assert [answer.exists() for answer in answers] == [False, True]
 
 
 # ── The settings ─────────────────────────────────────────

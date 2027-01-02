@@ -309,7 +309,7 @@
   "minimalRename": "Rename",
   "minimalDelete": "Delete",
   "dataTransfer.title": "Export / import user data",
-  "dataTransfer.description": "Back up documents (including trash), originals, translations, chats, notes, folders, reading history and settings in one ZIP file. Imports add new copies without replacing existing documents.",
+  "dataTransfer.description": "Back up documents (including trash), originals, translations, chats, notes, folders, reading history, what the AI remembers about you and settings in one ZIP file. Imports add new copies without replacing existing documents.",
   "dataTransfer.scope": "Includes settings and local data from this browser. Passwords, login sessions and API keys are excluded. Maximum ZIP size: 4 GiB.",
   "dataTransfer.systemSettings": "Also restore shared AI model, parser and translation prompt settings (affects all users)",
   "dataTransfer.export": "Export ZIP",

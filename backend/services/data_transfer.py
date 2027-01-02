@@ -11,7 +11,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from services import db, glossary, library, cache
+from services import db, glossary, library, cache, memory_notes
 from services.conversations import PAGE_KINDS, compare_target
 
 FORMAT = 'easypaper-user-data'
@@ -125,6 +125,7 @@ def export_archive(username, browser_data, destination, *, sync_export=None):
         tables = _snapshot(conn, username)
         chat_lists = _chat_lists(conn, username, tables)
         artifacts = _artifacts(conn, username, tables)
+        notes = memory_notes.export_notes(conn, username)
         conn.rollback()
     if sync_export:
         sync_export.prepare(tables)
@@ -183,9 +184,9 @@ def export_archive(username, browser_data, destination, *, sync_export=None):
                     'exported_at': datetime.now(timezone.utc).isoformat(),
                     'tables': tables, 'browser_data': filter_browser_data(browser_data, sessions, username, {r['id'] for r in tables['reading_sessions']}),
                     'system_settings': system_settings(), 'files': files,
-                    # Not a table: versions that do not know these keys ignore them instead of refusing the backup.
+                    # Not tables: versions that do not know these keys ignore them instead of refusing the backup.
                     'chat_lists': chat_lists,
-                    'artifacts': artifacts}
+                    'artifacts': artifacts, 'memory_notes': notes}
         if sync_export:
             manifest = sync_export.transform(manifest)
         payload = json.dumps(manifest, ensure_ascii=False).encode('utf-8')
@@ -229,6 +230,8 @@ def _read_archive(archive):
     glossaries = [json.loads(row.get('glossary') or '{}') for row in tables['user_language_settings']]
     if not all(map(glossary.is_valid, [manifest.get('glossary', {}), *glossaries])):
         raise InvalidArchive('Invalid glossary.')
+    if not memory_notes.is_valid(manifest.get('memory_notes', [])):
+        raise InvalidArchive('Invalid memory notes.')
     browser = manifest.get('browser_data', {})
     if not isinstance(manifest.get('system_settings', {}), dict):
         raise InvalidArchive('Invalid system settings.')
@@ -768,6 +771,8 @@ def import_archive(username, source, *, preserve_user_settings=False, sync_conte
                 live_document_ids, maps['conversations'], maps['chats'],
                 sync_context=sync_context,
             )
+            if 'memory_notes' in manifest:
+                memory_notes.restore_notes(conn, username, manifest['memory_notes'], replace=bool(sync_context))
             if sync_context:
                 if 'glossary' in manifest:
                     db.db_write_glossary(conn, username, manifest['glossary'])

@@ -157,24 +157,25 @@ def test_a_server_without_support_is_not_sent_the_glossary(desktop):
     assert desktop.terms('alice') == desktop.terms('bob') == {'token': '데스크톱', 'loss': '손실'}
 
 
+def sync_with_an_older_app(tmp_path, number, unknown):
+    """One exchange with an app of bob that does not know the manifest key ``unknown`` yet."""
+    source, request = tmp_path / f'old-{number}.zip', tmp_path / f'old-{number}-request.zip'
+    local = sync.export_snapshot('bob', source)
+    del local[unknown]
+    previous = sync.peer_state('bob', sync.account_id('alice'))
+    local['sync'].update(request_id=f'old-{number}', policy='merge', baseline=previous['revision'] if previous else '')
+    sync.write_snapshot(local, [source], request)
+    response = sync.exchange('alice', request, tmp_path / 'responses')
+    received = sync.read_snapshot(response)
+    assert unknown not in received
+    sync.apply_snapshot('bob', response, sync.raw_fingerprint('bob'), peer=sync.account_id('alice'), checkpoint=received)
+
+
 def test_an_older_app_does_not_delete_the_server_glossary_once_it_is_updated(desktop, tmp_path):
     desktop.set('alice', token='토큰')
-
-    def old_app(number):
-        source, request = tmp_path / f'old-{number}.zip', tmp_path / f'old-{number}-request.zip'
-        local = sync.export_snapshot('bob', source)
-        del local['glossary']
-        previous = sync.peer_state('bob', sync.account_id('alice'))
-        local['sync'].update(request_id=f'old-{number}', policy='merge', baseline=previous['revision'] if previous else '')
-        sync.write_snapshot(local, [source], request)
-        response = sync.exchange('alice', request, tmp_path / 'responses')
-        received = sync.read_snapshot(response)
-        assert 'glossary' not in received
-        sync.apply_snapshot('bob', response, sync.raw_fingerprint('bob'), peer=sync.account_id('alice'), checkpoint=received)
-
-    old_app(1)
+    sync_with_an_older_app(tmp_path, 1, 'glossary')
     desktop.applied.clear()
-    old_app(2)
+    sync_with_an_older_app(tmp_path, 2, 'glossary')
     assert desktop.applied == ['bob']  # The server had nothing to rewrite.
     assert (desktop.terms('alice'), desktop.terms('bob')) == ({'token': '토큰'}, {})
     desktop.sync()
