@@ -720,6 +720,8 @@ test('new tabs append and dragging supports both sides of a tab', async ({ page 
   const box = await target.boundingBox()
   await source.dragTo(target, { targetPosition: { x: box.width - 5, y: box.height / 2 } })
   await expect(page.locator('.workspace-tab:last-child')).toHaveAttribute('data-tab-id', 'page:chats')
+  // The tabs slide to their new places; a drag that starts before they rest is dropped at the wrong spot
+  await page.locator('.workspace-tab-list').evaluate(list => Promise.allSettled([...list.children].flatMap(item => item.getAnimations()).map(animation => animation.finished)))
   await source.dragTo(target, { targetPosition: { x: 5, y: box.height / 2 } })
   await expect(page.locator('.workspace-tab[data-tab-id="page:chats"] + .workspace-tab')).toHaveAttribute('data-tab-id', 'page:history')
   const order = await page.locator('.workspace-tab').evaluateAll(items => items.map(item => item.dataset.tabId))
