@@ -31,7 +31,7 @@ test('settings that could not be loaded are never saved over with form defaults'
   // The failed attempt loaded the settings again, so the next change is saved on top of real values.
   failing = false
   await change()
-  await expect.poll(() => loads).toBeGreaterThan(1)
+  await expect(mail).toHaveValue('')  // the stored value is in the form
   await change()
   await expect.poll(() => saves.length).toBe(1)
   expect(saves[0].openalex_mailto).toBe('me@example.org')

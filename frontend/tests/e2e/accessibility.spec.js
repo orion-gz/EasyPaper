@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
-import { activeReader, evaluateReader, mockBaseRoutes, gotoApp, SAMPLE_PDF_A, SAMPLE_PDF_CITATION } from "./helpers.js"
+import { activeReader, evaluateReader, mockBaseRoutes, gotoApp, SAMPLE_PDF_A, SAMPLE_PDF_CITATION, waitForReaderReady } from "./helpers.js"
 
 const documentFixture = {
   id: "doc-accessibility",
@@ -28,6 +28,7 @@ async function openViewer(page) {
   })
   await expect(activeReader(page).locator("#viewer-screen.active")).toBeVisible()
   await expect(activeReader(page).locator(`.pdf-page-wrapper[data-page="1"]`)).toBeVisible()
+  await waitForReaderReady(page)
 }
 
 test("뷰어 핵심 화면이 WCAG 2.2 AA 자동 검사를 통과한다", async ({ page }) => {
