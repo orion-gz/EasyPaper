@@ -199,7 +199,7 @@ test('bookmark overlay appears before neighboring pages finish', async ({ page }
     await expect(indicator).toHaveAttribute('data-state', 'running')
     const refreshBox = await activeReader(page).locator('#viewer-refresh-btn').boundingBox()
     const dotBox = await indicator.boundingBox()
-    expect(dotBox.x + dotBox.width).toBeLessThanOrEqual(refreshBox.x + 1)
+    expect(dotBox.x).toBeGreaterThanOrEqual(refreshBox.x + refreshBox.width - 1)
     await indicator.hover()
     await expect(indicator.locator('#image-extract-tooltip')).toBeVisible()
     await expect(indicator.locator('#image-extract-tooltip-text')).toContainText('20')

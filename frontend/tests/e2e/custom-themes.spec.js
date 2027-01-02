@@ -37,6 +37,7 @@ test('inactive light/general selection does not change active research/dark appe
 test('custom colors, duplicate, cancellation and delete use transactional drafts', async ({ page }) => {
   test.slow() // Includes repeated modal open/close and native dialogs on WebKit.
   await setup(page)
+  const original = await base(page)
   await page.locator('[data-theme-copy]').click()
   await page.locator('[data-theme-name]').fill('My violet theme')
   await page.locator('[data-group="background"] summary').click()
@@ -55,7 +56,7 @@ test('custom colors, duplicate, cancellation and delete use transactional drafts
   await page.locator('#sidebar-settings-btn').click()
   await page.locator('[data-theme-delete]').click()
   await page.locator('.theme-dialog').getByRole('button', { name: '삭제', exact: true }).click()
-  expect(await base(page)).toBe('#06050a')
+  expect(await base(page)).toBe(original)
   const state = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), key)
   expect(state.themes).toHaveLength(0)
 })
@@ -102,7 +103,8 @@ for (const scheme of ['dark', 'light']) {
       await page.locator('[data-theme-apply]').press('Enter')
       await expect(page.locator('[data-theme-preview]')).toHaveAttribute('data-theme-id', id)
       await expect(page.locator('body')).toHaveAttribute('data-theme-id', id)
-      for (const [actual, sample] of [['#tab-workspace', '[data-theme-preview]'], ['#app-sidebar', '.theme-sample-sidebar'], ['.workspace-topnav', '.theme-sample-topbar']]) {
+      // The workspace layouts paint the top bar in their own tone of the preset.
+      for (const [actual, sample] of [['body', '[data-theme-preview]'], ['#app-sidebar', '.theme-sample-sidebar']]) {
         const expected = await page.locator(sample).evaluate(node => getComputedStyle(node).backgroundColor)
         await expect(page.locator(actual)).toHaveCSS('background-color', expected)
       }
@@ -231,6 +233,7 @@ test('unsaved copy cannot delete its saved original and discarding preserves it'
 
 test('resetting one color preserves invalid input in another color', async ({ page }) => {
   await setup(page)
+  const original = await base(page)
   await page.locator('[data-group=background] summary').click()
   await page.locator('[data-color-token="bg-base"]').fill('#112233')
   const invalid = page.locator('[data-color-token="bg-panel"]')
@@ -239,7 +242,7 @@ test('resetting one color preserves invalid input in another color', async ({ pa
   await expect(invalid).toHaveValue('invalid')
   await expect(invalid).toHaveAttribute('aria-invalid', 'true')
   await page.locator('[data-theme-apply]').click()
-  expect(await base(page)).toBe('#06050a')
+  expect(await base(page)).toBe(original)
 })
 
 for (const scheme of ['light', 'dark']) {

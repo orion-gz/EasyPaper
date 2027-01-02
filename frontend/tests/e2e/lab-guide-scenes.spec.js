@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mockBaseRoutes, gotoApp, reloadToLibrary } from './helpers.js'
+import { mockBaseRoutes, gotoApp, openMobileSidebar, reloadToLibrary } from './helpers.js'
 
 async function openGuide(page, clock = true, scheme = 'dark') {
   const errors = []
@@ -9,6 +9,7 @@ async function openGuide(page, clock = true, scheme = 'dark') {
   for (const path of ['lab/inference', 'me/model-settings', 'lab/users']) await page.route(`**/api/${path}`, route => route.fulfill({ json: path === 'lab/users' ? [] : {} }))
   await gotoApp(page)
   if (scheme === 'light') {
+    await openMobileSidebar(page)
     await page.locator('#sidebar-theme-toggle-btn').click()
     await expect(page.locator('body')).toHaveClass(/light-theme/)
   }
@@ -290,7 +291,9 @@ for (const scheme of ['dark', 'light']) {
       await guide.locator('.lab-guide-commands').scrollIntoViewIfNeeded()
       const copy = guide.locator('.lab-guide-copy')
       await expect(copy).toHaveClass(/icon-btn/)
-      await expect(copy.locator('svg')).toHaveCount(1)
+      // The check mark of a finished copy is layered under the clipboard icon.
+      await expect(copy.locator('svg:not(.copy-action-check)')).toHaveCount(1)
+      await expect(copy.locator('.copy-action-check')).toHaveCSS('opacity', '0')
       const bounds = await copy.boundingBox()
       expect(bounds.width).toBe(32)
       expect(bounds.height).toBe(32)

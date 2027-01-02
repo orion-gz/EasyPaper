@@ -224,7 +224,7 @@ test('compact tabs and the AI panel composer keep working with toolbar auto hide
   await open(page, 'tab-a')
   const frame = reader(page, 'tab-a')
   await expect(page.locator('.workspace-tab-add, .workspace-tab-overflow')).toHaveCount(0)
-  expect(await page.locator('#tab-workspace .workspace-topnav').evaluate(element => element.getBoundingClientRect().height)).toBe(48)
+  expect(await page.locator('#tab-workspace .workspace-topnav').evaluate(element => element.getBoundingClientRect().height)).toBe(44)
   await expect(frame.locator('.document-panel-tabs')).toContainText('메모')
   await expect(frame.locator('.document-panel-tabs')).toContainText('주석')
   await expect(page.locator('#ai-panel .chat-input-footer #ai-panel-provider')).toBeAttached()

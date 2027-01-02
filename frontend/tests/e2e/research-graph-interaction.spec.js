@@ -411,6 +411,9 @@ test('AI panel on the graph page uses the chat model dropdown and effort slider'
   })
   await expect(effort.locator('summary')).toContainText('High')
   await expect.poll(() => savedPayloads.at(-1)?.chat_model).toBe('sonnet|high')
+  // The slider is a popover over the picker: close it to reach the model button.
+  await effort.locator('summary').click()
+  await expect(slider).toBeHidden()
 
   // Changing model via dropdown saves the chat model, which every panel conversation uses
   await picker.locator('.provider-picker-btn').click()

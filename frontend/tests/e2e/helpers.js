@@ -228,6 +228,14 @@ export async function reloadToLibrary(page) {
   await page.locator('#page-library.active').waitFor({ state: 'visible' })
 }
 
+/** 좁은 화면의 서랍형 사이드바를 연다. 서랍이 없는 너비에서는 아무것도 하지 않고 false를 돌려준다. */
+export async function openMobileSidebar(page) {
+  const toggle = page.locator('#mobile-sidebar-toggle')
+  if (!await toggle.isVisible()) return false
+  if (!await page.evaluate(() => document.body.classList.contains('mobile-nav-open'))) await toggle.click()
+  return true
+}
+
 /** 로그인 상태로 앱을 열고(온보딩은 건너뜀) 라이브러리 화면이 뜰 때까지 기다린다. */
 export async function gotoApp(page, { navigateToLibrary = true } = {}) {
   await page.addInitScript(() => {
@@ -238,11 +246,7 @@ export async function gotoApp(page, { navigateToLibrary = true } = {}) {
   await page.goto('/index.html')
   if (navigateToLibrary) {
     await page.locator('#page-dashboard.active').waitFor({ state: 'visible' })
-    const mobileToggle = page.locator('#mobile-sidebar-toggle')
-    if (await mobileToggle.isVisible()) {
-      const isOpen = await page.locator('#app-sidebar').evaluate(el => el.classList.contains('mobile-open'))
-      if (!isOpen) await mobileToggle.click()
-    } else if (await page.locator('#app-sidebar').evaluate(element => element.classList.contains('collapsed'))) {
+    if (!await openMobileSidebar(page) && await page.locator('#app-sidebar').evaluate(element => element.classList.contains('collapsed'))) {
       await page.locator('#sidebar-toggle-btn').click()
     }
     const libraryNav = page.locator('.sidebar-nav-item[data-page="library"]')

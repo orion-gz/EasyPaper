@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mockBaseRoutes } from './helpers.js'
+import { mockBaseRoutes, openMobileSidebar } from './helpers.js'
 
 for (const width of [390, 1280]) {
   test(`SSH errors stay below aligned inputs at ${width}px`, async ({ page }, testInfo) => {
@@ -11,6 +11,8 @@ for (const width of [390, 1280]) {
     await page.route('**/api/lab/inference', r => r.fulfill({ json: server }))
     await page.route('**/api/inference/servers', r => r.fulfill({ json: { servers: [server], default_id: 'ssh' } }))
     await page.goto('/index.html')
+    await page.locator('#page-dashboard.active').waitFor()
+    await openMobileSidebar(page)
     await page.locator('#sidebar-settings-btn').click()
     await page.locator('#settings-nav-lab').click()
     const editor = page.locator('#lab-inference-form .ssh-connection-form')

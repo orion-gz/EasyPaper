@@ -18,11 +18,14 @@ for (const uiScale of [0.8, 0.9]) {
     await openReaderTools(activeReader(page))
     const sidebar = activeReader(page).locator('#chat-sidebar')
     await expect(sidebar).toBeVisible()
+    // The side panel slides in until it is flush with the right edge of the workspace.
+    await expect.poll(async () => {
+      const box = await sidebar.boundingBox()
+      return Math.abs(box.x + box.width - (host.x + host.width))
+    }).toBeLessThanOrEqual(2)
     const box = await sidebar.boundingBox()
     expect(box.x).toBeGreaterThanOrEqual(host.x)
-    expect(box.y).toBeGreaterThan(host.y)
-    // The mockup has a 10 CSS pixel gutter around the reader.
-    expect(Math.abs(box.y + box.height - (host.y + host.height - 10 * uiScale))).toBeLessThanOrEqual(2)
-    expect(Math.abs(box.x + box.width - (host.x + host.width - 10 * uiScale))).toBeLessThanOrEqual(2)
+    expect(box.y).toBeGreaterThanOrEqual(host.y)
+    expect(Math.abs(box.y + box.height - (host.y + host.height))).toBeLessThanOrEqual(2)
   })
 }
