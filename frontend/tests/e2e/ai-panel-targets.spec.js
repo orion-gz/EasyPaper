@@ -690,6 +690,8 @@ test('AI Chats: a view picker in the list header, a readable column, no panel li
   await expect(inline.locator('#ai-panel-inline-list')).toBeHidden()
   const width = await inline.locator('.chat-message.assistant').evaluate(el => el.getBoundingClientRect().width)
   expect(width).toBeLessThanOrEqual(820)
+  const composerWidth = await inline.locator('.chat-input-box').evaluate(el => el.getBoundingClientRect().width)
+  expect(composerWidth).toBeLessThanOrEqual(820)
 
   await page.locator('.sidebar-nav-item[data-page="dashboard"]').click()
   await expect(page.locator('#ai-panel-toggle')).toBeVisible()

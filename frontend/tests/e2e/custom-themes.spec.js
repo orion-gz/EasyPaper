@@ -41,6 +41,11 @@ test('custom colors, duplicate, cancellation and delete use transactional drafts
   await page.locator('[data-theme-copy]').click()
   await page.locator('[data-theme-name]').fill('My violet theme')
   await page.locator('[data-group="background"] summary').click()
+  for (const layout of ['dock', 'arc', 'classic']) {
+    // A 26px swatch shows its color only when it does not get the padding of a text field.
+    await page.evaluate(layout => { document.body.dataset.uiLayout = layout }, layout)
+    await expect(page.locator('[data-color-picker="bg-base"]')).toHaveCSS('padding', '2px')
+  }
   await page.locator('[data-color-token="bg-base"]').fill('#301040')
   expect(await base(page)).not.toBe('#301040')
   await page.locator('[data-theme-apply]').click()
@@ -245,34 +250,49 @@ test('resetting one color preserves invalid input in another color', async ({ pa
   expect(await base(page)).toBe(original)
 })
 
-for (const scheme of ['light', 'dark']) {
-  test(`${scheme} custom region colors reach actual shell, cards and reader elements`, async ({ page }) => {
+for (const [scheme, uiLayout] of [['light', 'classic'], ['dark', 'classic'], ['dark', 'dock'], ['light', 'arc']]) {
+  test(`${scheme} custom region colors reach actual shell, cards and reader elements in the ${uiLayout} layout`, async ({ page }) => {
     const doc = { id: 'theme-colors', filename: 'theme-colors.pdf', total_pages: 1, metadata: { primer_shown: true }, translated_pages: [1] }
-    await mockBaseRoutes(page, { documents: [doc] })
+    await mockBaseRoutes(page, { documents: [doc], uiLayout })
+    const conversation = { id: 'c1', kind: 'document', target: doc.id, target_label: doc.filename, title: 'Theme chat', legacy: 0, created_at: '2026-01-01T00:00:00Z', last_message_at: '2026-01-01T00:00:00Z', paper_ids: [doc.id], document_mode: 'research' }
+    await page.route('**/api/conversations**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/messages')
+      ? { conversation, messages: [{ id: 1, role: 'user', content: 'Question' }, { id: 2, role: 'assistant', content: 'Answer' }] }
+      : { conversations: [conversation], papers: {} } }))
     await page.route('**/api/library/*/pdf', route => route.fulfill({ contentType: 'application/pdf', body: SAMPLE_PDF_A }))
     await page.route('**/api/library/*/translation/1**', route => route.fulfill({ json: { translation: 'Theme text', sentences: [] } }))
     await page.addInitScript(({ key, scheme }) => {
       const id = 'region-test'
       localStorage.setItem('easypaper_theme_research', scheme)
       localStorage.setItem(key, JSON.stringify({ version: 1, themes: [{ id, name: 'Region test', scheme, basePresetId: scheme === 'light' ? 'catppuccin-latte' : 'nord', overrides: {
-        'bg-base': '#123456', 'sidebar-bg': '#223344', 'topbar-bg': '#334455', 'topbar-selected': '#445566',
+        'bg-base': '#123456', 'sidebar-bg': '#223344', 'sidebar-selected': '#665544', 'topbar-bg': '#334455', 'topbar-text': '#ddeeff', 'topbar-selected': '#445566', 'card-bg': '#665577',
         'card-selected': '#556677', 'translation-text': '#abcdef', 'translation-border': '#00ff00', 'translation-selected': '#aabbcc', 'viewer-selected': '#ccbbaa', 'viewer-border': '#120034', 'chat-bg': '#112233',
+        'chat-text': '#ffeedd', 'chat-selected': '#443322',
       } }], selections: { research: { light: scheme === 'light' ? id : 'easypaper-light', dark: scheme === 'dark' ? id : 'easypaper-dark' }, general: { light: 'easypaper-light', dark: 'easypaper-dark' } } }))
     }, { key, scheme })
-    await gotoApp(page)
-    await expect(page.locator('#tab-workspace')).toHaveCSS('background-color', 'rgb(18, 52, 86)')
-    await expect(page.locator('#app-sidebar')).toHaveCSS('background-color', 'rgb(34, 51, 68)')
-    await expect(page.locator('.workspace-topnav')).toHaveCSS('background-color', 'rgb(51, 68, 85)')
+    await gotoApp(page, { navigateToLibrary: false })
+    await page.evaluate(() => { location.hash = '#library' })
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(18, 52, 86)')
+    if (uiLayout !== 'dock') {
+      await expect(page.locator('#app-sidebar')).toHaveCSS('background-color', 'rgb(34, 51, 68)')
+      await expect(page.locator('.ui-sliding-sidebar')).toHaveCSS('background-color', 'rgb(102, 85, 68)')
+    }
+    if (uiLayout !== 'arc') await expect(page.locator('.workspace-topnav')).toHaveCSS('background-color', 'rgb(51, 68, 85)')
     const card = page.locator('.doc-card').first()
+    await expect(card).toHaveCSS('background-color', 'rgb(102, 85, 119)')
     await card.hover()
     await card.locator('.doc-card-check-btn').click()
     await expect(card).toHaveClass(/doc-card-selected/)
     await expect(card).toHaveCSS('background-color', 'rgb(85, 102, 119)')
+    await page.evaluate(() => { location.hash = '#chats' })
+    await page.locator('#page-chats .aic-row').first().click()
+    const question = page.locator('.ai-panel .chat-message.user .message-bubble')
+    await expect(question).toHaveCSS('background-color', 'rgb(68, 51, 34)')
+    await expect(question).toHaveCSS('color', 'rgb(255, 238, 221)')
     await page.evaluate(() => { location.hash = '#viewer?id=theme-colors' })
     const frame = page.frameLocator('iframe[data-document-id="theme-colors"]')
     await frame.locator('.trans-text').first().waitFor()
     await expect(frame.locator('.trans-text').first()).toHaveCSS('color', 'rgb(171, 205, 239)')
-    await expect(frame.locator('.panels')).toHaveCSS('border-top-color', 'rgb(18, 0, 52)')
+    await expect(frame.locator('.page-memo-toolbar').first()).toHaveCSS('border-bottom-color', 'rgb(18, 0, 52)')
     await expect(frame.locator('.trans-page-block').first()).toHaveCSS('border-top-color', 'rgb(0, 255, 0)')
     const selection = await frame.locator('.trans-text').first().evaluate(node => {
       const probe = document.createElement('span')
@@ -284,7 +304,11 @@ for (const scheme of ['light', 'dark']) {
     })
     expect(selection.actual).toBe(selection.expected)
     await expect(frame.locator('#chat-sidebar')).toHaveCSS('background-color', 'rgb(17, 34, 51)')
-    await expect(page.locator('.workspace-tab.active')).toHaveCSS('background-color', 'rgb(68, 85, 102)')
+    await expect(frame.locator('#outline-sidebar')).toHaveCSS('background-color', 'rgb(34, 51, 68)')
+    if (uiLayout !== 'arc') {
+      await expect(page.locator('.workspace-tab.active')).toHaveCSS('background-color', 'rgb(68, 85, 102)')
+      await expect(page.locator('.workspace-tab.active [role="tab"]')).toHaveCSS('color', 'rgb(221, 238, 255)')
+    }
   })
 }
 

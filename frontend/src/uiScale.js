@@ -44,3 +44,15 @@ export function applyUiScale(value, root = document.documentElement) {
   root.style.zoom = String(scale)
   return scale
 }
+
+// Where a fixed menu lands at left/top 0 and how many viewport px one of its style px is (they differ per
+// browser with a UI scale). The opening animation is off meanwhile, because it moves and shrinks the menu.
+export function measureFixedMenu(menu) {
+  menu.style.animation = 'none'
+  menu.style.left = menu.style.top = '0px'
+  const origin = menu.getBoundingClientRect()
+  menu.style.left = '100px'
+  const ratio = (menu.getBoundingClientRect().left - origin.left) / 100 || 1
+  menu.style.animation = ''
+  return { origin, ratio }
+}

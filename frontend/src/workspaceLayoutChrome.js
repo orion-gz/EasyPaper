@@ -573,7 +573,8 @@ export function installWorkspaceLayoutChrome({
   })
   dockNavCluster.addEventListener('dragend', () => endExternalDrag?.())
   dockNavCluster.addEventListener('contextmenu', event => {
-    const btn = event.target.closest('.dock-nav-item')
+    // Studio opens its own menu, whose entries carry this one.
+    const btn = event.target.closest('.dock-nav-item:not([data-dock-studio])')
     const page = dockButtonPage(btn)
     if (!btn || !page) return
     event.preventDefault()

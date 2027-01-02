@@ -706,6 +706,17 @@ test('pending document load allows switching and closing', async ({ page }) => {
 })
 
 
+test('the Classic tab strip does not move up and down', async ({ page }) => {
+  await setup(page)
+  const strip = page.locator('.workspace-tab-strip').first()
+  for (const scale of ['0.8', '1', '1.25']) {
+    await page.evaluate(zoom => { document.documentElement.style.zoom = zoom }, scale)
+    // Bringing a tab into view would move such a strip, and a scroll closes the menu that was just opened on the tab
+    expect(await strip.evaluate(el => { el.scrollTop = 5; return el.scrollTop }), `UI scale ${scale}`).toBe(0)
+  }
+})
+
+
 test('new tabs append and dragging supports both sides of a tab', async ({ page }) => {
   await setup(page)
   for (const name of ['chats', 'notes']) {

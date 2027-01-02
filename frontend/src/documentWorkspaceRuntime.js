@@ -35,6 +35,7 @@ export async function syncParentAppearance() {
       id: host.body.dataset.themeId || '',
       scheme: light ? 'light' : 'dark',
       tokens: Object.fromEntries(THEME_TOKEN_NAMES.map(name => [name, computed.getPropertyValue(`--${name}`).trim()])),
+      picked: (host.body.dataset.themePicked || '').split(' '),
     })
     const hostLocale = host.documentElement?.lang
     if (hostLocale && getLocale() !== hostLocale) await changeLocale(hostLocale)
@@ -657,6 +658,7 @@ export function installDocumentRuntime(adapter) {
       applyTheme(document.body, {
         id: host.body.dataset.themeId || '', scheme: light ? 'light' : 'dark',
         tokens: Object.fromEntries(THEME_TOKEN_NAMES.map(name => [name, computed.getPropertyValue(`--${name}`).trim()])),
+        picked: (host.body.dataset.themePicked || '').split(' '),
       })
       if (getLocale() !== locale) await changeLocale(locale)
     },

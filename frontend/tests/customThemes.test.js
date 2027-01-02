@@ -33,6 +33,7 @@ test('common colors inherit into regions and explicit overrides take priority', 
   assert.equal(tokens['sidebar-bg'], '#abcdef')
   assert.equal(tokens['control-accent'], '#ff0000')
   assert.equal(tokens['control-accent-text'], '#112233')
+  assert.deepEqual(resolveTheme('draft', undefined, draft).picked, ['sidebar-bg'])
   delete draft.overrides['sidebar-bg']
   assert.equal(resolveTheme('draft', undefined, draft).tokens['sidebar-bg'], '#123456')
 })
@@ -65,6 +66,7 @@ test('portable files round-trip all editable colors without depending on a prese
     const imported = importTheme(exportTheme(resolved), 'new-id')
     assert.equal(imported.id, 'new-id')
     const result = resolveTheme(imported.id, undefined, imported)
+    assert.deepEqual(result.picked, [], preset.id)
     for (const token of EDITABLE_TOKENS) assert.equal(result.tokens[token], resolved.tokens[token], token)
   }
 })

@@ -34,10 +34,11 @@
 }
 /* Inside a page (AI Chats): fills its host instead of docking to the window. */
 .ai-panel.ai-panel--inline { position: static; width: auto; max-width: none; height: 100%; min-height: 0; border: 0; border-radius: 0; box-shadow: none; z-index: auto; }
-/* A whole page is too wide to read across: messages and composer share one centered column. */
+/* A whole page is too wide to read across: messages and composer share one centered column.
+   The id outweighs the padding that every layout gives its panel (workspace-layouts.css). */
 .ai-panel--inline { --ai-panel-column: 820px; }
-.ai-panel.ai-panel--inline .chat-messages,
-.ai-panel.ai-panel--inline .ai-panel-composer { padding-inline: max(20px, calc((100% - var(--ai-panel-column)) / 2)); }
+#ai-panel-inline .chat-messages,
+#ai-panel-inline .ai-panel-composer { padding-inline: max(20px, calc((100% - var(--ai-panel-column)) / 2)); }
 
 /* Wide screens place the companion sheet beside the work sheet with an 8px canvas channel. */
 @media (min-width: 1024px) {

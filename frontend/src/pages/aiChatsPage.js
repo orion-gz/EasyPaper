@@ -28,6 +28,7 @@ import { getModeSetting } from '../modeSettings.js'
 import { buildPaper2CodeRoute } from '../paper2code/paper2codeNav.js'
 import { installPaneResizer } from '../paneResizer.js'
 import { openChatItemMenu } from '../chatItemMenu.js'
+import { measureFixedMenu } from '../uiScale.js'
 import { applyKatexToElement } from '../textFormat.js'
 import { cleanupA2uiSurfaces, renderA2uiSurface } from '../a2ui/a2uiRenderer.js'
 import { exportArtifactHtml, exportArtifactPng } from '../a2ui/artifactExport.js'
@@ -1045,10 +1046,7 @@ function openArtifactItemMenu(anchor, { pinned, hasLivePaper, hasSourceChat, png
   )
   document.body.append(menu)
   const rect = anchor.getBoundingClientRect()
-  menu.style.left = menu.style.top = '0px'
-  const origin = menu.getBoundingClientRect()
-  menu.style.left = menu.style.top = '100px'
-  const ratio = (menu.getBoundingClientRect().left - origin.left) / 100 || 1
+  const { origin, ratio } = measureFixedMenu(menu)
   const [gap, margin] = [4 * ratio, 8 * ratio]
   const fitsBelow = rect.bottom + gap + origin.height <= window.innerHeight - margin
   const left = Math.max(margin, Math.min(rect.right - origin.width, window.innerWidth - origin.width - margin))
