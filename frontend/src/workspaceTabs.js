@@ -338,7 +338,7 @@ export function createWorkspaceTabs(adapter) {
   initUiStyleSync(document)
   bindSlidingIndicator(document.getElementById('workspace-mode-switch'))
   bindSlidingIndicator(document.getElementById('workspace-mode-switch-compact'))
-  attachDesktopWindow(shell, topnav, controls, tablist)
+  attachDesktopWindow(topnav, controls, tablist)
   document.body.classList.add('has-tab-workspace')
 
   let store

@@ -1,6 +1,10 @@
 /* Native titlebar replacement applies only to the outer desktop webview. */
+/* The window bar is 48px high at every UI scale (the Dock bar keeps its own height). Arc has no tab bar, so the separate title bar stands in for it. */
+body.desktop-window, body.desktop-window[data-ui-layout="arc"]:not(.minimal-ui) { --topbar-h: calc(48px / var(--desktop-ui-scale, 1)); }
 .desktop-window-titlebar { position: fixed; inset: 0 0 auto; height: calc(48px / var(--desktop-ui-scale, 1)); display: flex; background: var(--bg-primary); color: var(--text-primary); z-index: 10000; }
 .desktop-window-titlebar[hidden] { display: none; }
+/* Over the workspace it is an ordinary bar: dialogs and full-screen views cover it, like the tab bar. */
+body:has(> #tab-workspace:not([hidden])) > .desktop-window-titlebar { z-index: 1; }
 .desktop-window-drag { flex: 1; min-width: 32px; user-select: none; }
 .desktop-window-controls { display: flex; align-self: stretch; flex-shrink: 0; user-select: none; }
 .desktop-window-controls button { width: calc(46px / var(--desktop-ui-scale, 1)); border: 0; padding: 0; background: transparent; color: inherit; display: grid; place-items: center; cursor: default; }
@@ -8,13 +12,28 @@
 .desktop-window-controls button[data-window-action=close]:hover { background: #c42b1c; color: white; }
 .desktop-window-controls button:focus-visible { outline: 2px solid var(--control-accent, #4e6aff); outline-offset: -3px; }
 .desktop-workspace-drag { min-width: 32px; align-self: stretch; user-select: none; }
-body.desktop-window #tab-workspace { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: calc(48px / var(--desktop-ui-scale, 1)) minmax(0, 1fr); }
+body.desktop-window #tab-workspace { container: desktop-shell / inline-size; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: var(--topbar-h) minmax(0, 1fr); }
 body.desktop-window #tab-workspace[hidden] { display: none !important; }
 body.desktop-window .tab-workspace-main { display: contents; }
 body.desktop-window #tab-workspace > .app-sidebar { grid-column: 1; grid-row: 2; min-height: 0; }
-body.desktop-window #tab-workspace .workspace-topnav { grid-column: 1 / -1; grid-row: 1; min-width: 0; height: calc(48px / var(--desktop-ui-scale, 1)); min-height: calc(48px / var(--desktop-ui-scale, 1)); }
+body.desktop-window #tab-workspace .workspace-topnav { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
 body.desktop-window #workspace-tab-panel { grid-column: 2; grid-row: 2; }
-body.desktop-windows #tab-workspace .workspace-topnav { padding-right: 0; gap: 8px; }
+body.desktop-windows #tab-workspace .workspace-topnav { gap: 8px; }
+/* One class more than the padding each layout gives its bar (workspace-layouts.css). */
+body.desktop-window.desktop-windows[data-ui-layout] #tab-workspace .workspace-topnav { padding-right: 0; }
 /* Native traffic lights use physical logical pixels, independently of UI zoom. */
-body.desktop-macos:not(.desktop-fullscreen) #tab-workspace .workspace-topnav { padding-left: calc(88px / var(--desktop-ui-scale, 1)); }
+body.desktop-window.desktop-macos:not(.desktop-fullscreen) #tab-workspace .workspace-topnav { padding-left: calc(88px / var(--desktop-ui-scale, 1)); }
 body.desktop-macos:not(.desktop-fullscreen) .desktop-window-titlebar { padding-left: calc(88px / var(--desktop-ui-scale, 1)); }
+/* The native buttons take one end of the Dock bar. A wide window still has the navigation in its middle, like the browser.
+   Below 1200px it is centered in the space between both sides, below 1050px the bar also drops what the browser drops at 780px.
+   ponytail: WebKit does not apply the UI scale to container widths, so at 110% and 125% macOS switches too late; measure in script if that matters. */
+body.desktop-macos:not(.desktop-fullscreen)[data-ui-layout="dock"].dock-has-doc-tabs .dock-nav-cluster { left: calc(88px / var(--desktop-ui-scale, 1) + 44px); }
+@container desktop-shell (max-width: 1200px) {
+  body.desktop-window[data-ui-layout="dock"]:not(.minimal-ui) .dock-morph-track { position: relative; }
+  body.desktop-window[data-ui-layout="dock"]:not(.minimal-ui).dock-has-doc-tabs .dock-nav-cluster { left: 0; }
+}
+@container desktop-shell (max-width: 1050px) {
+  body.desktop-window[data-ui-layout="dock"]:not(.minimal-ui) :is(.dock-brand-name, .dock-mode-pill, .dock-util-cmd) { display: none; }
+  /* Tabs shrink before they scroll, so the close button of a long title stays in view. */
+  body.desktop-window[data-ui-layout="dock"]:not(.minimal-ui) .workspace-tab { flex-shrink: 1; }
+}

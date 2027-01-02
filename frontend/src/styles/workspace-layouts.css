@@ -1126,7 +1126,6 @@ body[data-ui-layout="arc"]:not(.minimal-ui) {
     box-shadow: none;
   }
   body[data-ui-layout="arc"]:not(.minimal-ui) .ai-panel:not(.ai-panel--inline) {
-    top: 0 !important;
     right: 0;
     bottom: 0;
     border-radius: 0;
