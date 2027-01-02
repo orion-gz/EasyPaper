@@ -35,8 +35,9 @@
   border: 1px solid var(--border);
   box-shadow: none;
 }
+/* Color only: an unloaded page draws its text lines as a background image. */
 body:not(.light-theme) .pdf-page-inner {
-  background: var(--bg-surface);
+  background-color: var(--bg-surface);
   border-color: var(--border-strong);
 }
 .document-workspace-runtime .pdf-page-wrapper {
