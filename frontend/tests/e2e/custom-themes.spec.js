@@ -41,6 +41,11 @@ test('custom colors, duplicate, cancellation and delete use transactional drafts
   await page.locator('[data-theme-copy]').click()
   await page.locator('[data-theme-name]').fill('My violet theme')
   await page.locator('[data-group="background"] summary').click()
+  for (const layout of ['dock', 'arc', 'classic']) {
+    // A 26px swatch shows its color only when it does not get the padding of a text field.
+    await page.evaluate(layout => { document.body.dataset.uiLayout = layout }, layout)
+    await expect(page.locator('[data-color-picker="bg-base"]')).toHaveCSS('padding', '2px')
+  }
   await page.locator('[data-color-token="bg-base"]').fill('#301040')
   expect(await base(page)).not.toBe('#301040')
   await page.locator('[data-theme-apply]').click()

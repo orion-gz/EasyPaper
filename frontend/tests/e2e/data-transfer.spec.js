@@ -161,7 +161,10 @@ test('data transfer uses settings typography and keeps recovery actions hidden',
       const probe = document.createElement('span'); probe.style.color = color; el.append(probe)
       const result = getComputedStyle(probe).color; probe.remove(); return result
     }, color))
-    await expect(page.locator('#user-data-system-settings')).toHaveCSS('width', '16px')
+    for (const layout of ['dock', 'arc', 'classic']) {
+      await page.evaluate(layout => { document.body.dataset.uiLayout = layout }, layout)
+      await expect(page.locator('#user-data-system-settings')).toHaveCSS('width', '16px')
+    }
     await expect(page.locator('#user-data-retry')).toBeHidden()
     await expect(page.locator('#user-data-reload')).toBeHidden()
     const fonts = await page.locator('#user-data-export').evaluate(el => [getComputedStyle(el).fontFamily, getComputedStyle(document.body).fontFamily])
