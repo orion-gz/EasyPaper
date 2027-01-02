@@ -89,7 +89,7 @@ test('Escape keeps the default name, a click elsewhere saves the typed one', asy
 
   await page.keyboard.press('F2')
   await page.keyboard.type('Kept')
-  await page.locator('.library-folder-header').click({ position: { x: 400, y: 5 } })
+  await page.locator('#library-grid').click({ position: { x: 500, y: 300 } })
   await expect(card(page, 'new-0').locator('.folder-card-name')).toHaveText('Kept')
   await expect.poll(() => calls.at(-1)).toEqual({ method: 'PATCH', id: 'new-0', body: { name: 'Kept' } })
 })

@@ -9416,6 +9416,8 @@ function initLibraryDragSelection() {
       event.target.closest('.doc-card, .doc-list-row, .library-folder-card, button, a, input, textarea, select')
     ) return
 
+    // preventDefault below keeps the focus where it is, but a folder name is saved when its field loses the focus.
+    if (document.activeElement?.matches('input, textarea')) document.activeElement.blur()
     const toggle = event.ctrlKey || event.metaKey
     const baseSelection = {
       docIds: new Set(selectedDocIds),
