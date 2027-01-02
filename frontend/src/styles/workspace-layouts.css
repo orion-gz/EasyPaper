@@ -3857,7 +3857,6 @@ body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-tab {
   border-radius: 5px 5px 0 0;
   border: 1px solid transparent;
   border-bottom: 0;
-  margin-bottom: -1px;
 }
 body[data-ui-layout="classic"]:not(.minimal-ui) .workspace-tab.active {
   background: var(--bg-surface);
