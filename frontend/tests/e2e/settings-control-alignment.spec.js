@@ -12,6 +12,10 @@ for (const width of [1280, 500]) {
       if (!isOpen) await mobileToggle.click()
     }
     await page.locator('#sidebar-settings-btn').click()
+    // The dialog grows while it opens, which moves every edge by up to 20px
+    const dialog = page.locator('#settings-modal')
+    await expect(dialog).toBeVisible()
+    await dialog.evaluate(el => Promise.allSettled(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
 
     const rightEdge = async locator => locator.evaluate(el => el.getBoundingClientRect().right)
     const centerY = async locator => locator.evaluate(el => {

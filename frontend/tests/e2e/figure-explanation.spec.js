@@ -528,10 +528,13 @@ test('running text, listings and chart labels get no equation region', async ({ 
   ])
   const region = pageEl.locator('.pdf-equation-region')
   await expect(region).toHaveCount(1, { timeout: 15000 })
-  const box = await region.boundingBox()
-  const formula = await pageEl.locator('.textLayer span', { hasText: 'u = v' }).first().boundingBox()
-  expect(box.y).toBeLessThanOrEqual(formula.y)
-  expect(box.y + box.height).toBeGreaterThanOrEqual(formula.y + formula.height)
+  // The text layer can be drawn anew after loading, so read again until it is there.
+  await expect(async () => {
+    const box = await region.boundingBox()
+    const formula = await pageEl.locator('.textLayer span', { hasText: 'u = v' }).first().boundingBox()
+    expect(box.y).toBeLessThanOrEqual(formula.y)
+    expect(box.y + box.height).toBeGreaterThanOrEqual(formula.y + formula.height)
+  }).toPass({ timeout: 10000 })
 })
 
 test('an equation region sits on its formula on a rotated page', async ({ page }) => {
