@@ -908,9 +908,12 @@ test('direct PDF Figure and Table hover buttons open full preview with AI explan
 
   // 1. Hover Figure 1 region -> button appears -> click opens full preview (image + caption + AI explanation)
   const figRegion = reader.locator('.pdf-figure-region[data-fig-key="Figure 1#1"]')
-  const figBox = await figRegion.boundingBox()
-  await page.mouse.move(figBox.x + figBox.width / 2, figBox.y + figBox.height / 2)
-  await expect(figRegion).toHaveClass(/is-hovered/)
+  // The page can be drawn anew after loading, so measure again until the region stays
+  await expect(async () => {
+    const figBox = await figRegion.boundingBox()
+    await page.mouse.move(figBox.x + figBox.width / 2, figBox.y + figBox.height / 2)
+    await expect(figRegion).toHaveClass(/is-hovered/, { timeout: 1000 })
+  }).toPass({ timeout: 10000 })
   const figBtn = figRegion.locator('.pdf-figure-explain-btn')
   await expect(figBtn).toHaveCSS('opacity', '1')
   await figBtn.click()

@@ -806,8 +806,11 @@ test('typing / in the AI Panel lists the skills with a short description', async
   // `/` lists every skill, more letters narrow the list, and it closes when nothing fits
   await input.fill('/')
   await expect(options).toHaveText([/^\/a2ui.*구조도/, /^\/sandbox.*시뮬레이터/, '/outlineWrite an outline.'])
-  const chatBox = await page.locator('#ai-panel .chat-input-box').boundingBox()
-  expect(await list.boundingBox()).toMatchObject({ x: chatBox.x, width: chatBox.width })
+  // The panel still slides in and the list still grows, so compare them until both rest
+  await expect(async () => {
+    const chatBox = await page.locator('#ai-panel .chat-input-box').boundingBox()
+    expect(await list.boundingBox()).toMatchObject({ x: chatBox.x, width: chatBox.width })
+  }).toPass({ timeout: 5000 })
   await input.fill('/s')
   await expect(options).toHaveText([/^\/sandbox/])
   await input.fill('/sx')
