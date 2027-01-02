@@ -160,8 +160,9 @@ for (const platform of ['windows', 'macos']) {
     await expect(page.locator('#app-sidebar')).toBeHidden()
     await expect(page.locator('#workspace-mode-switch-compact')).toBeVisible()
     const panel = await page.locator('#workspace-tab-panel').boundingBox()
-    expect(panel.x).toBe(0)
-    expect(panel.width).toBe(page.viewportSize().width)
+    // Nothing is left of the hidden sidebar: the sheet has the same 8px gutter on both sides.
+    expect(panel.x).toBe(8)
+    expect(panel.width).toBe(page.viewportSize().width - 16)
     if (platform === 'windows') {
       const controls = page.locator('#tab-workspace .desktop-window-controls')
       await expect(controls).toBeVisible()

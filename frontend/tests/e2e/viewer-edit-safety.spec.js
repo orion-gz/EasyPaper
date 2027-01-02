@@ -39,7 +39,8 @@ const line = (page, number) => activeReader(page)
 const stored = (page, kind) => page.evaluate(key => JSON.parse(localStorage.getItem(key) || '{}').page_1 || [], `easypaper_${kind}_d1`)
 
 async function dragAcross(page, locator, inset = 2) {
-  await locator.scrollIntoViewIfNeeded()
+  // Away from the edges: a drag there scrolls the page or hits the floating toolbar.
+  await locator.evaluate(element => element.scrollIntoView({ block: 'center' }))
   await page.waitForTimeout(300)
   const box = await locator.boundingBox()
   await page.mouse.move(box.x + inset, box.y + box.height / 2)

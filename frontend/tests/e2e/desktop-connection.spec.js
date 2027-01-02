@@ -293,11 +293,11 @@ for (const theme of ['dark', 'light']) {
     await page.route('**/desktop/sync/preview', route => route.fulfill({ json: {
       plan_id: 'layout', action: 'replace_remote', local_documents: 1234, remote_documents: 5678,
     } }))
-    await page.setViewportSize({ width: 390, height: 720 })
     await page.goto(remoteOrigin + '/index.html')
     await expect(page.locator('#page-dashboard.active')).toBeVisible()
     if (theme === 'light') await page.locator('#sidebar-theme-toggle-btn').click()
     await expect(page.locator('body')).toHaveClass(theme === 'light' ? /light-theme/ : /^(?!.*light-theme).*$/)
+    await page.setViewportSize({ width: 390, height: 720 })
     await page.locator('.desktop-connection-badge').click()
     const dialog = page.getByRole('dialog')
     await dialog.locator('[data-action]').selectOption('replace_remote')

@@ -90,8 +90,11 @@ test('member selects CLI models from provider dropdowns', async ({ page }) => {
   await mockBaseRoutes(page)
   await page.route('**/api/auth/me', route => route.fulfill({ json: { username: 'alice', role: 'member', lab_mode: true } }))
   let preference = { provider: 'codex', model: '' }
+  let reloaded = false
   await page.route('**/api/me/model-settings', route => {
-    if (route.request().method() === 'PUT') preference = route.request().postDataJSON()
+    const saving = route.request().method() === 'PUT'
+    if (saving) preference = route.request().postDataJSON()
+    reloaded = !saving
     return route.fulfill({ json: preference })
   })
   await gotoApp(page)
@@ -110,6 +113,8 @@ test('member selects CLI models from provider dropdowns', async ({ page }) => {
     await models.locator('..').getByRole('option').last().click()
     await form.locator('button[type="submit"]').click()
     await expect.poll(() => preference).toEqual({ provider, model: value, server_id: null })
+    // The form is loaded again after a save; a choice made before that would be overwritten.
+    await expect.poll(() => reloaded).toBe(true)
     await expect(models).toHaveValue(value)
     await expect(form).toBeVisible()
     await expect(page.locator('#lab-personal-provider')).toHaveValue(provider)

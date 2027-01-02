@@ -63,7 +63,7 @@ for (const role of ['master', 'member']) {
       await expect(page.locator('#lab-enabled-help')).toBeVisible()
       await expect(page.locator('#lab-enabled')).toBeChecked({ checked: enabled })
       await expect(page.locator('.lab-delete-button')).toHaveCount(1)
-      await expect(page.locator('.lab-delete-button')).toHaveCSS('background-color', 'rgb(239, 68, 68)')
+      await expect(page.locator('.lab-delete-button')).toHaveCSS('background-color', 'rgb(229, 83, 83)')
       await expect(page.locator('#lab-members')).toContainText('<script>alert(1)</script>')
       await expect(page.locator('#lab-members script')).toHaveCount(0)
     } else {

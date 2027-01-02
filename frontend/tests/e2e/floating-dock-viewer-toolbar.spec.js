@@ -153,19 +153,15 @@ test('Floating Dock 뷰어 우측 툴바: 세로→가로 케밥 토글, 상태 
   await expect.poll(async () => toggleBtn.locator('svg').evaluate(el => getComputedStyle(el).transform)).toBe('none')
 })
 
-test('Classic 레이아웃에서는 dock 전용 토글이 숨겨지고 기존 세로 케밥 버튼이 유지된다', async ({ page }) => {
+test('Classic 레이아웃에서는 dock 전용 토글이 숨겨지고 글자로 된 더보기 버튼이 메뉴를 연다', async ({ page }) => {
   const reader = await openViewerInLayout(page, 'classic')
   const toggleBtn = reader.locator('#dock-tools-toggle-btn')
   const kebabBtn = reader.locator('#toolbar-kebab-btn')
 
   await expect(toggleBtn).toBeHidden()
   await expect(kebabBtn).toBeVisible()
-  const iconVis = await kebabBtn.evaluate(el => ({
-    defaultDisplay: getComputedStyle(el.querySelector('.toolbar-kebab-icon-default')).display,
-    dockDisplay: getComputedStyle(el.querySelector('.toolbar-kebab-icon-dock')).display,
-  }))
-  expect(iconVis.defaultDisplay).not.toBe('none')
-  expect(iconVis.dockDisplay).toBe('none')
+  await expect(kebabBtn.locator('.classic-ghost-label')).toBeVisible()
+  await expect(kebabBtn.locator('.toolbar-kebab-icon-dock')).toBeHidden()
 
   await kebabBtn.click()
   await expect(reader.locator('#toolbar-kebab-menu')).toBeVisible()

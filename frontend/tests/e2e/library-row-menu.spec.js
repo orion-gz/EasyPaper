@@ -8,7 +8,6 @@ for (const width of [390, 1280]) {
     await mockBaseRoutes(page, { documents: [doc] })
     await page.route('**/api/library/row-doc/title', r => { doc.metadata.title = r.request().postDataJSON().title; return r.fulfill({ json: { status: 'success', title: doc.metadata.title, metadata: doc.metadata } }) })
     await gotoApp(page)
-    await page.locator('.sidebar-nav-item[data-page="library"]').click()
     await page.getByRole('button', { name: '리스트 보기' }).click()
     const row = page.locator('.doc-list-row[data-id="row-doc"]')
     const trigger = row.locator('.doc-card-kebab-btn')

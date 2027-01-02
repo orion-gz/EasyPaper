@@ -528,10 +528,13 @@ test('running text, listings and chart labels get no equation region', async ({ 
   ])
   const region = pageEl.locator('.pdf-equation-region')
   await expect(region).toHaveCount(1, { timeout: 15000 })
-  const box = await region.boundingBox()
-  const formula = await pageEl.locator('.textLayer span', { hasText: 'u = v' }).first().boundingBox()
-  expect(box.y).toBeLessThanOrEqual(formula.y)
-  expect(box.y + box.height).toBeGreaterThanOrEqual(formula.y + formula.height)
+  // The text layer can be drawn anew after loading, so read again until it is there.
+  await expect(async () => {
+    const box = await region.boundingBox()
+    const formula = await pageEl.locator('.textLayer span', { hasText: 'u = v' }).first().boundingBox()
+    expect(box.y).toBeLessThanOrEqual(formula.y)
+    expect(box.y + box.height).toBeGreaterThanOrEqual(formula.y + formula.height)
+  }).toPass({ timeout: 10000 })
 })
 
 test('an equation region sits on its formula on a rotated page', async ({ page }) => {
@@ -908,9 +911,12 @@ test('direct PDF Figure and Table hover buttons open full preview with AI explan
 
   // 1. Hover Figure 1 region -> button appears -> click opens full preview (image + caption + AI explanation)
   const figRegion = reader.locator('.pdf-figure-region[data-fig-key="Figure 1#1"]')
-  const figBox = await figRegion.boundingBox()
-  await page.mouse.move(figBox.x + figBox.width / 2, figBox.y + figBox.height / 2)
-  await expect(figRegion).toHaveClass(/is-hovered/)
+  // The page can be drawn anew after loading, so measure again until the region stays
+  await expect(async () => {
+    const figBox = await figRegion.boundingBox()
+    await page.mouse.move(figBox.x + figBox.width / 2, figBox.y + figBox.height / 2)
+    await expect(figRegion).toHaveClass(/is-hovered/, { timeout: 1000 })
+  }).toPass({ timeout: 10000 })
   const figBtn = figRegion.locator('.pdf-figure-explain-btn')
   await expect(figBtn).toHaveCSS('opacity', '1')
   await figBtn.click()

@@ -228,6 +228,12 @@ export async function reloadToLibrary(page) {
   await page.locator('#page-library.active').waitFor({ state: 'visible' })
 }
 
+/** 좁은 화면의 서랍형 사이드바를 연다. 서랍이 없는 너비에서는 아무것도 하지 않는다. */
+export async function openMobileSidebar(page) {
+  const toggle = page.locator('#mobile-sidebar-toggle')
+  if (await toggle.isVisible() && !await page.evaluate(() => document.body.classList.contains('mobile-nav-open'))) await toggle.click()
+}
+
 /** 로그인 상태로 앱을 열고(온보딩은 건너뜀) 라이브러리 화면이 뜰 때까지 기다린다. */
 export async function gotoApp(page, { navigateToLibrary = true } = {}) {
   await page.addInitScript(() => {

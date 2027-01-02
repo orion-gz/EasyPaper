@@ -31,7 +31,7 @@ test('settings that could not be loaded are never saved over with form defaults'
   // The failed attempt loaded the settings again, so the next change is saved on top of real values.
   failing = false
   await change()
-  await expect.poll(() => loads).toBeGreaterThan(1)
+  await expect(mail).toHaveValue('')  // the stored value is in the form
   await change()
   await expect.poll(() => saves.length).toBe(1)
   expect(saves[0].openalex_mailto).toBe('me@example.org')
@@ -73,9 +73,16 @@ test('a save sends only what changed here, so choices from another window surviv
   const mail = page.locator('#setting-openalex-mailto')
   await expect(page.locator('#setting-ollama-host')).toHaveValue('http://localhost:11434')
   const change = value => mail.evaluate((el, value) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })) }, value)
+  // Until a save is answered, the next one sends its fields again. The app notes the answer under this key.
+  const answered = () => expect.poll(() => page.evaluate(key => {
+    const value = localStorage.getItem(key)
+    localStorage.removeItem(key)
+    return value
+  }, 'easypaper_easy_english_model_revision')).not.toBeNull()
   await change('me@example.org')
   await expect.poll(() => saves.length).toBe(1)
   expect(saves[0]).toEqual({ openalex_mailto: 'me@example.org' })
+  await answered()
 
   // Translation follows the default model, chat does not.
   const picker = page.locator('#setting-default-ai-provider')
@@ -86,6 +93,7 @@ test('a save sends only what changed here, so choices from another window surviv
     'default_ai_model', 'default_ai_provider', 'trans_model', 'trans_provider'])
   expect(saves[1].trans_model).toBe(saves[1].default_ai_model)
 
+  await answered()
   await change('you@example.org')
   await expect.poll(() => saves.length).toBe(3)
   expect(saves[2]).toEqual({ openalex_mailto: 'you@example.org' })
