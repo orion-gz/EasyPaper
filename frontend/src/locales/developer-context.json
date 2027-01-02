@@ -6383,6 +6383,39 @@
   "settings:memory.use": {
     "description": "Switch for this browser; on by default."
   },
+  "settings:memory.notes": {
+    "description": "Heading above the list of notes about the user. 'It' is the AI memory; the user speaks as 'me'."
+  },
+  "settings:memory.notesNote": {
+    "description": "Explains where the notes come from and that they are sent with every AI chat."
+  },
+  "settings:memory.used": {
+    "description": "Room the notes take: characters used and the limit, both already formatted."
+  },
+  "settings:memory.byReader": {
+    "description": "Origin of a note, before its date; the other origin is 'AI'."
+  },
+  "settings:memory.edit": {
+    "description": "Button beside a note, and the name of the text field that then appears."
+  },
+  "settings:memory.delete": {
+    "description": "Button beside a note; also title and button of the question before deleting."
+  },
+  "settings:memory.deleteConfirm": {
+    "description": "Question before a note is deleted. {{text}} is the note."
+  },
+  "settings:memory.save": {
+    "description": "Saves the edited note."
+  },
+  "settings:memory.cancel": {
+    "description": "Leaves the note as it was."
+  },
+  "settings:memory.new": {
+    "description": "Placeholder of the field for a new note about oneself."
+  },
+  "settings:memory.add": {
+    "description": "Button that saves the new note."
+  },
   "settings:memory.available": {
     "description": "Heading above the numbers of things the AI chats can look up."
   },
@@ -10620,6 +10653,12 @@
   "errors:conversation_not_found": {
     "description": "An AI panel conversation was deleted or its paper was removed; shown when opening or sending into it."
   },
+  "errors:memory_full": {
+    "description": "The notes about the user have reached their total length, so a new or longer one is refused."
+  },
+  "errors:memory_note_not_found": {
+    "description": "The note to change or delete is gone, for example deleted in another window."
+  },
   "errors:conversation_target_mismatch": {
     "description": "An AI panel send named a conversation that belongs to another document or target."
   },
@@ -10724,6 +10763,24 @@
   },
   "chat:memory.otherChats": {
     "description": "In the same list: chats that belong to no single paper or whiteboard."
+  },
+  "chat:memory.added": {
+    "description": "Under an AI answer: the AI kept a short note about the reader. {{text}} is the note, in any language. Followed by the Undo button."
+  },
+  "chat:memory.changed": {
+    "description": "Under an AI answer: the AI replaced one of its notes about the reader. {{text}} is the new wording."
+  },
+  "chat:memory.dropped": {
+    "description": "Under an AI answer: the AI deleted one of its notes about the reader. {{text}} is the deleted note."
+  },
+  "chat:memory.full": {
+    "description": "Under an AI answer: there was no room for another note about the reader."
+  },
+  "chat:memory.undo": {
+    "description": "Button after the line that says what the AI noted; takes it back."
+  },
+  "chat:memory.undone": {
+    "description": "Replaces that line after the reader pressed Undo."
   },
   "chat:panel.stopped": {
     "description": "Toast after the user stops a streaming answer in the AI panel."

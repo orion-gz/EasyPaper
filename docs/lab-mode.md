@@ -20,10 +20,10 @@ use the lab GPU. Local mode continues to use the desktop's own data and models.
 The existing administrator is the master. Account usernames cannot change while
 Lab Mode is enabled. Disabling a member revokes their sessions and cancels tracked
 inference work; turning Lab Mode off retains data and permits only the master.
-Deleting a member removes the account, its personal settings and its Zotero
-connection. The member's documents and chats stay in the database and on disk,
-but no account can open them again: a new member with the same username starts
-with an empty library.
+Deleting a member removes the account, its personal settings, its Zotero
+connection and what the AI chats noted about the member. The member's documents
+and chats stay in the database and on disk, but no account can open them again:
+a new member with the same username starts with an empty library.
 Turning it back on requires members to sign in again. Reset passwords are shown
 once. These responses must not be recorded by a reverse proxy.
 

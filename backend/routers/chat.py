@@ -670,13 +670,17 @@ async def _stream_live_turn_with_filters(
 
 
 def _memory_events(memory: ChatMemory, answer_id: Optional[int]) -> List[tuple]:
-    """For chats that do not check citations: keep what the answer looked up with it, and return the events that
-    show it. Call it right after the answer is saved, so stopping a widget later cannot lose it."""
-    if not answer_id or not memory.sources:
-        return []
-    verification = memory.annotate({})
-    db_save_chat_verification(answer_id, verification)
-    return [("verification", verification)]
+    """For chats that do not check citations: keep what the answer looked up with it and the note it ends with, and
+    return the events that show them. Call it right after the answer is saved, so stopping a widget later cannot
+    lose them."""
+    events = []
+    if answer_id and memory.sources:
+        verification = memory.annotate({})
+        db_save_chat_verification(answer_id, verification)
+        events.append(("verification", verification))
+    if noted := memory.save_note(answer_id):
+        events.append(("noted", noted))
+    return events
 
 
 def _validated_selected_text(
@@ -1161,6 +1165,8 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                     synced_question = True
             yield _sse("evidence", {"answer_message_id": answer_chat_id, "items": cited_evidence})
             yield _sse("verification", verification)
+            if noted := memory.save_note(answer_chat_id):
+                yield _sse("noted", noted)
             # Priority 2: ephemeral post-answer a2ui skill after answer is visible
             if ui_surface is None and a2ui_trigger is not None:
                 a2ui_skill, a2ui_focus, a2ui_explicit = a2ui_trigger
@@ -1202,6 +1208,8 @@ async def chat_stream(data: ChatRequest, current_user: str = Depends(get_current
                         if answer_chat_id is not None:
                             db_save_chat_verification(answer_chat_id, verification)
                             db_save_chat_evidence(answer_chat_id, session_id, cited_evidence, verification)
+                        if noted := memory.save_note(answer_chat_id):
+                            yield _sse("noted", noted)
                         if question_chat_id is not None and document_mode == "research" and not synced_question:
                             from services.knowledge_graph import sync_question_for_graph
                             asyncio.create_task(
@@ -2321,11 +2329,13 @@ async def chat_page_stream(data: PageChatRequest, current_user: str = Depends(ge
         def closing(answer_id):
             cited, verification = answer.result()
             if not answer_id or not (cited or verification["risks"] or memory.sources):
-                return []
+                return _memory_events(memory, answer_id)
             verification = memory.annotate(verification)
             db_save_chat_verification(answer_id, verification)
             db_save_chat_evidence(answer_id, "", cited, verification)
-            return [("evidence", {"answer_message_id": answer_id, "items": cited}), ("verification", verification)]
+            noted = memory.save_note(answer_id)
+            return [("evidence", {"answer_message_id": answer_id, "items": cited}), ("verification", verification),
+                    *([("noted", noted)] if noted else [])]
 
     events = [("excluded", {"count": context.local_only_hidden})] if context.local_only_hidden else ()
     return _detached_chat_response(

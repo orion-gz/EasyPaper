@@ -128,6 +128,12 @@ def test_a_board_is_found_as_long_as_its_papers_may_be_known(stored):
     assert "Variants" not in [p.title for p in Shelf("testuser").places]
 
 
+def test_a_board_that_cannot_be_read_hides_nothing_else(stored):
+    before = Shelf("testuser").places
+    whiteboards.create_whiteboard("testuser", "Broken", state={"items": {"t1": {"id": "t1", "type": "matrix", "rows": [None]}}})
+    assert Shelf("testuser").places == before
+
+
 @pytest.mark.parametrize("state", ["kept", "trashed", "restored", "deleted", "excluded"])
 def test_an_answer_that_used_a_paper_is_found_only_with_that_paper(stored, state):
     def answer(conversation_id):

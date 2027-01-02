@@ -9726,8 +9726,9 @@ body[data-theme-id]:not([data-theme-id="easypaper-light"]):not([data-theme-id="e
 .chat-page-citation:hover .chat-evidence-card, .chat-page-citation:focus-visible .chat-evidence-card { display:block; }
 .chat-verification-badge { align-self:flex-start; margin:4px 0 0; padding:3px 8px; border:1px solid var(--success); border-radius:999px; color:var(--success); font-size:10px; }
 .chat-verification-badge.risk { border-color:var(--warning); color:var(--warning); }
-.chat-memory-sources { margin:4px 0 0; color:var(--text-secondary); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+.chat-memory-sources, .chat-memory-noted { margin:4px 0 0; color:var(--text-secondary); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
 .chat-memory-link { color:inherit; text-underline-offset:2px; }
+button.chat-memory-link { padding:4px; border:0; background:none; font:inherit; text-decoration:underline; cursor:pointer; }
 .chat-memory-link:hover { color:var(--text-primary); }
 
 
@@ -10085,6 +10086,7 @@ body[data-theme-id]:not([data-theme-id="easypaper-light"]):not([data-theme-id="e
 }
 /* One settings row pattern: 13.5px primary label, 12px secondary description. */
 .settings-dialog .form-group > label:not(.toggle-switch),
+.settings-dialog .memory-notes-heading > label,
 .settings-dialog .toggle-switch > .toggle-switch-label {
   color: var(--text-primary);
   font-size: 14px;
@@ -10215,6 +10217,61 @@ body[data-theme-id]:not([data-theme-id="easypaper-light"]):not([data-theme-id="e
 #memory-counts:lang(ko) {
   word-break: keep-all;
 }
+.memory-notes-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+#memory-used {
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+#memory-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#memory-notes > li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+/* A text or a field with its buttons, which go below it together when there is no room beside it. */
+#memory-notes > li:not(:has(form)),
+#tab-memory form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#memory-notes p,
+#tab-memory form > input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+#memory-notes div {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+#memory-notes p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#memory-notes small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+#memory-note-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 12px;
+}
+#memory-note-error:empty { display: none; }
 #tab-automation .settings-automation-note {
   font-size: 11px;
   color: var(--text-secondary);

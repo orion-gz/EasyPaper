@@ -647,6 +647,21 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_artifact_docs_doc "
             "ON artifact_docs(doc_id, artifact_id)"
         )
+
+        # AI 메모: AI 대화가 사용자에 대해 적어 둔 짧은 글(services/memory_notes.py). 대화나 논문을 지워도 남는다.
+        # 모델이 번호로 메모를 가리키므로 지운 번호를 다시 쓰지 않는다.
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS memory_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL,
+            text TEXT NOT NULL,
+            source TEXT NOT NULL,
+            conversation_id TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE (username, text)
+        )
+        """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_concepts_doc ON paper_concepts(doc_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_concepts_concept ON paper_concepts(concept_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_paper_edges_a ON paper_edges(doc_id_a)")
@@ -1179,8 +1194,8 @@ def move_user_rows(conn: sqlite3.Connection, old_username: str, new_username: st
     # 다시 만들 수 있으므로 옮기지 않고, 두 아이디로 남은 것을 지운다.
     for name in (old_username, new_username):
         conn.execute(
-            "DELETE FROM app_meta WHERE substr(key, instr(key, ':') + 1, length(?1) + 1) = ?1 || ':'",
-            (name,),
+            "DELETE FROM app_meta WHERE substr(key, instr(key, ':') + 1, length(?) + 1) = ? || ':'",
+            (name, name),
         )
 
 

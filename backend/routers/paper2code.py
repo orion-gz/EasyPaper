@@ -1164,6 +1164,8 @@ async def stream_paper2code_chat(
             answer_message_id = answer_msg["id"] if answer_msg else None
             yield _sse("evidence", {"answer_message_id": answer_message_id, "items": cited_evidence})
             yield _sse("verification", verification)
+            if noted := memory.save_note(answer_message_id):
+                yield _sse("noted", noted)
             yield _sse("done", {"answer_message_id": answer_message_id})
         except Exception as exc:
             yield _sse("error", chat_error_payload(exc))

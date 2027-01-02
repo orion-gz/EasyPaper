@@ -1,0 +1,65 @@
+"""Short notes about the reader, which every AI chat gets: what they said about themselves and how they want answers.
+
+The model writes one with a line at the end of an answer (services/chat_memory.py), the reader in the settings.
+What was done is returned, so that it can be shown and undone; None when there was nothing to do."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from services.db import get_db
+
+NOTE_CHARS, TOTAL_CHARS = 200, 2_000
+
+
+def clean_note(text: str) -> str:
+    """One line that cannot be read as a marker line."""
+    return " ".join(text.replace("<<<", " ").replace(">>>", " ").split())[:NOTE_CHARS].rstrip()
+
+
+def list_notes(username: str) -> list[dict]:
+    """The latest first."""
+    with get_db() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT id, text, source, conversation_id, updated_at FROM memory_notes WHERE username = ? "
+            "ORDER BY updated_at DESC, id DESC", (username,))]
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def add_note(username: str, text: str, source: str = "user", conversation_id: str | None = None) -> dict | None:
+    text, texts = clean_note(text), [note["text"] for note in list_notes(username)]
+    if not text or text in texts:
+        return None
+    if sum(map(len, texts)) + len(text) > TOTAL_CHARS:
+        return {"action": "full", "text": text}
+    now = _now()
+    with get_db() as conn:
+        added = conn.execute(
+            "INSERT OR IGNORE INTO memory_notes (username, text, source, conversation_id, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)", (username, text, source, conversation_id, now, now))
+    return {"action": "added", "id": added.lastrowid, "text": text} if added.rowcount else None
+
+
+def change_note(username: str, note_id: int, text: str) -> dict | None:
+    text, texts = clean_note(text), {note["id"]: note["text"] for note in list_notes(username)}
+    before = texts.get(note_id)
+    if not text or before is None or text in texts.values():
+        return None
+    # Notes from two devices can be more than the limit together. A shorter text is always a step back to it.
+    if len(text) > len(before) and sum(map(len, texts.values())) - len(before) + len(text) > TOTAL_CHARS:
+        return {"action": "full", "id": note_id, "text": text}
+    with get_db() as conn:
+        changed = conn.execute("UPDATE OR IGNORE memory_notes SET text = ?, updated_at = ? WHERE id = ? AND username = ?",
+                               (text, _now(), note_id, username))
+    return {"action": "changed", "id": note_id, "text": text, "before": before} if changed.rowcount else None
+
+
+def drop_note(username: str, note_id: int) -> dict | None:
+    note = next((note for note in list_notes(username) if note["id"] == note_id), None)
+    if not note:
+        return None
+    with get_db() as conn:
+        conn.execute("DELETE FROM memory_notes WHERE id = ?", (note_id,))
+    return {"action": "dropped", "id": note_id, "text": note["text"], "before": note["text"], "source": note["source"]}

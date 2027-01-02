@@ -194,7 +194,11 @@ class Shelf:
                     item["sourceDocId"] for item in _entries(state, "items").values() if item.get("sourceDocId"))}
                 # Not with a local-only paper, nor with one deleted for good, which may have been one.
                 if board["papers"] <= allowed:
-                    self._boards[board["id"]] = {**board, "text": _board_text(state, self._papers)}
+                    try:
+                        text = _board_text(state, self._papers)
+                    except (AttributeError, TypeError):  # a table with an empty row, say; the rest is still there
+                        text = ""
+                    self._boards[board["id"]] = {**board, "text": text}
             self._chats = [(exchanges, *place) for chat in chats
                            if (place := self._placed(conn, chat, len(allowed) < len(papers)))
                            and (exchanges := self._exchanges(conn, chat))]

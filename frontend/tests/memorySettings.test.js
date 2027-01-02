@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { createPaper2CodeAdapter } from '../src/aiPanel/paper2codeAdapter.js'
-import { streamChatAPI, streamCompareChatAPI, streamEvents, streamGraphChatAPI, streamPageChatAPI } from '../src/api.js'
+import { streamChatAPI, streamCompareChatAPI, streamEvents, streamGraphChatAPI, streamPageChatAPI, undoMemoryNote } from '../src/api.js'
 import { createMemorySettings, memoryEnabled, setMemoryEnabled } from '../src/memorySettings.js'
 
 function withStorage(storage, run) {
@@ -55,10 +55,27 @@ test('memory is on until it is turned off, and every chat request says so', () =
   assert.equal(memoryEnabled(), true)
 }))
 
+test('undoing a note reverses what was done with it', async () => {
+  const original = globalThis.fetch
+  const sent = []
+  globalThis.fetch = async (url, { method, body }) => { sent.push([method, url, body && JSON.parse(body)]); return Response.json(null) }
+  try {
+    await undoMemoryNote({ action: 'added', id: 4, text: 'New' })
+    await undoMemoryNote({ action: 'changed', id: 5, text: 'New', before: 'Old' })
+    await undoMemoryNote({ action: 'dropped', id: 6, text: 'Old', before: 'Old', source: 'ai' })
+  } finally { globalThis.fetch = original }
+  assert.deepEqual(sent, [
+    ['DELETE', '/api/memory/notes/4', undefined],
+    ['PATCH', '/api/memory/notes/5', { text: 'Old' }],
+    ['POST', '/api/memory/notes', { text: 'Old', source: 'ai' }],
+  ])
+})
+
 function fakeRoot() {
   const toggle = { checked: false, addEventListener(name, run) { this[name] = run } }
   const counts = { textContent: '' }
-  return { toggle, counts, querySelector: name => ({ input: toggle, output: counts })[name] }
+  const other = { addEventListener() {}, replaceChildren() {} }
+  return { toggle, counts, querySelector: name => ({ '#setting-chat-memory': toggle, '#memory-counts': counts })[name] || other }
 }
 
 test('the switch shows what the chats will do', () => withStorage(memoryStorage(), async () => {
@@ -74,7 +91,7 @@ test('the switch shows what the chats will do', () => withStorage(memoryStorage(
 
 test('blocked storage leaves memory on, and the switch does not claim otherwise', () => withStorage({ getItem: blocked, setItem: blocked }, async () => {
   const root = fakeRoot()
-  await createMemorySettings(root, { load: async () => ({ counts: {} }) }).refresh()
+  await createMemorySettings(root, { load: async () => ({ counts: {}, notes: [], used: 0, limit: 2000 }) }).refresh()
   root.toggle.checked = false
   root.toggle.change()
   assert.equal(root.toggle.checked, true)
