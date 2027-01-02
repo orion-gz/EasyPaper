@@ -1,6 +1,7 @@
 import { copyActionIconHtml } from './citationCopy.js'
 import { t } from './i18n.js'
 import { icon } from './icons.js'
+import { measureFixedMenu } from './uiScale.js'
 let activeMenu
 let sequence = 0
 
@@ -61,11 +62,12 @@ export function enhanceLibraryRow(row, actions = {}) {
     })
     document.body.append(menu); menu.classList.remove('hidden'); trigger.setAttribute('aria-expanded', 'true')
     const rect = trigger.getBoundingClientRect()
-    const size = menu.getBoundingClientRect()
-    const left = Math.max(8, Math.min(rect.right - size.width, window.innerWidth - size.width - 8))
-    const below = rect.bottom + 6
-    const top = below + size.height <= window.innerHeight - 8 ? below : Math.max(8, rect.top - size.height - 6)
-    menu.style.left = `${left}px`; menu.style.top = `${top}px`
+    const { origin, ratio } = measureFixedMenu(menu)
+    const [gap, margin] = [6 * ratio, 8 * ratio]
+    const left = Math.max(margin, Math.min(rect.right - origin.width, window.innerWidth - origin.width - margin))
+    const below = rect.bottom + gap
+    const top = below + origin.height <= window.innerHeight - margin ? below : Math.max(margin, rect.top - origin.height - gap)
+    menu.style.left = `${(left - origin.left) / ratio}px`; menu.style.top = `${(top - origin.top) / ratio}px`
     activeMenu = { menu, trigger, close }
     observer = new MutationObserver(() => { if (!trigger.isConnected) close() })
     observer.observe(document.body, { childList: true, subtree: true })

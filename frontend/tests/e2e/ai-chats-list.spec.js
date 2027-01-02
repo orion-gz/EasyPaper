@@ -254,6 +254,7 @@ test('the kebab menu opens right under its button, also with a UI scale', async 
     const button = row(page, 'Code chat').locator('[data-action="menu"]')
     await row(page, 'Code chat').hover()
     await button.click()
+    await menu(page).evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
     const [b, m] = [await button.boundingBox(), await menu(page).boundingBox()]
     expect(Math.abs(m.y - (b.y + b.height))).toBeLessThanOrEqual(8 * Number(scale))
     expect(Math.abs((m.x + m.width) - (b.x + b.width))).toBeLessThanOrEqual(2)

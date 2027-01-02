@@ -40,3 +40,37 @@ for (const width of [390, 1280]) {
     await expect(trigger).toHaveAttribute('aria-expanded', 'false')
   })
 }
+
+for (const scale of [0.8, 1, 1.25]) {
+  test(`library menus open at the pointer and under their button at a UI scale of ${scale}`, async ({ page }) => {
+    await page.addInitScript(value => localStorage.setItem('easypaper_ui_scale', String(value)), scale)
+    await mockBaseRoutes(page, { documents: [{ id: 'row-doc', filename: 'paper.pdf', metadata: { title: 'Paper' }, total_pages: 12, translated_pages: [] }] })
+    await gotoApp(page)
+    await page.getByRole('button', { name: '리스트 보기' }).click()
+    const row = page.locator('.doc-list-row[data-id="row-doc"]')
+    const contextMenu = page.locator('.library-context-menu')
+    const settledBox = async menu => {
+      await menu.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+      return menu.boundingBox()
+    }
+    const box = await row.boundingBox()
+    const point = { x: box.x + 60, y: box.y + 10 }
+    await page.mouse.click(point.x, point.y, { button: 'right' })
+    const atPointer = await settledBox(contextMenu)
+    expect(Math.abs(atPointer.x - point.x)).toBeLessThan(1)
+    expect(Math.abs(atPointer.y - point.y)).toBeLessThan(1)
+    await page.keyboard.press('Escape')
+
+    await page.mouse.click(1270, 710, { button: 'right' })
+    const inCorner = await settledBox(contextMenu)
+    expect(Math.abs(1280 - inCorner.x - inCorner.width - 8 * scale)).toBeLessThan(1)
+    expect(Math.abs(720 - inCorner.y - inCorner.height - 8 * scale)).toBeLessThan(1)
+    await page.keyboard.press('Escape')
+
+    const button = row.locator('.doc-card-kebab-btn')
+    await button.click()
+    const [b, m] = [await button.boundingBox(), await settledBox(page.locator('.library-row-action-menu:visible'))]
+    expect(Math.abs((m.x + m.width) - (b.x + b.width))).toBeLessThan(1)
+    expect(Math.abs(m.y - (b.y + b.height))).toBeLessThanOrEqual(8 * scale)
+  })
+}

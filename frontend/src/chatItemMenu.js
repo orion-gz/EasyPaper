@@ -2,6 +2,7 @@
 // the inline panel header. It looks like the library's context menu and returns the picked action.
 import { icon } from './icons.js'
 import { t } from './i18n.js'
+import { measureFixedMenu } from './uiScale.js'
 
 let active = null
 
@@ -51,13 +52,8 @@ export function openChatItemMenu(anchor, { pinned, locked, openLabel }) {
     entry('delete', 'trash2', t('chat:chats.menu.delete'), { danger: true, disabled: locked, hint: locked ? t('chat:chats.menu.lockedHint') : '' }),
   )
   document.body.append(menu)
-  // html zoom(UI 배율)이 걸려 있으면 getBoundingClientRect와 style 좌표의 비율이 환경마다 다르다.
-  // 메뉴를 실제로 두 번 놓아 보며 그 비율을 재서, 버튼 rect와 같은 좌표계로 맞춘다.
   const rect = anchor.getBoundingClientRect()
-  menu.style.left = menu.style.top = '0px'
-  const origin = menu.getBoundingClientRect()
-  menu.style.left = menu.style.top = '100px'
-  const ratio = (menu.getBoundingClientRect().left - origin.left) / 100 || 1
+  const { origin, ratio } = measureFixedMenu(menu)
   const [gap, margin] = [4 * ratio, 8 * ratio]
   const fitsBelow = rect.bottom + gap + origin.height <= window.innerHeight - margin
   const left = Math.max(margin, Math.min(rect.right - origin.width, window.innerWidth - origin.width - margin))

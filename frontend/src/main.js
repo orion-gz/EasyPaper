@@ -134,7 +134,7 @@ import {
   saveDocumentLanguageOverride,
 } from './languagePreferences.js'
 import { canRetryTranslationTask, isTranslationTaskRunning, shouldRetryFailedTranslationTask } from './translationTaskState.js'
-import { applyUiScale, loadUiScale, saveUiScale, syncSelectValue, syncUiScaleControl } from './uiScale.js'
+import { applyUiScale, loadUiScale, measureFixedMenu, saveUiScale, syncSelectValue, syncUiScaleControl } from './uiScale.js'
 import { adaptiveBriefingSummary, bindAdaptiveBriefing, hasAdaptiveBriefing, renderAdaptiveBriefingHtml } from './adaptiveBriefing.js'
 import { openExternalUrl } from './externalUrl.js'
 import { classificationModalMarkup, recommendedClassification } from './classificationConfirmationView.js'
@@ -10326,10 +10326,12 @@ function libraryContextMenuItem(action, label, iconName, { danger = false } = {}
 }
 
 function positionLibraryContextMenu(menu, clientX, clientY) {
-  const margin = 8
-  const rect = menu.getBoundingClientRect()
-  menu.style.left = `${Math.max(margin, Math.min(clientX, window.innerWidth - rect.width - margin))}px`
-  menu.style.top = `${Math.max(margin, Math.min(clientY, window.innerHeight - rect.height - margin))}px`
+  const { origin, ratio } = measureFixedMenu(menu)
+  const margin = 8 * ratio
+  const left = Math.max(margin, Math.min(clientX, window.innerWidth - origin.width - margin))
+  const top = Math.max(margin, Math.min(clientY, window.innerHeight - origin.height - margin))
+  menu.style.left = `${(left - origin.left) / ratio}px`
+  menu.style.top = `${(top - origin.top) / ratio}px`
 }
 
 async function deleteDocFromContextMenu(doc) {

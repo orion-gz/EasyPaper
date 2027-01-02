@@ -1,5 +1,6 @@
 import { icon } from './icons.js'
 import { t } from './i18n.js'
+import { measureFixedMenu } from './uiScale.js'
 
 let activeMenu = null
 
@@ -187,11 +188,7 @@ export function openWorkspaceTabMenu({ x = 0, y = 0, items = [], anchor = null, 
 
   document.body.append(menu)
 
-  // Calibrate CSS style coordinates against viewport rect when documentElement.style.zoom is active.
-  menu.style.left = menu.style.top = '0px'
-  const origin = menu.getBoundingClientRect()
-  menu.style.left = menu.style.top = '100px'
-  const ratio = (menu.getBoundingClientRect().left - origin.left) / 100 || 1
+  const { origin, ratio } = measureFixedMenu(menu)
   const margin = 8 * ratio
   const maxLeft = Math.max(margin, window.innerWidth - origin.width - margin)
   const maxTop = Math.max(margin, window.innerHeight - origin.height - margin)
